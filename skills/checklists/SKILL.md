@@ -67,9 +67,9 @@ Read the exact files under `${PARAX_ROOT}/skills/checklists/references/`.
 
 **Review-time dispatch economics — review only, NEVER applied at write time:**
 
-- Small diff (< 50 changed lines): the subagent round is skipped; the main
-  critical pass covers it inline. Force flags (`--<name>`,
-  `--all-checklists`) override this — they exist on the review side only.
+- Small diff (< 50 changed lines): the main critical pass covers it inline. Run forced domain
+  checklists (`--<name>`, `--all-checklists`) sequentially, not in parallel. A CRITICAL finding
+  can still trigger the gap sweep. Force flags apply only at review time.
 - Adaptive gate (conditional checklists only — the always-on three never gate):
   a checklist with 0 findings in 10+ dispatches across the project's whole review
   history is skipped. EXCEPTION: security and data-migration are insurance — never gated.

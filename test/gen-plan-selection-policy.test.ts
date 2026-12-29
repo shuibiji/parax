@@ -4,10 +4,11 @@
 import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {execFileSync} from "node:child_process";
-import {mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, delimiter, join} from "node:path";
-import {PLAN_FILE_PATTERN, replacePlanBase} from "../lib/services/plan.ts";
+import {withProjectWrite} from "../lib/db";
+import {replacePlanBase} from "../lib/services/plan.ts";
 import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -19,16 +20,11 @@ let env: Record<string, string | undefined>;
 
 /**
  * 写入可由正式读取命令解析的计划
- * @param name 规范文件名
+ * @param name 规范方案键
  * @param problemStatement 写入计划正文的目标
+ * @param branch 独立保存的分支名
  */
-function plan(name: string, problemStatement = name): string {
-    if (!PLAN_FILE_PATTERN.test(name)) {
-        const path = join(planDirectory, name);
-        writeFileSync(path, "# Plan: Ignored copy\n");
-        return path;
-    }
-    const branch = name.split("--")[1]!.split(/-plan-\d{8}/)[0]!;
+function plan(name: string, problemStatement = name, branch = "main"): string {
     return seedPlan(planDirectory, name, replacePlanBase("", {
         title: "Select the current Plan", reviewerConcerns: null,
         supersedes: null, restorePoint: null, independentReviewEvidence: null,
@@ -39,7 +35,7 @@ function plan(name: string, problemStatement = name): string {
             risksAndDrawbacks: null, dependencies: null, openQuestions: null,
             successCriteria: null, distributionPlan: null, nextSteps: null,
         },
-    }), branch === "head" ? "HEAD" : branch);
+    }), branch);
 }
 
 /**
@@ -54,9 +50,10 @@ function modified(ref: string, time: Date | number) {
 /**
  * 在当前项目中构造无效方案标题
  * @param key 方案编号
+ * @param branch 方案所属分支
  */
-function damaged(key: string) {
-    const ref = plan(key);
+function damaged(key: string, branch = "main") {
+    const ref = plan(key, undefined, branch);
     projectRows(planDirectory, "UPDATE parax_plans SET title = '' WHERE plan_key = ?", key);
     return ref;
 }
@@ -89,11 +86,34 @@ describe("Plan selection generator", () => {
         expect(() => genPlanSelectionPolicy(mode)).toThrow("unknown plan selection mode");
     });
 
+    test("only the no-plan action and the final handoff vary by mode", () => {
+        const phase = "Pass the same exact\n`PLAN_FILE` through every remaining phase.";
+        const stage = "Pass the same exact\n`PLAN_FILE` through every remaining stage and downstream handoff.";
+        const common = new Set<string>();
+        for (const [mode, action, handoff] of [
+            ["required", "go to the Prerequisite Skill Offer; this stage requires a plan.", stage],
+            ["plan-review", "STOP, report that standalone Plan Review requires one existing formal Plan, and recommend `/parax-plan`.", phase],
+            ["plan-design-review", "STOP, report that standalone Plan Design Review requires one existing formal Plan, and recommend `/parax-plan`.", phase],
+            ["choose", "continue to the consumer's explicit no-plan mode fork; do not assume a mode.", stage],
+            ["standalone", "continue in standalone mode; no plan-scoped checks apply.", stage],
+            ["skip", "skip this plan-file report; the run remains valid without a plan.", stage],
+        ] as const) {
+            const policy = genPlanSelectionPolicy(mode);
+            const exit = `\n\n\`NO_PLAN\` → ${action}\n\n`;
+            expect(policy, mode).toContain(exit);
+            expect(policy.endsWith(handoff), mode).toBe(true);
+            common.add(policy.slice(0, -handoff.length).replace(exit, "\n\n"));
+        }
+        expect(common.size).toBe(1);
+    });
+
     test("explicit writeback lists candidates without selecting a default", () => {
         const output = genPlanSelectionPolicy("explicit");
         expect(output).toContain("# PARAX_PLAN_CANDIDATE_LIST_BEGIN");
         expect(output).not.toContain("PARAX_PLAN_DEFAULT_SELECTION");
-        expect(output).toContain("Never use a carried path without authorization");
+        expect(output).toContain("Never use a carried reference without authorization");
+        expect(output).toContain("`NO_PLAN` → keep the approved images and skip Plan writeback.");
+        expect(output.endsWith("Pass the same exact\n`PLAN_FILE` through every remaining stage and downstream handoff.")).toBe(true);
     });
 
     test("all six default modes use the same default selection script", () => {
@@ -141,8 +161,8 @@ describe("Generated Plan selection scripts", () => {
     });
 
     test("falls back to the most recently modified project Plan when the branch has none", () => {
-        const selected = plan("a-user--topic-a-plan-20261001-100000.md");
-        const older = plan("z-user--topic-b-plan-20261004-100000.md");
+        const selected = plan("a-user--topic-a-plan-20261001-100000.md", undefined, "topic-a");
+        const older = plan("z-user--topic-b-plan-20261004-100000.md", undefined, "topic-b");
         modified(selected, new Date("2026-10-05"));
         modified(older, new Date("2026-10-01"));
         const result = run();
@@ -154,7 +174,7 @@ describe("Generated Plan selection scripts", () => {
 
     test("prefers the current branch even when another branch has a more recently modified Plan", () => {
         const selected = plan("tester--main-plan-20261001-100000.md");
-        const other = plan("tester--topic-main-plan-20261004-100000.md");
+        const other = plan("tester--topic-main-plan-20261004-100000.md", undefined, "topic-main");
         modified(selected, new Date("2026-10-01"));
         modified(other, new Date("2026-10-05"));
         const result = run();
@@ -167,8 +187,8 @@ describe("Generated Plan selection scripts", () => {
         // 让夹具的 HEAD 直接指向仓库已有的提交
         execFileSync("git", ["fetch", "-q", "--depth=1", ROOT, "HEAD"], {cwd: directory, env});
         execFileSync("git", ["update-ref", "--no-deref", "HEAD", "FETCH_HEAD"], {cwd: directory, env});
-        const selected = plan("tester--head-plan-20261001-100000.md");
-        const other = plan("tester--topic-plan-20261004-100000.md");
+        const selected = plan("tester--head-plan-20261001-100000.md", undefined, "HEAD");
+        const other = plan("tester--topic-plan-20261004-100000.md", undefined, "topic");
         modified(selected, 1);
         modified(other, 2);
         const result = run();
@@ -177,7 +197,6 @@ describe("Generated Plan selection scripts", () => {
     });
 
     test("reports a query error when the state root is a regular file", () => {
-        plan("tester--main-plan-20261004-100000.md");
         const state = env.PARAX_STATE_ROOT!;
         rmSync(state, {recursive: true});
         writeFileSync(state, "regular file");
@@ -191,25 +210,28 @@ describe("Generated Plan selection scripts", () => {
     });
 
     test("stops on a malformed selected project Plan", () => {
-        const valid = plan("tester--topic-a-plan-20261001-100000.md");
-        const malformed = damaged("tester--topic-b-plan-20261004-100000.md");
+        const valid = plan("tester--topic-a-plan-20261001-100000.md", undefined, "topic-a");
+        const malformed = damaged("tester--topic-b-plan-20261004-100000.md", "topic-b");
         modified(valid, new Date("2026-10-01"));
         modified(malformed, new Date("2026-10-05"));
         const result = run();
-        expect(result.exitCode).not.toBe(0);
-        expect(result.stdout.toString()).not.toContain("PLAN_SELECTED=");
-        expect(result.stderr.toString().length).toBeGreaterThan(0);
+        expect(result.exitCode).toBe(2);
+        expect(result.stdout.toString()).toBe("");
+        expect(result.stderr.toString()).toContain("INVALID_PLAN_ARTIFACT");
+        expect(result.stderr.toString()).toContain(malformed);
     });
 
     test("does not replace a malformed branch Plan with another branch", () => {
-        damaged("tester--main-plan-20261001-100000.md");
-        plan("tester--topic-plan-20261004-100000.md");
+        const malformed = damaged("tester--main-plan-20261001-100000.md");
+        plan("tester--topic-plan-20261004-100000.md", undefined, "topic");
         const result = run();
-        expect(result.exitCode).not.toBe(0);
-        expect(result.stdout.toString()).not.toContain("PLAN_SELECTED=");
+        expect(result.exitCode).toBe(2);
+        expect(result.stdout.toString()).toBe("");
+        expect(result.stderr.toString()).toContain("INVALID_PLAN_ARTIFACT");
+        expect(result.stderr.toString()).toContain(malformed);
     });
 
-    test("selects the most recently modified Plan across authors even when its filename time is older", () => {
+    test("selects the most recently modified Plan across authors even when its key timestamp is older", () => {
         const selected = plan("a-user--main-plan-20261001-100000.md");
         const laterName = plan("z-user--main-plan-20261004-100000.md");
         modified(selected, new Date("2026-10-05"));
@@ -221,18 +243,20 @@ describe("Generated Plan selection scripts", () => {
         expect(JSON.parse(lines[1]!).planPath).toBe(selected);
     });
 
-    test.each(["main", "topic-main"])("matches the whole branch segment for %s", (branch) => {
+    test.each(["main", "topic-main"])("matches the recorded branch for %s", (branch) => {
         env._BRANCH = branch;
-        const selected = plan(`test-user--${branch}-plan-20261004-100000.md`);
-        plan(`other-user--topic-${branch}-plan-20261004-120000.md`);
+        const selected = plan("test-user--topic-plan-20261004-100000.md", undefined, branch);
+        const other = plan(`other-user--main-plan-20261004-120000.md`, undefined, `topic-${branch}`);
+        modified(selected, 1);
+        modified(other, 2);
         const result = run();
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         expect(result.stdout.toString().split("\n")[0]).toBe(`PLAN_SELECTED=${selected}`);
     });
 
     test("does not treat a longer branch that starts with the current branch as the current branch", () => {
-        const selected = plan("alice--main-plan-20261001-100000.md");
-        const longer = plan("alice--main-plan-editor-plan-20261024-100000.md");
+        const selected = plan("alice--topic-plan-20261001-100000.md", undefined, "main");
+        const longer = plan("alice--main-plan-20261024-100000.md", undefined, "main-plan-editor");
         modified(selected, new Date("2026-10-01"));
         modified(longer, new Date("2026-10-24"));
         const result = run();
@@ -240,44 +264,18 @@ describe("Generated Plan selection scripts", () => {
         expect(result.stdout.toString().split("\n")[0]).toBe(`PLAN_SELECTED=${selected}`);
     });
 
-    test.each([DEFAULT_START, LIST_START])("%s returns NO_PLAN for a missing Plan directory or only non-canonical files", (marker) => {
-        writeFileSync(join(planDirectory, "tester--main-plan-draft.md"), "draft");
-        const onlyOthers = run(marker);
-        expect(onlyOthers.exitCode, onlyOthers.stderr.toString()).toBe(0);
-        expect(onlyOthers.stdout.toString()).toBe("NO_PLAN\n");
-        rmSync(planDirectory, {recursive: true, force: true});
-        const missing = run(marker);
-        expect(missing.exitCode, missing.stderr.toString()).toBe(0);
-        expect(missing.stdout.toString()).toBe("NO_PLAN\n");
-    });
-
-    test("does not infer a branch from an ambiguous filename", () => {
-        plan("tester-topic-main-plan-20261004-120000.md");
-        const result = run();
+    test.each([DEFAULT_START, LIST_START])("%s ignores an unregistered file with a canonical key", (marker) => {
+        withProjectWrite(env.PARAX_STATE_ROOT!, env.SLUG!, () => undefined);
+        const empty = run(marker);
+        expect(empty.exitCode, empty.stderr.toString()).toBe(0);
+        expect(empty.stdout.toString()).toBe("NO_PLAN\n");
+        writeFileSync(join(planDirectory, "tester--main-plan-20261004-100000.md"), "# Plan: Unregistered\n");
+        const result = run(marker);
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         expect(result.stdout.toString()).toBe("NO_PLAN\n");
     });
 
-    test("keeps copies and engineering checklists out of every candidate scan", () => {
-        const selected = plan("A.B_c-d--test-plan-20261004-100000.md");
-        const copy = plan("Copy of A.B_c-d--test-plan-20261004-100000.md");
-        modified(selected, 1);
-        utimesSync(copy, 2, 2);
-        writeFileSync(join(planDirectory, "tester-main-eng-review-test-plan-20261005-100000.md"), "# Test Plan\n");
-        writeFileSync(join(planDirectory, "tester--main--extra-plan-20261006-100000.md"), "invalid filename");
-        for (const marker of [DEFAULT_START, LIST_START]) {
-            const result = run(marker);
-            expect(result.exitCode, result.stderr.toString()).toBe(0);
-            expect(result.stdout.toString()).toContain(selected);
-            expect(result.stdout.toString()).not.toContain(copy);
-            expect(result.stdout.toString()).not.toContain("eng-review-test-plan");
-            expect(result.stdout.toString()).not.toContain("main--extra");
-        }
-        env._BRANCH = "test";
-        expect(run().stdout.toString()).toContain(`PLAN_SELECTED=${selected}`);
-    });
-
-    test("breaks equal modification times by the later full path", () => {
+    test("breaks equal modification times by the later Plan key", () => {
         const earlierPath = plan("a--main-plan-20261004-120000.md");
         const selected = plan("z--main-plan-20261004-100000.md");
         modified(earlierPath, new Date("2026-10-05"));
@@ -293,30 +291,28 @@ describe("Generated Plan selection scripts", () => {
         modified(valid, new Date("2026-10-01"));
         modified(malformed, new Date("2026-10-05"));
         const result = run();
-        expect(result.exitCode).not.toBe(0);
-        expect(result.stdout.toString()).not.toContain("PLAN_SELECTED=");
+        expect(result.exitCode).toBe(2);
+        expect(result.stdout.toString()).toBe("");
         expect(result.stderr.toString()).toContain("INVALID_PLAN_ARTIFACT");
         expect(result.stderr.toString()).toContain(malformed);
     });
 
-    test("lists each candidate with only its path and parsed Problem Statement", () => {
+    test("lists each candidate with its reference, title and Problem Statement in descending key timestamp order", () => {
         const olderGoal = "Support offline export.";
         const newerGoal = "Reduce startup time.";
         const older = plan("z--main-plan-20261001-100000.md", olderGoal);
-        const newer = plan("a--topic-plan-20261004-100000.md", newerGoal);
+        const newer = plan("a--topic-plan-20261004-100000.md", newerGoal, "topic");
         const result = run(LIST_START);
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         const lines = result.stdout.toString().trim().split("\n");
-        const candidates = lines.filter((line) => line.startsWith("PLAN_CANDIDATE="))
-            .map((line) => line.slice("PLAN_CANDIDATE=".length));
-        expect([...candidates].sort()).toEqual([newer, older].sort());
-        expect(lines.filter((line) => line.startsWith("{")).map((line) => JSON.parse(line)))
-            .toEqual(candidates.map((planPath) => ({
-                planPath, planBase: {title: "Select the current Plan", sections: {problemStatement: planPath === older ? olderGoal : newerGoal}},
-            })));
+        expect(lines).toHaveLength(4);
+        for (const [index, planPath, problemStatement] of [[0, newer, newerGoal], [2, older, olderGoal]] as const) {
+            expect(lines[index]).toBe(`PLAN_CANDIDATE=${planPath}`);
+            expect(JSON.parse(lines[index + 1]!)).toEqual({planPath, planBase: {title: "Select the current Plan", sections: {problemStatement}}});
+        }
     });
 
-    test("lists readable candidates before and after a malformed Plan", () => {
+    test("lists the summaries on both sides of an invalid title", () => {
         const newer = plan("tester--main-plan-20261004-100000.md", "Support offline export.");
         const malformed = damaged("tester--main-plan-20261002-100000.md");
         const older = plan("tester--main-plan-20261001-100000.md", "Reduce startup time.");
@@ -343,7 +339,7 @@ describe("Generated Plan selection scripts", () => {
         expect(result.stderr.toString()).toContain(`Plan read failed: ${env.PLAN_FILE}`);
     });
 
-    test("lists summaries but rejects a selected malformed body", () => {
+    test("lists summaries but rejects a selected invalid title", () => {
         const older = damaged("tester--main-plan-20261001-100000.md");
         const newer = damaged("tester--main-plan-20261004-100000.md");
         const result = run(LIST_START);

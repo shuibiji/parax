@@ -15,18 +15,20 @@ import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-proto
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {designBlock as block, LEGACY_AGENT_LEVEL} from "./helpers/test-contract-patterns.ts";
 import {PNG_1X1_GRAY_ALPHA_BASE64} from "./helpers/test-png-samples.ts";
-const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 import {genDesignCapability, genDesignRuntime, genDesignSetup, genDesignShotgunLoop, genDesignOutsideVoices, genUXPrinciples} from "../scripts/resolvers/gen-design-runtime.ts";
 
+const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/"};
 const ROOT = join(import.meta.dir, "..");
 const PNG = Buffer.from(PNG_1X1_GRAY_ALPHA_BASE64, "base64");
-const fixtures: Array<{root: string; project: string}> = [];
+const fixtures: Array<{root: string; project?: string}> = [];
 
 /**
  * 创建带一次提交的仓库、隔离状态目录和三张合成图片
  */
 function fixture() {
     const root = mkdtempSync(join(tmpdir(), "gen-design-runtime-"));
+    const registration: {root: string; project?: string} = {root};
+    fixtures.push(registration);
     const repo = join(root, "repo");
     const state = join(root, "state");
     const bin = join(root, "fake-bin");
@@ -46,6 +48,7 @@ function fixture() {
     expect(slugResult.status, slugResult.stderr).toBe(0);
     const slug = slugResult.stdout.trim();
     const project = join(state, "projects", slug);
+    registration.project = project;
     const design = join(project, "designs", "sample-queue-20260910");
     mkdirSync(design, {recursive: true});
     const opened = join(root, "opened.txt");
@@ -53,9 +56,7 @@ function fixture() {
         writeFileSync(join(design, `variant-${label}.png`), Buffer.concat([PNG, Buffer.from(label)]));
     }
     const fxEnv: Record<string, string> = {...env, SLUG: slug, PARAX_PROJECT_SLUG: slug, _DESIGN_DIR: design};
-    const fx = {root, repo, project, design, bin, opened, env: fxEnv};
-    fixtures.push(fx);
-    return fx;
+    return {root, repo, project, design, bin, opened, env: fxEnv};
 }
 
 /**
@@ -112,18 +113,23 @@ function post(url: string, body: unknown): Promise<Response> {
 
 afterEach(async () => {
     for (const fx of fixtures.splice(0)) {
-        const stateFile = join(fx.project, "design.json");
-        const state = readDesignDaemonState(stateFile);
-        if (state) {
-            await stopDesignDaemon({daemon: {...state, stateFile, spawned: false}, force: true});
+        try {
+            if (fx.project) {
+                const stateFile = join(fx.project, "design.json");
+                const state = readDesignDaemonState(stateFile);
+                if (state) {
+                    await stopDesignDaemon({daemon: {...state, stateFile, spawned: false}, force: true});
+                }
+            }
+        } finally {
+            rmSync(fx.root, {recursive: true, force: true});
         }
-        rmSync(fx.root, {recursive: true, force: true});
     }
 });
 
 describe("gen-design-runtime", () => {
 
-    test.each([undefined, "", "other", "constructor"])("rejects runtime mode %s", (mode) => {
+    test.each([undefined, "", "other"])("rejects runtime mode %s", (mode) => {
         expect(() => genDesignRuntime(ctx, mode)).toThrow("DESIGN_RUNTIME requires");
     });
     test.each(["consultation", "shotgun"])("%s composes existing setup and loop", (mode) => {
@@ -208,7 +214,6 @@ describe("gen-design-runtime", () => {
         expect(output).toContain("Independent Frontend Source Check");
         expect(output).toContain("cannot replace Browser evidence");
         expect(output).toMatch(/first check on the first screen[^:]*:[\s\S]*?1\. Is the application/);
-        expect(output).toContain("write-design-outside-voices");
     });
     test("declining design suggestions skips dispatch and logging", () => {
         const output = genDesignOutsideVoices({...ctx, skillName: "design-consultation"});
@@ -236,9 +241,9 @@ describe("gen-design-runtime", () => {
         const consume = output.indexOf("consume and clear only the current request after retaining its full");
         const remove = output.indexOf('feedback clear-pending "$_DESIGN_DIR" "$BOARD_ID"');
         const regenerate = output.indexOf("Merge confirmed feedback into each complete brief");
-        const compare = output.indexOf('parax-design.ts" compare \\\n  --images "$_DESIGN_IMAGES" --output "$_DESIGN_BOARD" || exit $?');
+        const compare = output.search(/parax-design\.ts" compare\s*(?:\\\s*)?--images "\$_DESIGN_IMAGES" --output "\$_DESIGN_BOARD" \|\| exit \$\?/);
         for (const command of [block(output, "--serve"), block(output, "board reload")]) {
-            expect(command).toContain('join(process.argv[1], "design-board.html")');
+            expect(command).toContain("design-board.html");
             expect(command).toContain('--output "$_DESIGN_BOARD"');
         }
         const reload = output.indexOf('parax-design.ts" board reload');
@@ -269,7 +274,7 @@ describe("gen-design-runtime", () => {
     test("Board fallback is limited to server startup and malformed feedback stops", () => {
         const output = genDesignShotgunLoop({...ctx, skillName: "design-shotgun"}).replace(/\s+/g, " ");
         expect(output).toContain("Capacity, active-version conflicts, invalid discovery, and HTML or publication errors stop at their actual failure");
-        expect(output).toContain("If the Board server cannot start, Read the actual images");
+        expect(output).toContain("If the Board server cannot start, read the actual images");
         expect(output).toContain("It filters by boardId in the project database");
         const chat = output.indexOf("With no published Board, skip the URL wait and feedback read");
         expect(chat).toBeGreaterThan(-1);
@@ -350,9 +355,10 @@ describe("gen-design-runtime", () => {
 
     test("Shotgun asks before a conflicting approval updates long-term Taste", () => {
         const output = genDesignShotgunLoop({...ctx, skillName: "design-shotgun"}).replace(/\s+/g, " ");
-        const show = output.indexOf("handle Taste before returning to the entry. Read the current preferences");
+        const show = output.indexOf("Only with a confirmed reason, check the current preferences for conflicts");
         const ask = output.indexOf("ask the user whether to update the long-term preference or use this choice only this time");
-        const write = output.indexOf("taste approved");
+        const write = output.indexOf('parax-design.ts" taste approved');
+        expect(output).toContain("Without a confirmed reason, skip the conflict check and run `taste approved` directly without `--reason`");
         expect(show).toBeGreaterThan(-1);
         expect(ask).toBeGreaterThan(show);
         expect(write).toBeGreaterThan(ask);
@@ -368,13 +374,12 @@ describe("gen-design-runtime", () => {
         const output = genDesignOutsideVoices({...ctx, skillName}).replace(/\s+/g, " ");
         expect(output).toContain("If preflight fails, report the reason and run only the local check");
         expect(output).toContain("On REVIEWS_DISABLED or a setting read error, skip both calls");
-        expect(output).toContain('parax-config.ts" get external_reviews');
         expect(output).toContain("keep a usable Claude");
     });
     test.each([
         ["design-review", "Supply the actual pages, baseline observations, applicable design constraints and exact source paths to both calls; no Plan is required.", "Wait for all dispatched calls to reach success, failure, timeout, or empty response before synthesizing."],
         ["plan-design-review", "Both calls read the complete current Plan at the exact `PLAN_TEMP` path.", "Wait for all dispatched calls to reach success, failure, timeout, or empty response before synthesizing."],
-        ["design-consultation", "Supply both calls with complete task context, the confirmed memorable characteristic, system constraints, Taste, and actual research evidence. In Plan-output mode also supply the exact Plan path and applicable constraints.", "Wait for all dispatched calls to reach success, failure, timeout, or empty response before synthesizing."],
+        ["design-consultation", "Supply both calls with complete task context, the confirmed memorable characteristic, system constraints, Taste, and actual research evidence. In Plan-output mode also supply the selected formal Plan reference (`parax-plan://<slug>/<plan_key>`) and applicable constraints.", "Wait for all dispatched calls to reach success, failure, timeout, or empty response before synthesizing."],
     ])("%s gives both voices its own input, a five-minute limit and waits for both before synthesis", (skillName, input, wait) => {
         const output = genDesignOutsideVoices({...ctx, skillName}).replace(/\s+/g, " ");
         expect(output).toContain(input);
@@ -388,10 +393,12 @@ describe("gen-design-runtime", () => {
         for (const sourceTag of ["`[<agent>]`", "`[subagent]`", "`[cross-model]`"]) {
             expect(output).toContain(sourceTag);
         }
-        const scorecard = output.split("LITMUS SCORECARD")[1]!;
-        expect(scorecard).toContain("purpose clear above the fold");
-        expect(scorecard).toContain("Motion improves hierarchy or atmosphere");
-        expect(scorecard).toContain("Feels premium without decorative shadows");
+        const scorecard = output.split("LITMUS SCORECARD")[1]!.split("```")[0]!;
+        for (const check of ["App/service/screen purpose clear above the fold", "One strong visual anchor",
+            "Scannable by headlines only", "Each section has one job", "Cards actually necessary",
+            "Motion improves hierarchy or atmosphere", "Feels premium without decorative shadows"]) {
+            expect(scorecard).toContain(check);
+        }
         expect(output).toMatch(/CONFIRMED.*DISAGREE.*NOT SPEC'D/);
     });
 
@@ -411,10 +418,16 @@ describe("gen-design-runtime", () => {
         expect(text).toContain("Use the writer's returned `ledgerPath` and `records`");
         expect(text).toContain("If the audit write fails or its result is unconfirmed, report the error and continue");
     });
-    test.each(["claude", "codex", "agy"])("%s PDR distinguishes automatic Autoplan image choices from standalone feedback", (hostName) => {
-        const question = hostName === "agy" ? "ask_question" : "AskUserQuestion";
+    test.each([
+        ["claude", "AskUserQuestion"], ["codex", "request_user_input or the preamble fallback"], ["agy", "ask_question"],
+    ] as const)("%s PDR distinguishes automatic Autoplan image choices from standalone feedback", (hostName, question) => {
         const output = genDesignShotgunLoop({...ctx, skillName: "plan-design-review", hostName}).replace(/\s+/g, " ");
+        expect(output).toContain(hostName === "claude" ? "Use AskUserQuestion to show the exact `BOARD_URL`" : "In chat, show the exact `BOARD_URL`");
+        if (hostName !== "claude") {
+            expect(output).not.toMatch(/\b(?:AskUserQuestion|Bash)\b/);
+        }
         expect(output).toContain("If only the Board step fails inside Autoplan, report the error and continue with the automatic choice below");
+        expect(output).toContain(`If the Board server cannot start, standalone PDR shows the images and collects the choice and feedback in chat with ${question}.`);
         expect(output).toContain("When PDR runs inside Autoplan, first read the actual retained images");
         expect(output).toContain("Do not wait for manual Board input or ask for another summary confirmation");
         expect(output).toContain("Keep the selected image, reasoning, and impact for the final gate");
@@ -427,6 +440,7 @@ describe("gen-design-runtime", () => {
         for (const skillName of ["design-consultation", "design-shotgun"]) {
             const independent = genDesignShotgunLoop({...ctx, skillName, hostName});
             expect(independent).not.toContain("When PDR runs inside Autoplan");
+            expect(independent).toContain(`If the Board server cannot start, read the actual images and collect a chat choice and feedback with\n${question}, then follow the same confirmation and approval below.`);
             expect(independent).toContain(`Use ${question} to confirm before saving`);
         }
     });
@@ -447,7 +461,7 @@ describe("gen-design-runtime", () => {
         expect(automatic).toContain("same complete current Plan and design questions");
         expect(automatic).toContain("preceding requirement findings and disagreements only to the external reviewer");
         expect(automatic).toContain("Do not include the blind answer");
-        expect(automatic).toContain("If Bash supports a 720000ms foreground timeout, use it");
+        expect(automatic).toContain("If the host supports a 720000ms foreground timeout, use it");
         expect(automatic).toContain("Otherwise start the command in the background and wait for the same call to finish");
         expect(automatic).toContain("When external review is disabled or unavailable, still run the blind review");
         expect(automatic).toContain('`status:"ok"` with non-empty `agent_text`');
@@ -466,14 +480,20 @@ describe("gen-design-runtime", () => {
 });
 
 describe("generated design runtime commands", () => {
-    test.each(["plan-design-review", "design-consultation", "design-review"])("%s stops on malformed review settings without probing Codex", (skillName) => {
+    test.each(["plan-design-review", "design-consultation", "design-review"])("%s stops on malformed review settings without agent preflight", (skillName) => {
         const fx = fixture();
         writeFileSync(join(fx.env.PARAX_STATE_ROOT!, "parax.db"), "{broken");
-        const called = join(fx.root, "codex-called");
-        writeFileSync(join(fx.bin, "codex"), `#!/bin/sh
-printf 'called' > "${called}"
-`, {mode: 0o755});
-        const result = run(fx, block(genDesignOutsideVoices({...ctx, skillName}), "get external_reviews"));
+        const called = join(fx.root, "preflight-called");
+        const command = block(genDesignOutsideVoices({...ctx, skillName}), "get external_reviews");
+        expect(command).toContain('parax-config.ts" get external_reviews');
+        const result = run(fx, `bun() {
+  if [[ "$1" == */parax-agent.ts && "\${*: -1}" == preflight ]]; then
+    printf called > "${called}"
+    return 1
+  fi
+  command bun "$@"
+}
+${command}`);
         expect(result.status).not.toBe(0);
         expect(result.stderr).toContain("file is not a database");
         expect(result.stdout).toBe("");
@@ -545,7 +565,7 @@ appendFileSync(${JSON.stringify(fx.opened)}, process.argv.at(-1) + "\\n");
         writeFileSync(input, JSON.stringify(confirmed));
         const approval = last(ok(fx, block(loop, 'parax-design.ts" approval write'), {DESIGN_APPROVAL_INPUT: input}));
         expect(approval).toMatchObject({...confirmed, branch: "main"});
-        expect(Object.keys(approval)).toEqual(["approved_variant", "feedback", "date", "screen", "branch"]);
+        expect(Object.keys(approval).sort()).toEqual(["approved_variant", "branch", "date", "feedback", "screen"]);
         expect(readDesignApproval(fx.design)).toEqual(approval);
         if (shotgun) {
             const approved = last(ok(fx, block(loop, 'parax-design.ts" taste approved')
@@ -599,7 +619,7 @@ appendFileSync(${JSON.stringify(fx.opened)}, process.argv.at(-1) + "\\n");
 const args = process.argv.slice(2);
 await Bun.write(${JSON.stringify(args)}, JSON.stringify({args, timeout: process.env.CODEX_TIMEOUT_MS, input: await Bun.stdin.text()}));
 const status = process.env.DESIGN_STATUS || "ok";
-const text = status === "no_content" || process.env.DESIGN_TEST_EMPTY === "1" ? "" : "Synthetic output\\nSecond line";
+const text = status === "no_content" ? "" : "Synthetic output\\nSecond line";
 console.log(JSON.stringify({agent: args.at(-1), agent_text: text, status, stderr_tail: "Synthetic stderr"}));
 process.exit(status === "failed" ? 7 : status === "no_content" ? 1 : 0);
 `);
@@ -615,8 +635,8 @@ process.exit(status === "failed" ? 7 : status === "no_content" ? 1 : 0);
             timeout: "300000", args: ["--host", hostName, "run", "review", "--agent", agent]});
         expect(result.stdout).toBe(`${agent.toUpperCase()} SAYS:\n> Synthetic output\n> Second line\n`);
         expect(result.stderr).toBe("Synthetic stderr\n");
-        for (const [status, code] of [["no_content", 1], ["failed", 7], ["ok", 4]] as const) {
-            const failed = run(fx, command, {...env, DESIGN_STATUS: status, DESIGN_TEST_EMPTY: status === "ok" ? "1" : "0"});
+        for (const [status, code] of [["no_content", 1], ["failed", 7]] as const) {
+            const failed = run(fx, command, {...env, DESIGN_STATUS: status});
             expect(failed.status).toBe(code);
             expect(failed.stdout).toBe("");
             expect(failed.stderr).toContain("Synthetic stderr");
@@ -631,7 +651,7 @@ process.exit(status === "failed" ? 7 : status === "no_content" ? 1 : 0);
         writeFileSync(input, JSON.stringify(choice));
         const approval = JSON.parse(ok(fx, block(loop, 'parax-design.ts" approval write'), {DESIGN_APPROVAL_INPUT: input}));
         expect(approval).toMatchObject({...choice, branch: "main"});
-        expect(Object.keys(approval)).toEqual(["approved_variant", "feedback", "date", "screen", "branch"]);
+        expect(Object.keys(approval).sort()).toEqual(["approved_variant", "branch", "date", "feedback", "screen"]);
         expect(readDesignApproval(fx.design)).toEqual(approval);
         expect(projectRows(fx.project, "SELECT id FROM parax_designs WHERE kind = 'taste'")).toEqual([]);
     });

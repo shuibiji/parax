@@ -31,14 +31,17 @@ function runWriteBlock(marker: string, failAt?: string, planTemp = "plan-temp.md
 const input = process.argv[2] === "update-base" ? await Bun.stdin.text() : "";
 appendFileSync(${JSON.stringify(calls)}, \`\${process.argv.slice(2).join(" ")}\${input ? " <" + input : ""}\\n\`);
 if (process.argv[2] === ${JSON.stringify(failAt ?? "")}) {
-    process.exit(1);
+    process.exit(17);
 }
 `);
         const input = join(dir, "input.json");
         writeFileSync(input, "{}");
+        const env: NodeJS.ProcessEnv = {...process.env, PARAX_ROOT: dir, PLAN_TEMP: planTemp};
+        delete env.PLAN_BASE_UPDATE_INPUT;
+        delete env.PLAN_BASE_REPLACE_INPUT;
+        env[marker === "update-base" ? "PLAN_BASE_UPDATE_INPUT" : "PLAN_BASE_REPLACE_INPUT"] = input;
         const child = Bun.spawnSync(["bash", "-c", block], {
-            cwd: dir,
-            env: {...process.env, PARAX_ROOT: dir, PLAN_TEMP: planTemp, PLAN_BASE_UPDATE_INPUT: input, PLAN_BASE_REPLACE_INPUT: input},
+            cwd: dir, env,
             stdout: "pipe",
             stderr: "pipe",
         });
@@ -170,12 +173,12 @@ describe("genPlanReviewRequirementClarification", () => {
 
     test("write blocks clean up the input only after both the write and readback succeed", () => {
         expect(runWriteBlock("update-base")).toEqual({status: 0, calls: ["update-base plan-temp.md <{}", "read-revision plan-temp.md"], inputKept: false});
-        expect(runWriteBlock("update-base", "update-base")).toEqual({status: 1, calls: ["update-base plan-temp.md <{}"], inputKept: true});
-        expect(runWriteBlock("update-base", "read-revision")).toEqual({status: 1, calls: ["update-base plan-temp.md <{}", "read-revision plan-temp.md"], inputKept: true});
+        expect(runWriteBlock("update-base", "update-base")).toEqual({status: 17, calls: ["update-base plan-temp.md <{}"], inputKept: true});
+        expect(runWriteBlock("update-base", "read-revision")).toEqual({status: 17, calls: ["update-base plan-temp.md <{}", "read-revision plan-temp.md"], inputKept: true});
         const replaceCall = expect.stringMatching(/^replace-base plan-temp\.md .*input\.json$/);
         expect(runWriteBlock("replace-base")).toEqual({status: 0, calls: [replaceCall, "read-revision plan-temp.md"], inputKept: false});
-        expect(runWriteBlock("replace-base", "read-revision")).toEqual({status: 1, calls: [replaceCall, "read-revision plan-temp.md"], inputKept: true});
-        expect(runWriteBlock("replace-base", "replace-base")).toEqual({status: 1, calls: [replaceCall], inputKept: true});
+        expect(runWriteBlock("replace-base", "read-revision")).toEqual({status: 17, calls: [replaceCall, "read-revision plan-temp.md"], inputKept: true});
+        expect(runWriteBlock("replace-base", "replace-base")).toEqual({status: 17, calls: [replaceCall], inputKept: true});
     });
 });
 

@@ -13,10 +13,11 @@ const CALLERS = ["plan-review", "plan-eng-review", "plan-case-review", "implemen
 /**
  * 生成指定调用方的反证规则，并把换行换成空格
  * @param skillName 调用方 Skill 名称
+ * @param hostName 构建宿主
  * @returns 换行换成空格后的规则
  */
-function rule(skillName: string): string {
-    return genCounterEvidence({...ctx, skillName}).replace(/\s+/g, " ");
+function rule(skillName: string, hostName?: string): string {
+    return genCounterEvidence({...ctx, skillName, hostName}).replace(/\s+/g, " ");
 }
 
 describe("counter-evidence generator", () => {
@@ -81,17 +82,20 @@ describe("counter-evidence generator", () => {
         expect(review).toContain("match the current documentation");
     });
 
-    test("pairs support and counter-evidence into one question only for the two planning reviews", () => {
+    test.each([
+        [undefined, "AskUserQuestion"], ["claude", "AskUserQuestion"],
+        ["codex", "question using `request_user_input` or the preamble fallback"], ["agy", "question using `ask_question`"],
+    ] as const)("%s pairs conflicting evidence into one question only in both planning reviews", (hostName, question) => {
         for (const skillName of CALLERS) {
-            const output = rule(skillName);
+            const output = rule(skillName, hostName);
             const isPlanningReview = ["plan-review", "plan-eng-review"].includes(skillName);
             expect(output.includes("7. Record support and counter-evidence separately")).toBe(isPlanningReview);
-            expect(output.includes("ask one AskUserQuestion")).toBe(isPlanningReview);
+            expect(output.includes(`ask one ${question}`)).toBe(isPlanningReview);
             if (isPlanningReview) {
                 expect(output).toContain("If only a technical fact is in doubt, note what remains unverified and continue with the remaining checks without asking.");
                 expect(output).toContain("If they point to the same outcome, resolve it without asking.");
                 expect(output).toContain("If the calling workflow already has a question about that decision, include the evidence, condition, and recommendation in that question.");
-                expect(output).toContain("For each remaining conflict that needs the user's decision, ask one AskUserQuestion.");
+                expect(output).toContain(`For each remaining conflict that needs the user's decision, ask one ${question}.`);
             }
         }
     });

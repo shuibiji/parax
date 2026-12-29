@@ -43,7 +43,7 @@ plan：
   没有达到长期标准的 ─▶ 跳过写入
   每条：{"decision":...,"rationale":...,"alternatives_considered":...,"scope":"repo","source":"<user|agent>","confidence":8}
         只对当前分支 ─▶ scope:"branch"；只对某个 issue ─▶ scope:"issue" 并给 issue 值
-        同一次 Bash 调用里把序列化后的字符串赋给 DECISION_JSON，然后 printf '%s' "$DECISION_JSON" | bun parax-decision.ts write
+        同一次 Shell 调用里把序列化后的字符串赋给 DECISION_JSON，然后 printf '%s' "$DECISION_JSON" | bun parax-decision.ts write
         替换一条有效决定 ─▶ printf '%s' "$DECISION_JSON" | bun parax-decision.ts supersede "<目标 id>"
   成功返回实际保存的决定事件和 id；结果不明时不自动重写，也不用同文旧记录确认
   某条写入失败 ─▶ 原样打印两行：Plan published successfully. / Decision Log write failed: <真实错误>；继续其余已选决定，保留已发布 Plan
@@ -73,4 +73,4 @@ Plan 的适用后续步骤及返回位置见 [Capture Decisions](../../plan-doc.
 
 ## Tests
 
-`test/gen-capture-decisions.test.ts`、`test/decision-log-plan-wiring.test.ts`。覆盖 20 个二级入口单份写入示例与 `plan` 分段位置指引、`plan-review` 与三个计划评审及四个设计入口在开始处得到即时规则、长期决定形成后立即记录（用户确认记 `user`，模型自定记 `agent`）、无 Plan 或未发布产物、新决定与改口、非长期决定和已由提问规则记录完整的同一决定跳过写入、写入失败点明受影响决定并继续当前步骤、`plan-review` 方向摘要写入及失败保留已发布 Plan、`plan` 发布后记录与写入失败处理。
+`test/decision-log-plan-wiring.test.ts` 核对 Plan 模板的发布、读回、记录和交接顺序。`test/gen-capture-decisions.test.ts` 覆盖 20 个二级入口单份写入示例与 `plan` 分段位置指引、`plan-review` 与三个计划评审及四个设计入口在决定段载入即时规则、长期决定形成后立即记录（用户确认记 `user`，模型自定记 `agent`）、无 Plan 或未发布产物、新决定与改口、非长期决定和已由提问规则记录完整的同一决定跳过写入、写入失败点明受影响决定并继续当前步骤、`plan-review` 方向摘要写入及失败保留已发布 Plan、`plan` 发布后记录与写入失败处理。

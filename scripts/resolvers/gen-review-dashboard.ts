@@ -43,8 +43,8 @@ using the current exact Plan and review inputs.
 
 TypeScript strictly reads the Review Ledger for this exact Plan, filters out records older than seven days, renders the five-column Dashboard with the effective \`skip_eng_review\` value, and writes the report file. Audit-only records (\`autoplan-voices\`, \`design-outside-voices\`) do not feed the Dashboard, Report, or gates. Do not query the database directly, calculate counts, shell out for another HEAD, or rebuild the Dashboard in model output.
 
-A missing Ledger family is a valid empty history. A malformed, ambiguous, or unreadable Ledger is a
-hard failure: STOP and report the concrete error. Never turn malformed history into an empty table.`;
+An empty history is valid when this Plan has no records. A malformed, ambiguous, or unreadable Ledger is a
+hard failure: STOP and report the concrete error. On any non-zero exit, STOP and report the original command error. Never turn malformed history into an empty table.`;
     }
 
     return `## Review Status
@@ -55,9 +55,8 @@ Read the existing ledger and print a status table:
 bun "\${PARAX_ROOT}/bin/parax-review-log.ts" read || exit $?
 \`\`\`
 
-The command returns a validated empty array when the optional ledger family is absent. A non-zero
-exit means an existing ledger is malformed, ambiguous, or unreadable: STOP and report the concrete
-error. Never turn that failure into an empty history or continue from partial records.
+The command returns a validated empty array when there are no records for this project. On any non-zero
+exit, STOP and report the original command error. Never turn that failure into an empty history or continue from partial records.
 
 The output is JSON records followed by a \`---HEAD---\` marker and the current HEAD
 commit hash. Parse the records BEFORE the marker as the ledger; take the line AFTER

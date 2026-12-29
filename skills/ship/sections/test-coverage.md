@@ -3,18 +3,16 @@
 
 Before dispatch, inspect the full scoped diff. For a pure test diff, skip Step 7, tell the user no Ship checklist was produced, and go to Step 8 without dispatch, inline fallback or an audit object.
 
+Inspect the host tool schema before dispatch. Use the current workspace only.
+Do not use worktree or remote isolation or create a worktree. If same-workspace dispatch is unavailable,
+use the inline fallback without calling the tool. Otherwise dispatch before starting the audit in the parent.
+
 **Dispatch this step as a subagent** when the Agent tool supports foreground,
-current-workspace execution using `subagent_type: "general-purpose"`. Do not use worktree or remote
-isolation: generated tests must stay in the current workspace for the parent to commit. If the Agent tool
-schema requires isolation, same-workspace dispatch is unavailable; follow the inline fallback below.
+current-workspace execution using `subagent_type: "general-purpose"`. Generated tests must stay
+in the current workspace for the parent to commit. If the Agent tool schema requires isolation,
+same-workspace dispatch is unavailable.
 When dispatch is available, the audit runs in a fresh context window and the parent sees only the
 conclusion, not intermediate file reads.
-
-**Dispatch gate:** Inspect the active host's subagent tool schema before dispatching. If that
-tool supports foreground execution in the current workspace without isolation, dispatch before doing any audit work in
-the parent. If it requires worktree or remote isolation, same-workspace dispatch is unavailable:
-do not make an invalid call and do not create a worktree. Run the inline fallback instead so any
-generated tests land on the current business branch.
 
 **Subagent prompt:** Pass the following instructions, substituting the remote base merged in Step 3 for `<comparison-ref>`. Include the exact scope, permission to write and run tests, and each authorized suite's Step 5 `LABEL`, `TEST_COMMAND` and repo-relative `SUITE_CWD` (`.` for the root). Include any restrictions or declined setup:
 

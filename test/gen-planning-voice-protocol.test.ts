@@ -6,10 +6,11 @@ import {mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "nod
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import type {BuildContext} from "../scripts/resolvers";
-import {FILESYSTEM_BOUNDARY, genPlanningVoicePass, genPlanningVoicePreflight, PLANNING_VOICE_PHASES, reviewParticipants} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
+import {FILESYSTEM_BOUNDARY, genPlanningVoicePass, genPlanningVoicePreflight, reviewParticipants} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 import {LEGACY_AGENT_LEVEL} from "./helpers/test-contract-patterns.ts";
 
+const phases: Parameters<typeof genPlanningVoicePass>[1][] = ["plan-review", "plan-eng-review", "plan-case-review"];
 const ctx: BuildContext = {skillName: "autoplan", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 
 /**
@@ -22,7 +23,7 @@ function flat(value: string): string {
 
 describe("planning voice protocol", () => {
     test.each(["claude", "codex", "agy"])("%s resolves only host tools at build time", (hostName) => {
-        expect(Object.keys(reviewParticipants(hostName))).toEqual(["host", "local", "dispatch", "ask"]);
+        expect(Object.keys(reviewParticipants(hostName)).sort()).toEqual(["ask", "dispatch", "host", "local"]);
         for (const skillName of ["autoplan", "plan-review", "plan-eng-review", "plan-case-review"] as const) {
             const input = {...ctx, hostName, skillName};
             const probe = genPlanningVoicePreflight(input);
@@ -30,11 +31,17 @@ describe("planning voice protocol", () => {
             expect(probe).toContain("`agent` as `REVIEW_AGENT`");
             expect(probe).toContain("codex, claude, agy");
             expect(probe).toContain("`exitCode === 0`");
+            expect(probe).toContain("If there is no preflight receipt, omit the agent field rather than guessing.");
             const pass = genPlanningVoicePass(input, skillName === "autoplan" ? "plan-review" : skillName);
             expect(pass).toContain(`--host ${hostName} run review --agent "$REVIEW_AGENT"`);
             expect(pass).not.toMatch(LEGACY_AGENT_LEVEL);
             expect(pass).toContain(`host: ${hostName}`);
             expect(pass).toContain("agent: <agent>");
+            expect(pass).toContain("Omit `agent` if there is no preflight receipt or the receipt has no `agent`.");
+            if (hostName !== "claude") {
+                expect(probe).not.toMatch(/\bBash\b/);
+                expect(pass).not.toMatch(/\bBash\b/);
+            }
             expect(pass).toContain("source: <agent>-only");
             expect(pass.includes("source: <agent>+subagent")).toBe(skillName === "autoplan" || skillName === "plan-case-review");
         }
@@ -63,9 +70,12 @@ describe("planning voice protocol", () => {
         }
     });
 
-    test.each([...PLANNING_VOICE_PHASES])("managed %s hands the saved prompt to the parent before any direct call", phase => {
+    test.each(phases)("managed %s hands the saved prompt to the parent before any direct call", phase => {
         const pass = genPlanningVoicePass({...ctx, skillName: phase}, phase);
-        const handoff = pass.slice(0, pass.indexOf("run review --agent"));
+        const directCall = pass.indexOf("run review --agent");
+        expect(directCall).toBeGreaterThan(-1);
+        const handoff = pass.slice(0, directCall);
+        expect(handoff).toContain("when external review is available and the prompt was saved");
         const prompt = phase === "plan-case-review" ? "CONTEXTUAL_PROMPT_FILE" : "OUTSIDE_VOICE_PROMPT_FILE";
         expect(handoff).toContain(prompt);
         expect(handoff).toMatch(/Managed single-stage[\s\S]+`reviewPath`[\s\S]+`receiptPath`[\s\S]+exit to release the slot[\s\S]+`reviewLog`[\s\S]+only new events/);
@@ -192,22 +202,14 @@ ${command}`], {
         expect(output).not.toContain("Bash timeout");
     });
 
-    test("engineering protocol uses the preflight target on the Codex host", () => {
-        const own = {...ctx, skillName: "plan-eng-review", hostName: "codex"};
-        expect(genPlanningVoicePreflight(own)).toContain("--host codex preflight");
-        expect(genPlanningVoicePass(own, "plan-eng-review")).toContain('--host codex run review --agent "$REVIEW_AGENT"');
-    });
-    test.each([...PLANNING_VOICE_PHASES])("Claude composes blind then contextual evidence for %s", (phase) => {
+    test.each(phases)("Claude composes blind then contextual evidence for %s", (phase) => {
         const output = genPlanningVoicePass(ctx, phase);
         const blind = output.indexOf("Invoke the blind reviewer");
         const contextual = output.indexOf("When preflight made the external reviewer available, write");
         expect(blind).toBeGreaterThan(-1);
         expect(contextual).toBeGreaterThan(blind);
-        expect(output).toContain("source: <agent>+subagent");
-        expect(output).toContain("source: <agent>-only");
-        const codexOutput = output.replaceAll("<agent>", "codex");
-        for (const source of ["codex+subagent", "codex-only", "subagent-only", "unavailable"]) {
-            expect(codexOutput).toContain(`source: ${source}`);
+        for (const source of ["<agent>+subagent", "<agent>-only", "subagent-only", "unavailable"]) {
+            expect(output).toContain(`source: ${source}`);
         }
         expect(output).toContain("Do not include the blind reviewer's output");
         expect(output).toContain('`CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT" < "$CONTEXTUAL_PROMPT_FILE"`');
@@ -264,11 +266,11 @@ ${command}`], {
 
     test.each(["plan-review", "plan-eng-review"] as const)("Autoplan %s gives the external reviewer only this phase's existing investigation and keeps obtained results when both voices fail", (phase) => {
         const output = flat(genPlanningVoicePass(ctx, phase));
-        expect(output).toContain("Then include the complete latest strict Plan revision, its exact absolute path, and the repository root.");
+        expect(output).toContain("Then include the complete latest strict Plan revision, the exact absolute path of its `PLAN_TEMP` working copy, and the repository root.");
         expect(output).toContain("the external reviewer receives the investigation already done in this phase and the applicable prior-phase material, not invented conclusions from checks that have not run yet.");
         expect(output).toContain("keep the primary-review results obtained so far, and never invent outside evidence");
     });
-    test.each([...PLANNING_VOICE_PHASES])("Codex uses a fresh blind reviewer and the contextual target for %s", (phase) => {
+    test.each(phases)("Codex uses a fresh blind reviewer and the contextual target for %s", (phase) => {
         const output = genPlanningVoicePass({...ctx, hostName: "codex"}, phase);
         expect(output).toContain('spawn_agent with fork_turns: "none"');
         expect(output).toContain("source: <agent>+subagent");
@@ -289,14 +291,8 @@ ${command}`], {
         expect(output).not.toContain("parax-plan-review-voices.ts");
         expect(output).not.toContain("TaskOutput");
     });
-    test("standalone Plan Review uses the preflight target on the Codex host", () => {
-        const own = {...ctx, skillName: "plan-review", hostName: "codex"};
-        expect(genPlanningVoicePreflight(own)).toContain("--host codex preflight");
-        expect(genPlanningVoicePass(own, "plan-review")).toContain('--host codex run review --agent "$REVIEW_AGENT"');
-    });
     test("Case preserves the later full primary review after dual review on Codex", () => {
         const own = {...ctx, skillName: "plan-case-review", hostName: "codex"};
-        expect(genPlanningVoicePreflight(own)).toContain("--host codex preflight");
         const output = genPlanningVoicePass(own, "plan-case-review");
         expect(output).toContain("subsequent complete behavioral primary review");
         expect(output).toContain("do not claim that the primary review is already complete");
@@ -309,7 +305,7 @@ ${command}`], {
         expect(flat(output)).toContain("If the blind prompt cannot be saved, report the error and go straight to step 5 with the common block.");
         expect(flat(output)).toContain("If the blind reviewer reports a prompt read error, report that error and continue to step 5.");
         expect(flat(output)).toContain("If saving or opening this prompt for input fails, report the error and keep any usable blind result.");
-        expect(output).toContain("latest strict Plan revision");
+        expect(output).toContain("latest strict Plan revision, the absolute path of its `PLAN_TEMP` working copy");
         expect(output).toContain("the same saved independent CASE body in full");
         expect(output).toContain("Only if a CASE file is needed, include the same absolute path to one temporary copy in both prompts");
         expect(output).toContain("never obtain CASE from an embedded Plan node");

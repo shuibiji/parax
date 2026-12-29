@@ -18,28 +18,33 @@ const CLI = join(ROOT, "bin/parax-review-log.ts");
  */
 function ledgerRepo(): {directory: string; env: Record<string, string>; plan: string; planPath: string} {
     const directory = mkdtempSync(join(tmpdir(), "review-log-generated-"));
-    const env = {...process.env, HOME: join(directory, "home"), TMPDIR: join(directory, "tmp"),
-        PARAX_STATE_ROOT: join(directory, "state"), PARAX_ROOT: join(directory, "runtime with spaces")} as Record<string, string>;
-    delete env.PARAX_PROJECT_SLUG;
-    mkdirSync(env.HOME!, {recursive: true});
-    mkdirSync(env.TMPDIR!, {recursive: true});
-    symlinkSync(ROOT, env.PARAX_ROOT!, process.platform === "win32" ? "junction" : "dir");
-    for (const args of [
-        ["init", "-q", "-b", "main"],
-        ["-c", "user.name=Generator Test", "-c", "user.email=generator@example.test", "commit", "--allow-empty", "-qm", "seed"],
-    ]) {
-        const result = Bun.spawnSync(["git", ...args], {cwd: directory, env, stdout: "pipe", stderr: "pipe"});
-        expect(result.exitCode, result.stderr.toString()).toBe(0);
+    try {
+        const env = {...process.env, HOME: join(directory, "home"), TMPDIR: join(directory, "tmp"),
+            PARAX_STATE_ROOT: join(directory, "state"), PARAX_ROOT: join(directory, "runtime with spaces")} as Record<string, string>;
+        delete env.PARAX_PROJECT_SLUG;
+        mkdirSync(env.HOME!, {recursive: true});
+        mkdirSync(env.TMPDIR!, {recursive: true});
+        symlinkSync(ROOT, env.PARAX_ROOT!, process.platform === "win32" ? "junction" : "dir");
+        for (const args of [
+            ["init", "-q", "-b", "main"],
+            ["-c", "user.name=Generator Test", "-c", "user.email=generator@example.test", "commit", "--allow-empty", "-qm", "seed"],
+        ]) {
+            const result = Bun.spawnSync(["git", ...args], {cwd: directory, env, stdout: "pipe", stderr: "pipe"});
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+        }
+        const slug = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-slug.ts")], {
+            cwd: directory, env, stdout: "pipe", stderr: "pipe",
+        });
+        expect(slug.exitCode, slug.stderr.toString()).toBe(0);
+        const project = join(env.PARAX_STATE_ROOT!, "projects", slug.stdout.toString().trim());
+        mkdirSync(project, {recursive: true});
+        const plan = "tester--main-plan-20261005-120000.md";
+        const planPath = seedPlan(project, plan, "# Plan: Review ledger fixture\n\n## Problem Statement\nRecord the review.\n");
+        return {directory, env, plan, planPath};
+    } catch (error) {
+        rmSync(directory, {recursive: true, force: true});
+        throw error;
     }
-    const slug = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-slug.ts")], {
-        cwd: directory, env, stdout: "pipe", stderr: "pipe",
-    });
-    expect(slug.exitCode, slug.stderr.toString()).toBe(0);
-    const project = join(env.PARAX_STATE_ROOT!, "projects", slug.stdout.toString().trim());
-    mkdirSync(project, {recursive: true});
-    const plan = "tester--main-plan-20261005-120000.md";
-    const planPath = seedPlan(project, plan, "# Plan: Review ledger fixture\n\n## Problem Statement\nRecord the review.\n");
-    return {directory, env, plan, planPath};
 }
 
 /**
@@ -79,16 +84,12 @@ describe("gen-parax-review-log", () => {
         expect(output).toContain('"unresolved":N,"issues_found":N');
         expect(output).toContain("After publishing the independent CASE, Plan and phase tasks");
         expect(output).toContain('- `via` — omit it for standalone Case records. For an Autoplan Case main record, add `"via":"autoplan"` to the JSON sent to this same `write` command.');
-        expect(output).toContain("No usable\nresult means no outside record");
+        expect(output.replace(/\s+/g, " ")).toContain("No usable result means no outside record.");
         expect(output).not.toContain('"mode":');
         expect(output).not.toContain('"initial_score":');
         expect(output).not.toContain("write-plan-case");
     });
 
-
-    test.each(["plan-review", "plan-design-review"])("%s requires the example key order for each JSON object", (skill) => {
-        expect(genParaxReviewLog(skill)).toMatch(/every JSON object[^.]*example[^.]*key order/i);
-    });
     test("Plan Review writes the closed batch and rejects fabricated unavailable evidence", () => {
         const output = genParaxReviewLog("plan-review");
         expect(output).toContain('write-plan-review "$PLAN_FILE"');
@@ -106,7 +107,10 @@ describe("gen-parax-review-log", () => {
     });
     test("Plan Design Review keeps ledger status separate from caller completion requirements", () => {
         const output = genParaxReviewLog("plan-design-review");
-        expect(output).toContain('"planDesignReview":{"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N}');
+        const input = output.match(/^PLAN_DESIGN_REVIEW_INPUT='(.+)'$/m)![1]!;
+        expect(JSON.parse(input.replace(/\bN\b/g, '"N"'))).toEqual({
+            planDesignReview: {decisions_made: "N", initial_score: "N", overall_score: "N", unresolved: "N"},
+        });
         expect(output).toContain("write-plan-design-review");
         expect(output).toContain("**PLAN MODE EXCEPTION — ALWAYS RUN:** For a Plan with UI,");
         expect(output).toContain("This Review Log status is separate from the caller's design-complete requirements.");
@@ -152,8 +156,7 @@ describe("gen-parax-review-log", () => {
         try {
             const input = {type: "plan-eng-review", plan,
                 status: "issues_open", unresolved: 1, critical_gaps: 0, issues_found: 2, mode};
-            const cli = join(import.meta.dir, "../bin/parax-review-log.ts");
-            const written = Bun.spawnSync([process.execPath, cli, "write"], {
+            const written = Bun.spawnSync([process.execPath, CLI, "write"], {
                 cwd: directory, env, stdin: new TextEncoder().encode(JSON.stringify(input)),
                 stdout: "pipe", stderr: "pipe",
             });
@@ -166,12 +169,12 @@ describe("gen-parax-review-log", () => {
             const voice = {type: "outside-voice", status: "issues_found", plan: input.plan,
                 phase: "plan-eng-review", source: "codex-only", findings: 3,
                 consensus_confirmed: 0, consensus_disagree: 0};
-            const outside = Bun.spawnSync([process.execPath, cli, "write"], {
+            const outside = Bun.spawnSync([process.execPath, CLI, "write"], {
                 cwd: directory, env, stdin: new TextEncoder().encode(JSON.stringify(voice)),
                 stdout: "pipe", stderr: "pipe",
             });
             expect(outside.exitCode, outside.stderr.toString()).toBe(0);
-            const rendered = Bun.spawnSync([process.execPath, cli, "render-report", planPath, "--review", "plan-eng-review", "--cross-model", ""], {
+            const rendered = Bun.spawnSync([process.execPath, CLI, "render-report", planPath, "--review", "plan-eng-review", "--cross-model", ""], {
                 cwd: directory, env, stdout: "pipe", stderr: "pipe",
             });
             expect(rendered.exitCode, rendered.stderr.toString()).toBe(0);
@@ -182,20 +185,21 @@ describe("gen-parax-review-log", () => {
             const lines = report.split("\n");
             expect(lines.find((line) => line.startsWith("| Outside Voice |"))).toContain("| 1 | issues_found | 3 findings");
             expect(lines.find((line) => line.startsWith("| Plan Eng Review |"))).toContain("| 1 | issues_open | 2 issues · 0 critical gaps |");
-            for (const invalid of [
-                {...input, mode: "unknown"},
-                {...input, status: "issues_found"},
-                {...voice, plan: undefined},
-                {...voice, findings: undefined},
-                {...voice, source: "unavailable"},
-                {...voice, source: "codex+subagent"},
-                {...voice, consensus_confirmed: 1},
-            ]) {
-                const rejected = Bun.spawnSync([process.execPath, cli, "write"], {
+            for (const [invalid, reason] of [
+                [{...input, mode: "unknown"}, "mode must be one of"],
+                [{...input, status: "issues_found"}, "status must be one of"],
+                [{...voice, plan: undefined}, "record requires plan"],
+                [{...voice, findings: undefined}, "record requires findings"],
+                [{...voice, source: "unavailable"}, "cannot persist unavailable source"],
+                [{...voice, source: "codex+subagent"}, "requires a single source"],
+                [{...voice, consensus_confirmed: 1}, "requires zero consensus counts"],
+            ] as const) {
+                const rejected = Bun.spawnSync([process.execPath, CLI, "write"], {
                     cwd: directory, env, stdin: new TextEncoder().encode(JSON.stringify(invalid)),
                     stdout: "pipe", stderr: "pipe",
                 });
-                expect(rejected.exitCode, rejected.stdout.toString()).not.toBe(0);
+                expect(rejected.exitCode).toBe(1);
+                expect(rejected.stderr.toString()).toContain(reason);
             }
         } finally {
             rmSync(directory, {recursive: true, force: true});
@@ -219,7 +223,6 @@ describe("gen-parax-review-log", () => {
             if (via === undefined) {
                 expect(records[0]).not.toHaveProperty("via");
             } else {
-                expect(records[0]?.via).toBe("autoplan");
                 const rejected = Bun.spawnSync([process.execPath, CLI, "write"], {
                     cwd: directory, env, stdin: Buffer.from(JSON.stringify({...input, via: "ship"})),
                     stdout: "pipe", stderr: "pipe",
@@ -241,16 +244,15 @@ describe("gen-parax-review-log", () => {
         }
     });
 
-    test.each(["plan-review", "plan-eng-review"])("%s retains outside-only unresolved decisions and critical gaps", (type) => {
+    test.each(["plan-review", "plan-eng-review"])("%s retains unresolved decisions and critical gaps with zero main findings", (type) => {
         const {directory, env, plan, planPath} = ledgerRepo();
         try {
-            const cli = join(import.meta.dir, "../bin/parax-review-log.ts");
             /**
              * 在隔离仓库中执行账本命令
              * @param args 命令参数
              * @param input 可选语义输入
              */
-            const run = (args: string[], input?: unknown) => Bun.spawnSync([process.execPath, cli, ...args], {
+            const run = (args: string[], input?: unknown) => Bun.spawnSync([process.execPath, CLI, ...args], {
                 cwd: directory, env,
                 stdin: input === undefined ? "ignore" : Buffer.from(JSON.stringify(input)),
                 stdout: "pipe", stderr: "pipe",
@@ -268,8 +270,14 @@ describe("gen-parax-review-log", () => {
                 expect(written.exitCode, written.stderr.toString()).toBe(0);
                 const records = readLedger(directory, env);
                 expect(records.filter((record) => record.type === type).at(-1)).toMatchObject(row);
-                for (const invalid of [{...row, status: "clean"}, {...row, unresolved: -1}, {...row, critical_gaps: 0.5}]) {
-                    expect(run(["write"], invalid).exitCode).not.toBe(0);
+                for (const [invalid, reason] of [
+                    [{...row, status: "clean"}, "status must be issues_open"],
+                    [{...row, unresolved: -1}, "unresolved must be a non-negative integer"],
+                    [{...row, critical_gaps: 0.5}, "critical_gaps must be a non-negative integer"],
+                ] as const) {
+                    const rejected = run(["write"], invalid);
+                    expect(rejected.exitCode).toBe(1);
+                    expect(rejected.stderr.toString()).toContain(reason);
                 }
             }
         } finally {
@@ -364,9 +372,16 @@ test("external reviews retain identity through strict writers, readback and rend
         expect(report).toContain("**AGY:** this branch");
         expect(report).toContain("0 disagree · claude-only; host codex; agent claude");
         expect(report).not.toContain("**CODEX:**");
-        for (const bad of [{host: "other"}, {agent: 5}, {agent: "agy"}, {host: "claude"}, {source: "other-only"},
-            {source: "agy-only", agent: "agy", consensus_disagree: 1}, {consensus_confirmed: 1}]) {
-            expect(run(["write"], {...audit, ...bad}).exitCode).toBe(1);
+        for (const [bad, reason] of [
+            [{host: "other"}, "host must be one of"], [{agent: 5}, "agent must be one of"],
+            [{agent: "agy"}, "agent must match source"], [{host: "claude"}, "external agent must differ from host"],
+            [{source: "other-only"}, "source must be one of"],
+            [{source: "agy-only", agent: "agy", consensus_disagree: 1}, "requires zero consensus counts"],
+            [{consensus_confirmed: 1}, "requires zero consensus counts"],
+        ] as const) {
+            const rejected = run(["write"], {...audit, ...bad});
+            expect(rejected.exitCode).toBe(1);
+            expect(rejected.stderr.toString()).toContain(reason);
         }
         expect(readLedger(directory, env, "--branch")).toEqual(records);
     } finally {

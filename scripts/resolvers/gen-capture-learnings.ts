@@ -9,7 +9,7 @@
  * @returns 经验记录一节
  */
 export function genCaptureLearnings(skillName: string): string {
-    return `_Capture learnings_: if you found something this session that will save time in a future session, record it. Choose the source and confidence that fit the evidence; the values below are examples. Pass the completed record to the command as one line of JSON:
+    return `_Capture learnings_: follow the preamble's Operational Self-Improvement rules and record each reusable finding that would save at least five minutes in a future session. Choose the source and confidence that fit the evidence; the values below are examples. Pass the completed record to the command as one line of JSON:
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-learning.ts" log <<'JSON'
@@ -27,5 +27,5 @@ skip this optional record, and continue independent work with the results alread
 **skill:** Keep the prefilled Skill name. It identifies where the learning came from; search does not match on it.
 **files:** Include the repository paths this learning refers to, or omit this field if there are none. Pruning flags references to files that no longer exist.
 **The bar:** log only real discoveries, not obvious facts or things the user already knows; the test is
-whether a future session would save time by knowing it. One real insight beats ten generic notes.`;
+whether it meets the same five-minute threshold. One real insight beats ten generic notes.`;
 }

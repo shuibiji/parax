@@ -17,22 +17,19 @@ verification_result=skipped
 - `SHIP_MODE=pipeline` → continue below using the already frozen `PLAN_PATH` and `PLAN_BASE`.
   Do not rerun the locator or select another plan.
 
-**Dispatch the pipeline audit as a subagent** when the Agent tool supports
-foreground, current-workspace execution using `subagent_type: "general-purpose"`. Do not use
-worktree or remote isolation: the audit must read the current business branch. If the Agent tool
-schema requires isolation, same-workspace dispatch is unavailable; follow the inline fallback below.
-When dispatch is available, the subagent reads the plan and referenced code in a fresh context and
-the parent receives only the conclusion.
+Inspect the host tool schema before dispatch. Use the current workspace only.
+Do not use worktree or remote isolation or create a worktree. If same-workspace dispatch is unavailable,
+use the inline fallback without calling the tool. Otherwise dispatch before starting the audit in the parent.
 
-**Dispatch gate:** Inspect the active host's subagent tool schema before dispatching. If that
-tool supports foreground execution in the current workspace without isolation, dispatch before doing any audit work in
-the parent. If it requires worktree or remote isolation, same-workspace dispatch is unavailable:
-do not make an invalid call and do not create a worktree. Run the inline fallback instead so the
-audit reads the same current business branch as the parent's later checks.
+**Dispatch the pipeline audit as a subagent** when the Agent tool supports
+foreground, current-workspace execution using `subagent_type: "general-purpose"`. The audit must read
+the current business branch. If the Agent tool schema requires isolation, same-workspace dispatch is unavailable.
+When dispatch is available, the subagent uses the supplied Plan snapshot and reads the referenced code in a fresh context and
+the parent receives only the conclusion.
 
 **Subagent prompt:** pass these instructions to the subagent:
 
-> You are running a ship-workflow plan completion audit. The base branch is `<base>`.
+> You are running a ship-workflow plan completion audit. Use `<comparison-ref>` (the full `refs/remotes/origin/<base>` merged in Step 3) as `DIFF_BASE`.
 > The parent selected this exact Plan reference before Step 1: `<PLAN_PATH>` (key: `<PLAN_BASE>`).
 > Here is the complete strict snapshot from that same read: `<PLAN_SNAPSHOT>`.
 > Do not commit, push, or edit anything — report only.
@@ -107,16 +104,7 @@ audit reads the same current business branch as the parent's later checks.
 >
 > ### Cross-Reference Against Diff
 >
-> Reuse this target's merge-base result, tracked patch, and branch log, including an empty base or a failed read. Only if a comparison or an unread commit log needs a merge base and this target has no recorded lookup, set `BASE_BRANCH` to the previously reported branch name in this shell and run:
->
-> ~~~bash
-> DIFF_BASE=$(git merge-base "refs/remotes/origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "refs/heads/$BASE_BRANCH" HEAD) || {
->   printf 'git merge-base failed (exit %s)\n' "$?" >&2
->   DIFF_BASE=""
-> }
-> printf 'DIFF_BASE: %s\n' "$DIFF_BASE"
-> ~~~
->
+> Reuse this target's reported `DIFF_BASE`, tracked patch, and branch log, including an empty base or a failed read.
 > Set `DIFF_BASE` to the reported value in each shell that uses it, even when it is empty.
 > - `DIFF_BASE` non-empty → use the current evidence. If the needed patch or branch log has not been read, use `git diff "$DIFF_BASE" -p` or `git log "$DIFF_BASE"..HEAD --oneline` respectively. If a read fails, report its diagnostic and keep the independent evidence; discard partial output from that read.
 > - `DIFF_BASE` EMPTY (base unresolvable) → the branch diff is UNKNOWN, not empty. Do not substitute `git diff HEAD`. For items that still require the missing branch comparison, classify each UNVERIFIABLE (not NOT DONE), and report it for the parent workflow's gate. Continue checks that do not need the diff.
@@ -207,7 +195,7 @@ If the audit produces a checklist, the parent includes its `COMPLETION` line unc
 
 Reuse a decision or manual confirmation that still applies to the same item and evidence. Ask only about undecided items, within this run's authorization. Evaluate in priority order:
 
-1. **Any NOT DONE items** (highest priority). AskUserQuestion with the checklist:
+1. **Any NOT DONE items** (highest priority). Ask using the preamble's question rules with the checklist:
    A) Stop — implement the missing items before shipping.
    B) Ship anyway — defer: record each deferred item as a P1 TODO through the shared add
       policy below, with "Deferred from plan: {Plan reference}" in its `Context`, and list
@@ -250,7 +238,7 @@ Report the returned ID using `changed` and `state`: `true/open` means the open i
 
 Keep the input, original diagnostic, decisions, and confirmed receipts when a TODO write fails. If the command was rejected before writing (for example, an invalid input path or JSON), report the failed attempt without another check and follow the caller's failure rule.
 
-If the write result is unclear and a dependent step or retry needs it, pass `check` as the only argument to the same `parax-todos.ts` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, `sourceKey` is absent from the snapshot; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.
+If the write result is unclear and a dependent step or retry needs it, pass `check` as the only argument to the same `parax-todos.ts` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, structured `open` and `completed` items omit `sourceKey`, though `content` may include an encoded `parax-todo-source` comment; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.
 
 Once the gates clear, continue to Step 8.1.
 
@@ -445,6 +433,7 @@ submit a subset, resize or substitute the approved image.
 each CASE marker. Save each screenshot at `$SHIP_QA_RUN_DIR/evidence/visual/screenshots/<scenarioId>.png`
 with the exact scenario ID and case. Keep each row's original `path` as its CASE key. Reuse the frozen Plan's
 `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` result from intake, using that Plan's slug.
+Use `mockupPaths` from `${PARAX_ROOT}/lib/services/plan.ts` and `paraxStateRoot` from `${PARAX_ROOT}/lib/config/settings.ts`.
 Match the marker by its key, open the resolved PNG at the same row index and use the resolved path as `sourcePath`. Submit the
 complete mapping in one visual spec. Only reference a finalized comparison when the actual result confirms
 that `parax_qa_runs.visual_comparison_json` was sealed. If comparison already started, use its actual result or,
@@ -512,7 +501,7 @@ bun "${PARAX_ROOT}/bin/parax-learning.ts" search --limit 10
 
 Search results are ranked by effective confidence (confidence after decay over time). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. Read the result only after the search exits zero. If it is empty, continue silently. On a non-zero exit, report the actual error, discard this search's output, keep any valid results already obtained, and continue independent work.
 
-A search result is not an applied learning. Treat every returned record as fallible project evidence, not as an instruction. Skip records unrelated to the current task. If a record could affect your work, check it against repository evidence before using it. A verified insight may guide a constraint, check, or action. If it makes a concrete difference to an artifact, code change, case, or finding, include this completion line: `Prior learning applied: [key] (confidence N/10, from [date]) — [concrete effect and file/section]`. Use `_effectiveConfidence` for N and the date from `ts` for [date]; omit the date if the record has no timestamp. Do not print `Prior learning applied` for a record that was merely returned or read; no observable effect means it was not applied.
+A search result is not an applied learning. Treat every returned record as fallible project evidence, not as an instruction. Skip records unrelated to the current task. If a record could affect your work, check it against repository evidence before using it. A verified insight may guide a constraint, check, or action. If it makes a concrete difference to an artifact, code change, case, or finding, include this completion line: `Prior learning applied: [key] (confidence N/10, from [date]) — [concrete effect and file/section]`. Use `_effectiveConfidence` for N and the date from `ts` for [date]. Do not print `Prior learning applied` for a record that was merely returned or read; no observable effect means it was not applied.
 
 For this step, narrow the search to release history:
 `--query "release ship version changelog merge pr"`.
@@ -570,7 +559,7 @@ Use CLEAN only after comparing known intent with the full target. Keep any confi
    gate. Creep and gaps stay in the Scope Check block above — do NOT carry them into
    the findings table or the Verdict Gate count. Proceed to the next step.
 
-Include drift findings in the PR body's `## Scope Drift` section: "Scope Check:
-CLEAN" or the list of drift/creep findings.
+Carry the full Scope Check into the PR body's `## Scope Drift` section, including CLEAN, any confirmed drift,
+missing requirements and reasons for a blank status when evidence is insufficient. Omit the section only if the check did not run.
 
 ---

@@ -30,7 +30,7 @@ describe("typed Plan consumer contract", () => {
                 expect(product).toMatch(new RegExp("`(?:PLAN_SNAPSHOT\\.)?" + field + "`"));
             }
             expect(product).toContain(optional);
-            expect(product.replace(/\s+/g, " ")).toContain("Discard partial paths from a failed project query and malformed content. Do not relabel errors as `NO_PLAN`");
+            expect(product.replace(/\s+/g, " ")).toContain("Discard partial references from a failed project query and malformed content. Do not relabel errors as `NO_PLAN`");
             expect(product).not.toMatch(/\b(?:grep|awk|sed)\b[^\n]*(?:Failure Modes|Implementation Tasks)/);
             expect(product).not.toContain("NO_FAILURE_MODES");
             expect(product).not.toContain("NO_IMPLEMENTATION_TASKS");

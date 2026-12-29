@@ -17,7 +17,8 @@ const FLAT = OUTPUT.replace(/\s+/g, " ");
 
 describe("genReviewSuppressions", () => {
     test("lists the ten suppressed patterns", () => {
-        for (const item of [
+        const titles = OUTPUT.split("\n").filter(line => line.startsWith("- ")).map(line => line.match(/^- (\*\*.+?\*\*)/)?.[1]);
+        expect(titles).toEqual([
             "**Redundancy that is harmless and aids readability**",
             "**\"Add a comment explaining why this threshold/constant was chosen.\"**",
             "**\"This assertion could be tighter\"**",
@@ -28,9 +29,7 @@ describe("genReviewSuppressions", () => {
             "**Harmless no-ops**",
             "**Anything the diff already addresses.**",
             "**An accepted shortcut marked `parax-shortcut(<decision id>)`**",
-        ]) {
-            expect(OUTPUT).toContain(`\n- ${item}`);
-        }
+        ]);
     });
 
     test("honors only the gap covered by an active user decision", () => {

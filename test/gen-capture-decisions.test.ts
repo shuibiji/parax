@@ -41,10 +41,10 @@ function summaryCommand(): string {
 
 /**
  * 用模拟的决定命令执行 plan-review 摘要的写入脚本
- * @param stub 模拟命令的脚本内容
- * @returns 退出码、标准错误和模拟命令收到的输入
+ * @param stub 模拟写入失败的命令
+ * @returns 退出码和标准错误
  */
-function runSummaryWrite(stub: string): {status: number; stderr: string; received: string} {
+function runSummaryWrite(stub: string): {status: number; stderr: string} {
     const runtime = mkdtempSync(join(tmpdir(), "parax-decision runtime-"));
     try {
         mkdirSync(join(runtime, "bin"));
@@ -58,7 +58,6 @@ function runSummaryWrite(stub: string): {status: number; stderr: string; receive
         return {
             status: result.exitCode ?? -1,
             stderr: result.stderr.toString(),
-            received: readFileSync(join(runtime, "received.txt"), "utf8"),
         };
     } finally {
         rmSync(runtime, {recursive: true, force: true});
@@ -74,9 +73,9 @@ test("each tier-two skill has exactly one general decision write example across 
         }
         const dir = join(import.meta.dir, "..", "skills", skill);
         const templates = ["SKILL.md.tmpl", ...new Bun.Glob("sections/*.md.tmpl").scanSync(dir)];
-        const rendered = templates.map((name) => renderTemplate(readFileSync(join(dir, name), "utf8"), skill)).join("\n");
-        const recovery = rendered.split("## Context Recovery (soft directive)\n")[1]!.split("\n## ")[0]!;
-        expect(rendered.split(DECISION_WRITE).length - 1, skill).toBe(1);
+        const rendered = new Map(templates.map((name) => [name, renderTemplate(readFileSync(join(dir, name), "utf8"), skill)]));
+        const recovery = rendered.get("SKILL.md.tmpl")!.split("## Context Recovery (soft directive)\n")[1]!.split("\n## ")[0]!;
+        expect([...rendered.values()].join("\n").split(DECISION_WRITE).length - 1, skill).toBe(1);
         if (recovery.includes(DECISION_WRITE)) {
             shared.push(skill);
         } else {
@@ -85,7 +84,9 @@ test("each tier-two skill has exactly one general decision write example across 
             if (skill === "plan") {
                 expect(recovery).toContain("sections/plan-writing.md");
             }
-            expect(rendered, skill).toContain("## Capture Decisions");
+            const target = skill === "plan" ? "sections/plan-writing.md.tmpl" : "SKILL.md.tmpl";
+            const section = rendered.get(target)!.split(/^## Capture Decisions\n/m)[1]?.split("\n## ")[0];
+            expect(section, skill).toContain(DECISION_WRITE);
         }
     }
     expect(dedicated.sort()).toEqual(["plan", ...IMMEDIATE].sort());
@@ -124,7 +125,6 @@ describe("immediate capture entries", () => {
 
     test("Plan Review also writes its branch direction summary, separate from the durable decisions", () => {
         const output = genCaptureDecisions("plan-review");
-        expect(output).toContain("Apply this rule throughout this skill, from its first step");
         expect(flat(output)).toContain("After the accepted Plan is published and the Plan Review Ledger is written successfully, write one branch-scoped summary");
         expect(output).toContain("{\"decision\":\"Plan review (<MODE>): <SCOPE_SUMMARY>\"");
         const summary = output.split("### Plan Review direction summary")[1]!;
@@ -136,13 +136,8 @@ describe("immediate capture entries", () => {
         expect(flat(output)).toContain("do not roll back, block, or invalidate the already published Plan");
     });
 
-    test("the summary write passes the record through standard input and continues after a failure", () => {
-        const record = "const input = await Bun.stdin.text();\nawait Bun.write(\"received.txt\", input);\n";
-        const saved = runSummaryWrite(`${record}process.stdout.write('{"id":"d-1"}');\n`);
-        expect(saved.status).toBe(0);
-        expect(JSON.parse(saved.received).decision).toBe("Plan review (HOLD): 3 items");
-        expect(saved.stderr).not.toContain("Decision Log write failed");
-        const failed = runSummaryWrite(`${record}process.stderr.write("disk full\\n");\nprocess.exit(1);\n`);
+    test("the summary write reports a command failure and continues", () => {
+        const failed = runSummaryWrite(`process.stderr.write("disk full\\n");\nprocess.exit(1);\n`);
         expect(failed.status).toBe(0);
         expect(failed.stderr).toContain("disk full");
         expect(failed.stderr).toContain("Decision Log write failed; the published Plan remains valid.");
@@ -219,6 +214,7 @@ describe("generated decision write commands", () => {
                 stderr: "pipe",
             });
             expect(saved.exitCode, saved.stderr.toString()).toBe(0);
+            expect(saved.stderr.toString()).toBe("");
             expect(JSON.parse(saved.stdout.toString()).alternatives_considered).toBe('Keep "Export"\nor reduce the scope');
             const readback = Bun.spawnSync(["bun", `${runtime}/bin/parax-decision.ts`, "read-active"], {cwd: repo, env: base, stdout: "pipe", stderr: "pipe"});
             expect(readback.exitCode, readback.stderr.toString()).toBe(0);

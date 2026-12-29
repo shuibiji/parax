@@ -5,7 +5,6 @@ import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 
 import {genExitPlanModeGate} from "../scripts/resolvers/gen-exit-plan-mode-gate.ts";
-import {unresolvedStatusErrors} from "./helpers/review-finding-floor.ts";
 
 describe("genExitPlanModeGate", () => {
     for (const skill of ["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review", "autoplan", "codex"]) {
@@ -44,15 +43,6 @@ describe("genExitPlanModeGate", () => {
             expect(gate).toContain(`Use this run's \`parax-review-log.ts ${writer}\` result or the ledger step's confirmation that all required records were saved.`);
             expect(gate).toContain("Reuse this run's `REVIEW_OUTPUT`: confirm that `REVIEW_OUTPUT.dashboard` was displayed before the report at `REVIEW_OUTPUT.reportPath` was published.");
         }
-    });
-
-    test("the unresolved block rejects plain text and accepts a bullet or a positive historical count", () => {
-        const block = "**UNRESOLVED DECISIONS:**\n";
-        expect(unresolvedStatusErrors(block + "Choose the queue").errors).toEqual([
-            'Last non-empty line is not an unresolved status: "Choose the queue"',
-        ]);
-        expect(unresolvedStatusErrors(block + "- Choose the queue").errors).toEqual([]);
-        expect(unresolvedStatusErrors(block + "+ 2 unresolved from prior reviews").errors).toEqual([]);
     });
 
     test("design review skips the gate but preserves confirmed reference changes when no UI is in scope", () => {

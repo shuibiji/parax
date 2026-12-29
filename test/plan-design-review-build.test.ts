@@ -106,7 +106,7 @@ describe("plan-design-review build contract", () => {
 
     test.each(["claude", "codex"])("%s loads the shared anti-shortcut clause before finding decisions", (hostName) => {
         const text = requireText(hostName === "claude" ? GENERATED : codexSkillPath("plan-design-review"));
-        const clause = genAntiShortcut("plan-design-review");
+        const clause = genAntiShortcut("plan-design-review", hostName);
         expect(text.split(clause)).toHaveLength(2);
         expect(text.indexOf(clause)).toBeLessThan(text.indexOf(hostName === "claude" ? "**STOP.** Before entering the Phase 1 route" : "## Phase 4: Technical Design Review"));
         expect(requireText(TEMPLATE).split("{{ANTI_SHORTCUT}}")).toHaveLength(2);

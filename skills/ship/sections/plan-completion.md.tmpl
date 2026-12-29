@@ -18,15 +18,9 @@ verification_result=skipped
 
 {{SHIP_SUBAGENT_PROTOCOL:completion-dispatch}}
 
-**Dispatch gate:** Inspect the active host's subagent tool schema before dispatching. If that
-tool supports foreground execution in the current workspace without isolation, dispatch before doing any audit work in
-the parent. If it requires worktree or remote isolation, same-workspace dispatch is unavailable:
-do not make an invalid call and do not create a worktree. Run the inline fallback instead so the
-audit reads the same current business branch as the parent's later checks.
-
 **Subagent prompt:** pass these instructions to the subagent:
 
-> You are running a ship-workflow plan completion audit. The base branch is `<base>`.
+> You are running a ship-workflow plan completion audit. Use `<comparison-ref>` (the full `refs/remotes/origin/<base>` merged in Step 3) as `DIFF_BASE`.
 > The parent selected this exact Plan reference before Step 1: `<PLAN_PATH>` (key: `<PLAN_BASE>`).
 > Here is the complete strict snapshot from that same read: `<PLAN_SNAPSHOT>`.
 > Do not commit, push, or edit anything — report only.
@@ -100,7 +94,7 @@ For this step, narrow the search to release history:
 
 {{REVIEW_SCOPE_DRIFT}}
 
-Include drift findings in the PR body's `## Scope Drift` section: "Scope Check:
-CLEAN" or the list of drift/creep findings.
+Carry the full Scope Check into the PR body's `## Scope Drift` section, including CLEAN, any confirmed drift,
+missing requirements and reasons for a blank status when evidence is insufficient. Omit the section only if the check did not run.
 
 ---

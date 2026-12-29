@@ -209,7 +209,7 @@ its exact absolute path; the repository root; and the complete current Plan Dire
    directory. Retain its absolute path as `OUTSIDE_VOICE_PROMPT_FILE`. If you cannot create the
    directory, read the required Plan, or save or open the shared prompt, report the error and take
    the no-result path in step 5. Both reviewers need that same input.
-3. Managed single-stage: when external review is available, skip the direct call below.
+3. Managed single-stage: when external review is available and the prompt was saved, skip the direct call below.
    Save the prompt's absolute path as `reviewPath` with current events in `receiptPath`, keep the prompt
    and exit to release the slot. On resume read the parent's `reviewLog` for the actual answer instead
    of adapter JSON. Omit `reviewPath` and report only new events. Never repeat the call.
@@ -228,7 +228,7 @@ its exact absolute path; the repository root; and the complete current Plan Dire
    either reviewer or request a third attempt.
 5. Show the complete usable answer and name the reviewer who supplied it. If Claude supplied it and
    the fallback has not already been explained, give the reason from the original external probe or call.
-   Retain the actual source and distinct findings. Include `host: claude` and `agent: <agent>` in the record. Do not drop substantive findings. There is at most one usable Outside Voice;
+   Retain the actual source and distinct findings. Include `host: claude` and `agent: <agent>` in the record. Omit `agent` if there is no preflight receipt or the receipt has no `agent`. Do not drop substantive findings. There is at most one usable Outside Voice;
    both consensus counts are zero. If neither attempt is usable, report the concrete failures and
    `source: unavailable`, continue with the primary review's outputs, and write no Outside Voice
    record. Do not invent evidence.
@@ -256,7 +256,7 @@ findings do not change formal state.
 Set `outsideVoice` to `null` when the pass is disabled or neither permitted attempt is usable. Otherwise retain host, agent, the actual
 `source` (`<agent>-only` or `subagent-only`), distinct `findings` count, and
 `consensus_confirmed: 0` and `consensus_disagree: 0` for the Phase 6 strict transaction. `unavailable` is display-only and must
-not be persisted as an Outside Voice record.
+not be persisted as an Outside Voice record. Omit `agent` if there is no preflight receipt or the receipt has no `agent`.
 
 ---
 
@@ -311,7 +311,7 @@ rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
 ```
 
 Report a cleanup error as such and continue with the confirmed result; do not repeat the publication.
-The project stores one ordered batch in `parax_phase_tasks`. Use the returned run ID for new and reused batches. A zero-task run stores only `empty-run` at order 0 and returns `phase-complete` with `task_count:0`.
+The project stores one ordered batch in `parax_phase_tasks`. Use the returned run ID for new and reused batches. A zero-task run stores only `empty-run` at order 0. Publication returns only the run ID; `read` returns `metadata.kind=phase-complete` and `task_count:0`.
 
 Retain the exact run ID in `PHASE_TASKS_PUBLISHED` for handoff to Case. Preserve the published Plan and final input on a phase publication error.
 
@@ -331,7 +331,7 @@ Report the returned ID using `changed` and `state`: `true/open` means the open i
 
 Keep the input, original diagnostic, decisions, and confirmed receipts when a TODO write fails. If the command was rejected before writing (for example, an invalid input path or JSON), report the failed attempt without another check and follow the caller's failure rule.
 
-If the write result is unclear and a dependent step or retry needs it, pass `check` as the only argument to the same `parax-todos.ts` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, `sourceKey` is absent from the snapshot; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.
+If the write result is unclear and a dependent step or retry needs it, pass `check` as the only argument to the same `parax-todos.ts` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, structured `open` and `completed` items omit `sourceKey`, though `content` may include an encoded `parax-todo-source` comment; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.
 
 ### Persist the Review Ledger transaction
 
@@ -343,7 +343,7 @@ Managed single-stage: use the entry's flat main record with `via: "autoplan"` in
 the ParaX state root (`${PARAX_STATE_ROOT:-$HOME/.parax}/`) after the selected Plan and phase tasks have been published. Normally, save approved TODOs before this ledger write. If the host forbids writing project TODOs in Plan Mode, keep the approved items pending and continue with the ledger and report; save those TODOs after exiting Plan Mode without asking again.
 
 Use the seven verified values from this run's Completion Summary for `planReview`.
-Pass only the fields shown below. Every JSON object must follow the example's key order. Set `outsideVoice` to `null` when the pass is disabled or neither permitted attempt produced usable evidence;
+Pass only the fields shown below. Set `outsideVoice` to `null` when the pass is disabled or neither permitted attempt produced usable evidence;
 otherwise provide `source`, `findings`, `consensus_confirmed`, and
 `consensus_disagree`:
 
@@ -353,7 +353,7 @@ printf '%s' '{"planReview":{"unresolved":N,"critical_gaps":N,"issues_found":N,"m
 
 A usable Outside Voice replaces `null` with
 `{"source":"<subagent-only|codex-only|claude-only|agy-only>","findings":N,"consensus_confirmed":0,"consensus_disagree":0}`.
-For outside evidence, append optional `host` (current host) and `agent` (selected external agent) when known, in that order. Use codex, claude or agy. Never guess a missing host. The agent must differ from the host and match the external source.
+For outside evidence, append optional `host` (current host) and `agent` (selected external agent) when known. Use codex, claude or agy. Never guess a missing host. The agent must differ from the host and match the external source.
 There is at most one usable outside result, so both consensus counts are zero. The main `issues_found` count is every primary-review finding this round, including fixed ones, and excludes Outside Voice findings. The `unresolved` and `critical_gaps` counts include all
 remaining decisions and gaps, including those raised by Outside Voice; neither is capped by main
 `issues_found`. All counts are non-negative integers. Accepted plus deferred scope cannot exceed proposed scope, and `HOLD_SCOPE`
@@ -415,8 +415,8 @@ using the current exact Plan and review inputs.
 
 TypeScript strictly reads the Review Ledger for this exact Plan, filters out records older than seven days, renders the five-column Dashboard with the effective `skip_eng_review` value, and writes the report file. Audit-only records (`autoplan-voices`, `design-outside-voices`) do not feed the Dashboard, Report, or gates. Do not query the database directly, calculate counts, shell out for another HEAD, or rebuild the Dashboard in model output.
 
-A missing Ledger family is a valid empty history. A malformed, ambiguous, or unreadable Ledger is a
-hard failure: STOP and report the concrete error. Never turn malformed history into an empty table.
+An empty history is valid when this Plan has no records. A malformed, ambiguous, or unreadable Ledger is a
+hard failure: STOP and report the concrete error. On any non-zero exit, STOP and report the original command error. Never turn malformed history into an empty table.
 
 ## Plan File Review Report
 
@@ -478,7 +478,7 @@ Offer optional `/parax:plan-case-review` for BDD behavior cases used by implemen
 
 In one AskUserQuestion present only applicable choices in manual order (Design, Case, Engineering), plus finish here. Retain the selection. Finish Learning, section self-check, exit gate and any deferred TODO write first. Then load and execute only the selected complete generated Skill by the host's normal invocation or loading mechanism. Pass the exact `PLAN_FILE` and `REPORT_PLAN_SNAPSHOT` from the report publication, plus the run ID from `PHASE_TASKS_PUBLISHED` when handing directly to Case. If the user chose to stop, finish here.
 
-_Capture learnings_: if you found something this session that will save time in a future session, record it. Choose the source and confidence that fit the evidence; the values below are examples. Pass the completed record to the command as one line of JSON:
+_Capture learnings_: follow the preamble's Operational Self-Improvement rules and record each reusable finding that would save at least five minutes in a future session. Choose the source and confidence that fit the evidence; the values below are examples. Pass the completed record to the command as one line of JSON:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-learning.ts" log <<'JSON'
@@ -496,7 +496,7 @@ skip this optional record, and continue independent work with the results alread
 **skill:** Keep the prefilled Skill name. It identifies where the learning came from; search does not match on it.
 **files:** Include the repository paths this learning refers to, or omit this field if there are none. Pruning flags references to files that no longer exist.
 **The bar:** log only real discoveries, not obvious facts or things the user already knows; the test is
-whether a future session would save time by knowing it. One real insight beats ten generic notes.
+whether it meets the same five-minute threshold. One real insight beats ten generic notes.
 
 ### Mode depth reference
 

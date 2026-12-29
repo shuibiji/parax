@@ -10,7 +10,7 @@
  * @returns 当前评审类型的台账字段和写入规则
  */
 export function genParaxReviewLog(skillName: string): string {
-    const identity = "For outside evidence, append optional `host` (current host) and `agent` (selected external agent) when known, in that order. Use codex, claude or agy. Never guess a missing host. The agent must differ from the host and match the external source.";
+    const identity = "For outside evidence, append optional `host` (current host) and `agent` (selected external agent) when known. Use codex, claude or agy. Never guess a missing host. The agent must differ from the host and match the external source.";
     const todoTiming = "Normally, save approved TODOs before this ledger write. If the host forbids writing project TODOs in Plan Mode, keep the approved items pending and continue with the ledger and report; save those TODOs after exiting Plan Mode without asking again.";
     const writeFailure = `If a write fails, report the actual error and retain the input. If the diagnostic establishes that
 nothing was saved, say that this write did not save a record and skip the readback. Do not resend input the writer rejected as invalid.
@@ -32,7 +32,7 @@ ${skillName === "plan-design-review"
 the ParaX state root (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`) after the selected Plan and phase tasks have been published. ${todoTiming}
 
 Use the seven verified values from this run's Completion Summary for \`planReview\`.
-Pass only the fields shown below. Every JSON object must follow the example's key order. Set \`outsideVoice\` to \`null\` when the pass is disabled or neither permitted attempt produced usable evidence;
+Pass only the fields shown below. Set \`outsideVoice\` to \`null\` when the pass is disabled or neither permitted attempt produced usable evidence;
 otherwise provide \`source\`, \`findings\`, \`consensus_confirmed\`, and
 \`consensus_disagree\`:
 
@@ -75,7 +75,7 @@ If the Plan has no UI, skip this ledger write.
 
 **PLAN MODE EXCEPTION — ALWAYS RUN:** For a Plan with UI, write the review to the ParaX state root even in Plan Mode.
 After publishing the Plan and phase tasks, use the four verified values from the
-Completion Summary. ${todoTiming} Pass only the fields shown below. Every JSON object must follow the example's key order:
+Completion Summary. ${todoTiming} Pass only the fields shown below:
 
 \`\`\`bash
 PLAN_DESIGN_REVIEW_INPUT='{"planDesignReview":{"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N}}'

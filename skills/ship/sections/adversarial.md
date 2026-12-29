@@ -97,9 +97,9 @@ Read the master switch first; it gates Pass 2 AND Pass 3:
 
 ### Shared review material
 
-Run `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash, then use the native file writer, NOT an
+Run `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"`, then use the native file writer, NOT an
 inline heredoc, to save one prompt as `adversarial-review-<unique>.md` in that directory, so the
-shell never interpolates repository content. Retain its absolute path; each Bash call below that reads
+shell never interpolates repository content. Retain its absolute path; each shell call below that reads
 the file first sets `ADVERSARIAL_PROMPT_FILE` to that path.
 Pass 1 and Pass 2 read this same material. It contains, in order:
 
@@ -108,7 +108,7 @@ installed assistant files under ~/.claude/, ~/.agents/ or ~/.gemini/, or at .cla
 at the repository root. Review the repository's own source, including its skills/ directory."
 2. Give both reviewers the exact authorized paths, `REPO_ROOT`, `baseState`, and `DIFF_BASE`. For a restricted target replace every repository-wide command in items 2 and 3 with reads limited to those paths, preserving the source and fixture rules. Include only authorized material. For repository-wide reviews, from the repository root, list untracked files with
    `git ls-files --others --exclude-standard`. For untracked symlinks, review the link text without opening the target. Report unreadable ranges, and do not substitute `git diff HEAD` or claim a clean review of an unreadable target.
-3. Use the repository's test and fixture conventions for both tracked and untracked paths. For example, from the repository root:
+3. For Pass 1, use the repository's test and fixture conventions for both tracked and untracked paths. For example, from the repository root:
    - Source (full patch): `git diff --no-ext-diff --no-textconv "$DIFF_BASE" -- . ':(exclude,glob)**/test/**' ':(exclude,glob)**/tests/**' ':(exclude,glob)**/fixtures/**' ':(exclude)*.test.*' ':(exclude)*.spec.*'`. Read untracked source files in full.
    - Tests and fixtures (summary only): `git diff --stat "$DIFF_BASE" -- ':(glob)**/test/**' ':(glob)**/tests/**' ':(glob)**/fixtures/**' '*.test.*' '*.spec.*'`.
      For untracked tests and fixtures, report paths and sizes without reading their contents. Note what changed and what it covers. State which tests or fixtures were reviewed in summary mode.
@@ -141,20 +141,38 @@ or timed-out subagent is non-blocking: tag `[subagent-unavailable]` and continue
 
 ### Pass 2: External Adversarial Challenge
 
-When `REVIEW_AGENT` is `claude` or `agy`, the reviewer has no shell. Keep the shared prompt unchanged.
-For Pass 2 only, copy it to a separate private file and append the full tracked patch, untracked inventory and link text
-from the parent's Git commands only within that read scope. Give the reviewer only authorized paths to read untracked regular files in full. Never give
-this supplement to Pass 1. Use the copy as the prompt below and remove it after recording the result.
+Every managed target, including Codex, must review without running commands. Use a private copy of the shared prompt.
+For a direct call, use this private copy only when `REVIEW_AGENT` is `claude` or `agy`. Direct Codex uses the shared prompt.
+In the copy, replace command instructions with evidence from the parent: append the full tracked patch, untracked inventory and link text
+only within that read scope. For managed reviews, include the full contents of authorized untracked regular files, including tests and fixtures.
+For direct calls, give the reviewer only authorized paths to read untracked regular files in full.
+Never give this supplement to Pass 1. Keep the shared prompt unchanged.
+
+Managed single-stage (review and ship): when external review is available and the prompt was saved,
+skip the direct call below. Write the absolute Pass 2 prompt path as `reviewPath` with current events
+in `receiptPath`. For every managed target, point to the private copy with the patch. For ship, omit
+`checkpoint` (including `kind:"qa"`) and `body`. Keep the prompt and exit to release the slot.
+The parent handles blocked runs and recovery. A failed or empty run supplies no new `reviewLog`.
+On resume, extract the actual answer from the parent's `reviewLog` using the target's native output format,
+not adapter JSON. Use the final Codex `agent_message` text, Claude `result` or AGY `response` from a successful run.
+If the answer is unusable, report only the diagnostic in that answer, tag `[external-unavailable]` and continue with the other results.
+Never repeat the call.
+Omit `reviewPath` and report only new events. Remove the private copy only after consuming the log
+and recording the result.
+
+Outside managed single-stage:
 
 Only if available, set `REVIEW_AGENT` from preflight, `ADVERSARIAL_PROMPT_FILE` to the exact Pass 2 prompt path and
 `_REPO_ROOT` to the parent's scoped `REPO_ROOT` or the full probe's printed root (empty if unavailable) in this command:
 `REPO_ROOT="$_REPO_ROOT" bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run challenge --agent "$REVIEW_AGENT" < "$ADVERSARIAL_PROMPT_FILE"`.
 The adapter defaults to 300000ms. If the host supports a 360000ms foreground timeout, use it.
 Otherwise start the command in the background and wait for the same call to finish. Parse the JSON:
-a successful command with `status:"ok"` and non-empty `agent_text` returned a response. Count it as a review source only if it reviewed changes.
-Present usable output verbatim under `<AGENT> ADVERSARIAL REVIEW:`; it is informational.
+a successful command with `status:"ok"` and non-empty `agent_text` returned a response. Remove the private copy after recording the result.
 For an unusable result, report the actual exit status and the returned reason or relevant diagnostic, using stderr if no JSON was returned.
 Tag `[external-unavailable]` and continue with the other results.
+
+For either route, count the response as a review source only if it reviewed changes.
+Present usable output verbatim under `<AGENT> ADVERSARIAL REVIEW:`; it is informational.
 
 ### Pass 3 — Codex Structured Review (large diff or review target unresolved)
 

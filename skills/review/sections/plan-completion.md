@@ -84,16 +84,7 @@ Before judging completion, classify HOW each item can be verified. The diff alon
 
 ### Cross-Reference Against Diff
 
-Reuse this target's merge-base result, tracked patch, and branch log, including an empty base or a failed read. Only if a comparison or an unread commit log needs a merge base and this target has no recorded lookup, set `BASE_BRANCH` to the previously reported branch name in this shell and run:
-
-```bash
-DIFF_BASE=$(git merge-base "refs/remotes/origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "refs/heads/$BASE_BRANCH" HEAD) || {
-  printf 'git merge-base failed (exit %s)\n' "$?" >&2
-  DIFF_BASE=""
-}
-printf 'DIFF_BASE: %s\n' "$DIFF_BASE"
-```
-
+Reuse this target's reported `DIFF_BASE`, tracked patch, and branch log, including an empty base or a failed read.
 Set `DIFF_BASE` to the reported value in each shell that uses it, even when it is empty.
 - `DIFF_BASE` non-empty → use the current evidence. If the needed patch or branch log has not been read, use `git diff "$DIFF_BASE" -p` or `git log "$DIFF_BASE"..HEAD --oneline` respectively. If a read fails, report its diagnostic and keep the independent evidence; discard partial output from that read.
 - `DIFF_BASE` EMPTY (base unresolvable) → the branch diff is UNKNOWN, not empty. Do not substitute `git diff HEAD`. For items that still require the missing branch comparison, classify each UNVERIFIABLE (not NOT DONE), and report it for the parent workflow's gate. Continue checks that do not need the diff.
@@ -217,7 +208,7 @@ Report the returned ID using `changed` and `state`: `true/open` means the open i
 
 Keep the input, original diagnostic, decisions, and confirmed receipts when a TODO write fails. If the command was rejected before writing (for example, an invalid input path or JSON), report the failed attempt without another check and follow the caller's failure rule.
 
-If the write result is unclear and a dependent step or retry needs it, pass `check` as the only argument to the same `parax-todos.ts` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, `sourceKey` is absent from the snapshot; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.
+If the write result is unclear and a dependent step or retry needs it, pass `check` as the only argument to the same `parax-todos.ts` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, structured `open` and `completed` items omit `sourceKey`, though `content` may include an encoded `parax-todo-source` comment; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.
 
 Update the scope drift output with the completion context. The `Source` line names the source of the completion items; name only the fallback sources actually used. Omit the `Plan` line entirely when no Plan was selected:
 

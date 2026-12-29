@@ -20,8 +20,8 @@ read fails, report the error, keep the selection and continue the independent pa
 affected comparison unfinished; do not silently substitute another source. For a selected formal
 Plan, use one complete \`parax-plan.ts read-published\` snapshot. Keep each Approved Mockups row's
 original \`path\` as its CASE key. Resolve the rows once with the Plan's slug and
-\`mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))\` from
-\`\${PARAX_ROOT}/lib/services/plan.ts\`. For each applicable row, open the resolved PNG at the same row index. For a selected directory approval, use \`parax-design.ts
+\`mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))\`.
+Use \`mockupPaths\` from \`\${PARAX_ROOT}/lib/services/plan.ts\` and \`paraxStateRoot\` from \`\${PARAX_ROOT}/lib/config/settings.ts\`. For each applicable row, open the resolved PNG at the same row index. For a selected directory approval, use \`parax-design.ts
 approval read\` and read its exact PNG. During the audit, compare the selected Plan constraints,
 approved direction, applicable image or directory feedback with actual screenshots of the corresponding
 page and state. Record the specific observations and coverage limits in the report. When the already-read Plan

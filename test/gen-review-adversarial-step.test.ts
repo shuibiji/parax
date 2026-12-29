@@ -33,10 +33,12 @@ describe("gen-review-adversarial-step", () => {
 
     test("reads the external switch and availability before any pass", () => {
         const output = genReviewAdversarialStep();
-        const switchIndex = output.indexOf("### External review switch and availability (read before any pass)");
+        const switchIndex = output.indexOf('parax-config.ts" get external_reviews');
+        const probe = output.indexOf('parax-agent.ts" --host claude preflight');
         const passIndex = output.indexOf("### Pass 1");
-        expect([switchIndex, passIndex]).not.toContain(-1);
-        expect(switchIndex).toBeLessThan(passIndex);
+        expect(switchIndex).toBeGreaterThanOrEqual(0);
+        expect(probe).toBeGreaterThan(switchIndex);
+        expect(passIndex).toBeGreaterThan(probe);
     });
 
     test("both reviewers read the same material without the primary review or each other's output", () => {
@@ -48,18 +50,37 @@ describe("gen-review-adversarial-step", () => {
         expect(output).not.toContain("Contextual Review Context");
     });
 
-    test.each(["claude", "codex", "agy"])("%s supplies the full patch only to the shell-free second pass", (host) => {
+    test.each(["claude", "codex", "agy"])("%s supplies a private patch for managed and shell-free Pass 2 reviews", (host) => {
         const output = genReviewAdversarialStep(host);
         expect(output).toContain("If the host supports a 360000ms foreground timeout, use it.");
         expect(output.includes("If the host supports a 600000ms foreground timeout, use it.")).toBe(host !== "codex");
         const pass = output.indexOf("### Pass 2");
+        expect(pass).toBeGreaterThan(0);
+        const second = output.slice(pass).split(/### Pass 3|### Cross-model synthesis/)[0]!.replace(/\s+/g, " ");
+        expect(output.slice(0, pass)).toContain("For Pass 1, use the repository's test and fixture conventions");
         expect(output.slice(0, pass)).toContain("Tests and fixtures (summary only)");
         expect(output.slice(0, pass)).not.toContain("append the full tracked patch");
-        expect(output.slice(pass)).toContain("When `REVIEW_AGENT` is `claude` or `agy`");
-        expect(output.slice(pass)).toContain("untracked inventory and link text");
-        expect(output.indexOf("append the full tracked patch")).toBeGreaterThan(pass);
-        expect(output.slice(pass)).toContain("this supplement to Pass 1");
-        expect(output.slice(pass)).toContain("remove it after recording the result");
+        expect(second).toContain("Every managed target, including Codex, must review without running commands.");
+        expect(second).toContain("For a direct call, use this private copy only when `REVIEW_AGENT` is `claude` or `agy`.");
+        expect(second).toContain("replace command instructions with evidence from the parent");
+        expect(second).toContain("append the full tracked patch, untracked inventory and link text");
+        expect(second).toContain("For managed reviews, include the full contents of authorized untracked regular files, including tests and fixtures.");
+        expect(second).toContain("For direct calls, give the reviewer only authorized paths to read untracked regular files in full.");
+        expect(second).toContain("Never give this supplement to Pass 1.");
+        expect(second).toContain("Managed single-stage (review and ship): when external review is available and the prompt was saved");
+        expect(second).toContain("`reviewPath` with current events in `receiptPath`");
+        expect(second).toContain("For every managed target, point to the private copy with the patch.");
+        expect(second).toContain('For ship, omit `checkpoint` (including `kind:"qa"`) and `body`');
+        expect(second).toContain("exit to release the slot");
+        const [managed, direct] = second.split("Outside managed single-stage:");
+        expect(managed).toContain("extract the actual answer from the parent's `reviewLog` using the target's native output format");
+        expect(managed).toContain("The parent handles blocked runs and recovery. A failed or empty run supplies no new `reviewLog`.");
+        expect(managed).toContain("report only the diagnostic in that answer");
+        expect(direct).toContain("For an unusable result, report the actual exit status and the returned reason or relevant diagnostic, using stderr if no JSON was returned.");
+        expect(managed).toContain("Never repeat the call.");
+        expect(managed).toContain("Remove the private copy only after consuming the log and recording the result.");
+        expect(direct).toContain("Remove the private copy after recording the result.");
+        expect(output).not.toMatch(/\bBash\b/);
     });
 
     test("asks for production failure modes and a closing Recommendation from both adversarial reviewers", () => {
@@ -141,56 +162,56 @@ function runStructuredReview(
     effort = "",
 ): {stdout: string; args: string[]} {
     const root = mkdtempSync(join(tmpdir(), "parax-structured-review-"));
-    const repo = join(root, "repo");
-    const home = join(root, "home");
-    const fakeBin = join(root, "bin");
-    const argsFile = join(root, "codex-args.txt");
-    const watchSleep = mode === "clean" && timeoutTools === "none";
-    const sleepPid = join(root, "sleep.pid");
-    mkdirSync(repo);
-    mkdirSync(home);
-    mkdirSync(join(home, "tmp"));
-    mkdirSync(fakeBin);
-    if (watchSleep) {
-        writeFileSync(join(fakeBin, "sleep"), `#!/bin/sh\necho $$ > "${sleepPid}"\nexec "${root}/tools/sleep" "$@"\n`, {mode: 0o755});
-    }
-    const codexBin = mode === "known-root" ? join(home, ".codex/bin") : fakeBin;
-    mkdirSync(codexBin, {recursive: true});
-    writeFileSync(join(codexBin, "codex"), [
-        "#!/usr/bin/env bash",
-        `printf '%s\\0' "$@" > "${argsFile}"`,
-        // 等计时进程登记 PID 后再让假 Codex 退出
-        watchSleep ? `while [[ ! -s "${sleepPid}" ]]; do "${root}/tools/sleep" 0.01; done` : "",
-        'case "$FAKE_CODEX_MODE" in',
-        "  known-root) test \"$PWD\" = \"$EXPECTED_REPO\" || exit 9; echo 'No blocking findings.' ;;",
-        "  clean) printf '%s' 'No blocking findings.' ;;",
-        "  empty) ;;",
-        '  fail) for i in {1..23}; do echo "error $i" >&2; done; exit 1 ;;',
-        "  hang) trap 'exit 1' TERM; while sleep 0.1; do :; done ;;",
-        '  *) printf "%s\\n" "$FAKE_CODEX_MODE" ;;',
-        "esac",
-        "",
-    ].join("\n"), {mode: 0o755});
-    const env: NodeJS.ProcessEnv = {
-        ...process.env,
-        HOME: home,
-        TMPDIR: join(home, "tmp"),
-        PARAX_STATE_ROOT: join(home, ".parax"),
-        PATH: timeoutTools === "system" && mode !== "known-root" ? `${fakeBin}${delimiter}${process.env["PATH"] ?? ""}` : `${fakeBin}${delimiter}${toolBin(root)}`,
-        FAKE_CODEX_MODE: mode,
-        _REPO_ROOT: mode === "known-root" ? repo : "",
-        EXPECTED_REPO: repo,
-        DIFF_BASE_REF: baseRef,
-        REVIEW_AGENT: "codex",
-        REVIEW_MODEL: model,
-        REVIEW_EFFORT: effort,
-    };
-    for (const key of Object.keys(env)) {
-        if (key.startsWith("GIT_")) {
-            delete env[key];
-        }
-    }
     try {
+        const repo = join(root, "repo");
+        const home = join(root, "home");
+        const fakeBin = join(root, "bin");
+        const argsFile = join(root, "codex-args.txt");
+        const watchSleep = mode === "clean" && timeoutTools === "none";
+        const sleepPid = join(root, "sleep.pid");
+        mkdirSync(repo);
+        mkdirSync(home);
+        mkdirSync(join(home, "tmp"));
+        mkdirSync(fakeBin);
+        if (watchSleep) {
+            writeFileSync(join(fakeBin, "sleep"), `#!/bin/sh\necho $$ > "${sleepPid}"\nexec "${root}/tools/sleep" "$@"\n`, {mode: 0o755});
+        }
+        const codexBin = mode === "known-root" ? join(home, ".codex/bin") : fakeBin;
+        mkdirSync(codexBin, {recursive: true});
+        writeFileSync(join(codexBin, "codex"), [
+            "#!/usr/bin/env bash",
+            `printf '%s\\0' "$@" > "${argsFile}"`,
+            // 等计时进程登记 PID 后再让假 Codex 退出
+            watchSleep ? `while [[ ! -s "${sleepPid}" ]]; do "${root}/tools/sleep" 0.01; done` : "",
+            'case "$FAKE_CODEX_MODE" in',
+            "  known-root) test \"$PWD\" = \"$EXPECTED_REPO\" || exit 9; echo 'No blocking findings.' ;;",
+            "  clean) printf '%s' 'No blocking findings.' ;;",
+            "  empty) ;;",
+            '  fail) printf "%s" "Partial output"; for i in {1..23}; do echo "error $i" >&2; done; exit 1 ;;',
+            "  hang) trap 'exit 1' TERM; while sleep 0.1; do :; done ;;",
+            '  *) printf "%s\\n" "$FAKE_CODEX_MODE" ;;',
+            "esac",
+            "",
+        ].join("\n"), {mode: 0o755});
+        const env: NodeJS.ProcessEnv = {
+            ...process.env,
+            HOME: home,
+            TMPDIR: join(home, "tmp"),
+            PARAX_STATE_ROOT: join(home, ".parax"),
+            PATH: timeoutTools === "system" && mode !== "known-root" ? `${fakeBin}${delimiter}${process.env["PATH"] ?? ""}` : `${fakeBin}${delimiter}${toolBin(root)}`,
+            FAKE_CODEX_MODE: mode,
+            _REPO_ROOT: mode === "known-root" ? repo : "",
+            EXPECTED_REPO: repo,
+            DIFF_BASE_REF: baseRef,
+            REVIEW_AGENT: "codex",
+            REVIEW_MODEL: model,
+            REVIEW_EFFORT: effort,
+        };
+        for (const key of Object.keys(env)) {
+            if (key.startsWith("GIT_")) {
+                delete env[key];
+            }
+        }
         const init = spawnSync("git", ["init", "-q", "-b", "main"], {cwd: repo, env, encoding: "utf8"});
         expect(init.status, init.stderr).toBe(0);
         const output = genReviewAdversarialStep();
@@ -244,7 +265,9 @@ test.each(structuredReviewCases)("runs the generated structured review against t
     const {stdout, args} = runStructuredReview(mode, mode === "clean" ? "none" : "system");
     expect(stdout.split("\n")).toContain(status);
     if (mode === "fail") {
-        expect(stdout.trim().split("\n")).toEqual([status, ...Array.from({length: 20}, (_, i) => `error ${i + 4}`)]);
+        expect(stdout.trim().split("\n")).toEqual(["Partial output", status, ...Array.from({length: 20}, (_, i) => `error ${i + 4}`)]);
+    } else if (mode !== "empty") {
+        expect(stdout.split("\n")[0]).toBe(mode === "clean" || mode === "known-root" ? "No blocking findings." : mode);
     }
     expect(args).toEqual(["review", "--base", "main", "-c", 'web_search="cached"', "-c", 'sandbox_mode="read-only"']);
 });
@@ -262,27 +285,27 @@ test.each([
 
 test.each([50, 200])("counts %i added and removed increment lines in generated Bash", (count) => {
     const root = mkdtempSync(join(tmpdir(), "parax-diff-scale-"));
-    const repo = join(root, "repo");
-    const home = join(root, "home");
-    mkdirSync(repo);
-    mkdirSync(home);
-    mkdirSync(join(home, "tmp"));
-    const env: NodeJS.ProcessEnv = {...process.env, HOME: home, TMPDIR: join(home, "tmp"), PARAX_STATE_ROOT: join(home, ".parax")};
-    for (const key of Object.keys(env)) {
-        if (key.startsWith("GIT_")) {
-            delete env[key];
-        }
-    }
-    /**
-     * 在隔离仓库运行命令并检查退出码
-     * @param args 完整命令参数
-     */
-    const run = (args: string[]): string => {
-        const result = spawnSync(args[0]!, args.slice(1), {cwd: repo, env, encoding: "utf8"});
-        expect(result.status, result.stderr).toBe(0);
-        return result.stdout;
-    };
     try {
+        const repo = join(root, "repo");
+        const home = join(root, "home");
+        mkdirSync(repo);
+        mkdirSync(home);
+        mkdirSync(join(home, "tmp"));
+        const env: NodeJS.ProcessEnv = {...process.env, HOME: home, TMPDIR: join(home, "tmp"), PARAX_STATE_ROOT: join(home, ".parax")};
+        for (const key of Object.keys(env)) {
+            if (key.startsWith("GIT_")) {
+                delete env[key];
+            }
+        }
+        /**
+         * 在隔离仓库运行命令并检查退出码
+         * @param args 完整命令参数
+         */
+        const run = (args: string[]): string => {
+            const result = spawnSync(args[0]!, args.slice(1), {cwd: repo, env, encoding: "utf8"});
+            expect(result.status, result.stderr).toBe(0);
+            return result.stdout;
+        };
         run(["git", "init", "-q", "-b", "main"]);
         run(["git", "config", "user.name", "fixture"]);
         run(["git", "config", "user.email", "fixture@example.test"]);
@@ -311,27 +334,27 @@ test.each([50, 200])("counts %i added and removed increment lines in generated B
 
 test("reports no-diff on a clean branch and counts branch, staged and untracked lines in generated Bash", () => {
     const root = mkdtempSync(join(tmpdir(), "parax-diff-state-"));
-    const repo = join(root, "repo");
-    const home = join(root, "home");
-    mkdirSync(repo);
-    mkdirSync(home);
-    mkdirSync(join(home, "tmp"));
-    const env: NodeJS.ProcessEnv = {...process.env, HOME: home, TMPDIR: join(home, "tmp"), PARAX_STATE_ROOT: join(home, ".parax")};
-    for (const key of Object.keys(env)) {
-        if (key.startsWith("GIT_")) {
-            delete env[key];
-        }
-    }
-    /**
-     * 在隔离仓库运行命令并检查退出码
-     * @param args 完整命令参数
-     */
-    const run = (args: string[]): string => {
-        const result = spawnSync(args[0]!, args.slice(1), {cwd: repo, env, encoding: "utf8"});
-        expect(result.status, result.stderr).toBe(0);
-        return result.stdout;
-    };
     try {
+        const repo = join(root, "repo");
+        const home = join(root, "home");
+        mkdirSync(repo);
+        mkdirSync(home);
+        mkdirSync(join(home, "tmp"));
+        const env: NodeJS.ProcessEnv = {...process.env, HOME: home, TMPDIR: join(home, "tmp"), PARAX_STATE_ROOT: join(home, ".parax")};
+        for (const key of Object.keys(env)) {
+            if (key.startsWith("GIT_")) {
+                delete env[key];
+            }
+        }
+        /**
+         * 在隔离仓库运行命令并检查退出码
+         * @param args 完整命令参数
+         */
+        const run = (args: string[]): string => {
+            const result = spawnSync(args[0]!, args.slice(1), {cwd: repo, env, encoding: "utf8"});
+            expect(result.status, result.stderr).toBe(0);
+            return result.stdout;
+        };
         run(["git", "init", "-q", "-b", "main"]);
         run(["git", "config", "user.name", "fixture"]);
         run(["git", "config", "user.email", "fixture@example.test"]);

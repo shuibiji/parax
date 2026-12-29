@@ -30,7 +30,7 @@
 |---|---|---|---|
 | 五档置信度 | 分别正常、正常、带提醒、附录、只报 P0 | `genConfidenceCalibration`（`:11`） | `test/gen-confidence-calibration.test.ts`：五档的展示规则 |
 | 发现进报告前 | 代码引原行，计划引原句；涉及多处就逐处引用，竞态须引用两处操作。缺引文时固定为 4 分，只进附录；禁止编造 7 分及以上的评分 | 同上 | `test/gen-confidence-calibration.test.ts` 检查代码和计划的引用要求及缺引文时的去向；`test/review-noise-floor.test.ts` 检查禁止编造高分的要求 |
-| 框架生成的符号 | 引用生成该符号的定义；即使 grep 没搜到名称，也要读源码核实 | 同上 | `test/gen-confidence-calibration.test.ts` 检查应引用的定义；`test/review-noise-floor.test.ts` 检查取证要求：读源码，避免把 grep 未命中当作符号缺失的证据 |
+| 框架生成的符号 | 引用生成该符号的定义；即使 grep 没搜到名称，也要读源码核实 | 同上 | `test/gen-confidence-calibration.test.ts` 核对六个框架名称及引用生成符号的定义这一要求 |
 | 常见误报 | 引用模型或框架定义、字典初始化、ORM 签名或模型定义、更新的字段集合，判断对应的问题是否成立 | 同上 | `test/gen-confidence-calibration.test.ts`：四类发现对应的证据 |
 | 低置信发现被确认 | 收尾时交给现有经验步骤，按可复用性决定是否记录 | 同上 | `test/gen-confidence-calibration.test.ts`：已确认的经验交给收尾步骤 |
 | 输出格式 | 有引文时随发现附上，代码和计划各给一个例子；无引文的附录条目只填已知的来源位置 | 同上 | `test/gen-confidence-calibration.test.ts`：发现格式、示例引文和附录位置 |
@@ -41,4 +41,4 @@
 
 ## Tests
 
-`test/gen-confidence-calibration.test.ts` 检查五档评分和展示规则、代码和计划的引文、框架定义、四类误报的证据、收尾经验步骤及报告示例。`test/review-noise-floor.test.ts` 检查禁编高分和框架符号的取证要求，核对四处成品的完整校准正文，以及 review 和 ship 中抑制规则、校准正文和 Fix-First 的先后顺序。
+`test/gen-confidence-calibration.test.ts` 检查五档评分和展示规则、代码和计划的引文、框架定义、四类误报的证据、收尾经验步骤及报告示例。`test/review-noise-floor.test.ts` 检查报告前的证据门槛和低分附录，核对四处成品的完整校准正文，以及 review 和 ship 中抑制规则、校准正文和 Fix-First 的先后顺序。

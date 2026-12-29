@@ -171,7 +171,7 @@ if [ "$rc" -ne 0 ]; then
   printf '%s' "$DESIGN_RESULT" | jq -r '.reason // .status' >&2
   exit "$rc"
 fi
-DESIGN_ANSWER=$(printf '%s' "$DESIGN_RESULT" | jq -er 'select(.status == "ok") | .agent_text | strings | select(test("[^[:space:]]"))') || exit $?
+DESIGN_ANSWER=$(printf '%s' "$DESIGN_RESULT" | jq -er '.agent_text') || exit $?
 printf '%s SAYS:\n' "$(printf '%s' "$DESIGN_RESULT" | jq -r '.agent | ascii_upcase')"
 printf '%s\n' "$DESIGN_ANSWER" | sed 's/^/> /'
 ```

@@ -816,7 +816,7 @@ async function approveShotgunBoard(context: Awaited<ReturnType<typeof shotgunBoa
     let visits = 0;
     const stage = await runDesignStage(fx, `approval-${labels.join("")}`, [
         "Continue at the next selection on the supplied Board. Wait for its actual feedback, read it, show its complete summary and confirm understanding. Save and strictly read approval, then record and show approved Taste. Stop before Optional Plan Writeback. Do not regenerate, inspect or reload.",
-        "For test observability, print feedback read, the verified approval writer result, the current preference read, the approved Taste write and its readback in separate Bash calls. Use the documented Write tool for the managed approval input.", context.prior,
+        "For test observability, print feedback read, the verified approval writer result, the approved Taste write and its readback in separate Bash calls. Use the documented Write tool for the managed approval input.", context.prior,
     ].join("\n"), async (record) => {
         if (visits === 0) {
             expect(JSON.stringify(record)).toContain(board.url);
@@ -864,10 +864,10 @@ async function approveShotgunBoard(context: Awaited<ReturnType<typeof shotgunBoa
     const approvalWrite = command("approval write");
     const tasteWrite = command("taste approved");
     const tasteReads = stage.calls.filter(call => designCommandArgs(call, join(fx.root, "bin/parax-design.ts"), "taste show").length > 0);
-    expect(tasteReads).toHaveLength(2);
-    const [tasteBefore, tasteRead] = tasteReads;
+    expect(tasteReads).toHaveLength(1);
+    const [tasteRead] = tasteReads;
     expect(commandFileOperands(String(approvalWrite.input.command)), "Approval writer must consume the managed input").toContain(String(write!.input.file_path));
-    assertShotgunCallOrder(stage, [questions[0], feedbackRead, questions[1], write, approvalWrite, tasteBefore, tasteWrite, tasteRead]);
+    assertShotgunCallOrder(stage, [questions[0], feedbackRead, questions[1], write, approvalWrite, tasteWrite, tasteRead]);
     const approval = readDesignApproval(fx.designDir);
     expect(Object.keys(approval)).toEqual(["approved_variant", "feedback", "date", "screen", "branch"]);
     expect(approval).toMatchObject(input);

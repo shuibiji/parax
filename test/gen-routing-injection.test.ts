@@ -54,18 +54,14 @@ describe("genRoutingInjection", () => {
 
     test.each([1, 2])("AGY tier %i directs plugin repair without an opt-in or a write", (tier) => {
         const output = genRoutingInjection("${PARAX_ROOT}/bin/", "agy", tier);
-        expect(output).toContain("`spawned`, skip this section silently");
-        expect(output).toContain("plugin");
-        expect(output).toContain("`rules/AGENTS.md`");
-        expect(output).toContain("`global.routing`");
-        expect(output).toContain("repair");
+        expect(output).toContain("If `SESSION_KIND` is `spawned`, skip this section silently.");
+        expect(output).toContain("Setup manages `rules/AGENTS.md` in the ParaX plugin. Never offer to write global instructions.");
+        expect(output).toContain("In `ROUTING_STATUS`, if `global.routing` is `absent` or `global.missing` lists missing commands, suggest running `parax setup --host agy` to repair the plugin, even when project rules are available.");
         expect(output).not.toMatch(/parax-skill-routing|routing_declined|GEMINI\.md|AskUserQuestion/);
     });
 
     test.each([CLAUDE, CODEX])("reports missing manual commands without rewriting a section", (output) => {
-        expect(output).toContain("`missing`");
-        expect(output).toContain("invoke manually");
-        expect(output).toContain("keep the existing rules");
+        expect(output).toContain("If the active section in `ROUTING_STATUS` or the writer's result lists `missing` commands, keep the existing rules and show those exact commands to invoke manually. Do not overwrite the section.");
     });
 
     test("reports the writer's result or continues with its actual error", () => {
@@ -149,26 +145,29 @@ describe("generated routing commands", () => {
                     expect(written.exitCode, written.stderr.toString()).toBe(0);
                     const result = JSON.parse(written.stdout.toString());
                     expect(result).toMatchObject({path: shown, changed});
-                    expect(readFileSync(expectedPath, "utf8")).toContain(routingBlockForHost(host));
+                    const content = readFileSync(expectedPath, "utf8");
+                    expect(content).toContain(routingBlockForHost(host));
 
                     const choices = [...output.matchAll(/`(bun [^`]*parax-config\.ts"? set routing_declined (true|false))`/g)];
                     expect(choices).toHaveLength(2);
                     /**
                      * 运行一次偏好写入并核对读回值
-                     * @param choice 生成的命令和开关值
+                     * @param choice 生成的命令
+                     * @param expected 用户决定对应的开关值
                      */
-                    function checkChoice(choice: RegExpMatchArray) {
+                    function checkChoice(choice: RegExpMatchArray, expected: string) {
                         const saved = Bun.spawnSync(["bash", "-c", choice[1]!], {cwd: sandbox, env});
                         expect(saved.exitCode, saved.stderr.toString()).toBe(0);
                         const read = Bun.spawnSync(["bun", `${ROOT}/bin/parax-config.ts`, "get", "routing_declined"], {cwd: sandbox, env});
                         expect(read.exitCode, read.stderr.toString()).toBe(0);
-                        expect(read.stdout.toString().trim()).toBe(choice[2]!);
+                        expect(read.stdout.toString().trim()).toBe(expected);
                     }
-                    checkChoice(choices[0]!);
-                    checkChoice(choices[1]!);
+                    checkChoice(choices[0]!, "true");
+                    checkChoice(choices[1]!, "false");
+                    return content;
                 }
-                checkRouting(`${runtime}/bin/`, true);
-                checkRouting("${PARAX_ROOT}/bin/", false);
+                const first = checkRouting(`${runtime}/bin/`, true);
+                expect(checkRouting("${PARAX_ROOT}/bin/", false)).toBe(first);
             } finally {
                 rmSync(sandbox, {recursive: true, force: true});
             }

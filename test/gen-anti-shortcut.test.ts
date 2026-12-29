@@ -3,10 +3,19 @@
  */
 import {describe, expect, test} from "bun:test";
 
+import {getHostConfig} from "../hosts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {genAntiShortcut} from "../scripts/resolvers/gen-anti-shortcut.ts";
 
 describe("genAntiShortcut", () => {
+    test.each([["claude", "AskUserQuestion"], ["codex", "request_user_input"], ["agy", "ask_question"]] as const)("%s routes both review clauses to its question tool", (host, tool) => {
+        for (const skill of ["review", "plan-review"]) {
+            const output = renderTemplate("{{ANTI_SHORTCUT}}", skill, getHostConfig(host));
+            expect(output).toContain(tool);
+            expect(output.includes("AskUserQuestion")).toBe(host === "claude");
+        }
+    });
+
     test("all four plan reviews get the same review report clause", () => {
         const output = genAntiShortcut("plan-review");
         for (const skill of ["plan-design-review", "plan-eng-review", "plan-case-review"]) {
@@ -44,6 +53,5 @@ describe("genAntiShortcut", () => {
         expect(text).toContain("If the review is read-only or the file is outside that scope, leave it unchanged and report the finding as unfixed.");
         expect(text).toContain("Writing findings straight into the record instead of handling them");
         expect(text).toContain("deleting or weakening a test to make the suite green, narrowing a check so it can no longer fire, or marking a box ticked without doing the work behind it.");
-        expect(output).not.toBe(genAntiShortcut("plan-review"));
     });
 });

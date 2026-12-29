@@ -47,8 +47,10 @@ describe("genPriorLearnings", () => {
     });
 
     test("a learning counts as applied only when it has an observable effect", () => {
+        expect(output).toContain("A search result is not an applied learning");
+        expect(output).toContain("artifact, code change, case, or finding");
         expect(output).toContain("include this completion line: `Prior learning applied: [key] (confidence N/10, from [date]) — [concrete effect and file/section]`");
-        expect(output).toContain("Use `_effectiveConfidence` for N and the date from `ts` for [date]; omit the date if the record has no timestamp.");
+        expect(output).toContain("Use `_effectiveConfidence` for N and the date from `ts` for [date].");
         expect(output).toContain("Do not print `Prior learning applied` for a record that was merely returned or read");
     });
 });

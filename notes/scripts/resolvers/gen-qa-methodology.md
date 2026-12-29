@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`scripts/resolvers/gen-qa-methodology.ts`：模板通过 `{{QA_METHODOLOGY:<mode>}}` 取得相应的 QA 执行、纠错或 Ship 验证规则，`mode` 必填。
+`scripts/resolvers/gen-qa-methodology.ts`：模板通过 `{{QA_METHODOLOGY:<mode>}}` 取得相应的 QA 执行、纠错或 Ship 验证规则，`mode` 必填。`ship` 模式通过 `reviewParticipants` 按 `hostName` 选用提问工具，省略 `hostName` 时默认使用 `claude`。
 
 支持 baseline、repair、ship。baseline 按要验证的行为所在的边界选执行方式：页面行为用 Browser，HTTP/RPC 用有界的真实请求，服务、模块、命令行、构建等用 argv 命令或测试，批准图片的比对在 Browser 截取对应状态后用 visual；同时涉及几种边界就逐个验证，纯后端范围的 Browser 和 visual 记 NOT_APPLICABLE。生成器不执行测试、不判定 PASS；运行时返回值与实际断言决定 PASS、FAIL、UNVERIFIED、NOT_APPLICABLE。运行目录和 ID 使用 QA 命令实际返回的值。
 
@@ -16,7 +16,7 @@
 
 Ship 恢复同次调用，已有仍适用的封存结果时，直接按 [Report Lifecycle](#report-lifecycle) 处理结果和交付，不重查 CASE。新检查，或确实缺少 CASE 信息来判断结果是否仍适用时，才核对所需输入。
 
-有 Plan 时，沿用 [Plan Selection Policy](gen-plan-selection-policy.md) 已为准确 `PLAN_FILE` 返回的完整 `PLAN_SNAPSHOT`；缺快照时才按原引用调用正式 reader。按 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication) 复用同一快照的 `readPlanCase` 回执，缺回执时才调用该接口。命中时使用原 `path` 和完整 `body`，报告未收尾也照常读取。沿用准备阶段的校验结果；尚待校验的 CASE 交给 `parax-case-validate.ts` 检查所选 Plan，或使用 `parax-qa-run.ts init` 的校验。只有记录和报告链接都缺席，回执为 `null`，才记 NOT_PROVIDED。错链、缺少链接指向的记录、读取或校验出错时保留原诊断，init 不创建运行目录。保留所选 Plan，不回退到内嵌 CASE 或 standalone，只报告无需该目录的独立结果。无 Plan 时使用直接需求及 null 分支，不伪造正式 CASE 身份。
+有 Plan 时，沿用 [Plan Selection Policy](gen-plan-selection-policy.md#purpose) 已为准确 `PLAN_FILE` 返回的完整 `PLAN_SNAPSHOT`；缺快照时才按原引用调用正式 reader。按 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication) 复用同一快照的 `readPlanCase` 回执，缺回执时才调用该接口。命中时使用原 `path` 和完整 `body`，报告未收尾也照常读取。沿用准备阶段的校验结果；尚待校验的 CASE 交给 `parax-case-validate.ts` 检查所选 Plan，或使用 `parax-qa-run.ts init` 的校验。只有记录和报告链接都缺席，回执为 `null`，才记 NOT_PROVIDED。错链、缺少链接指向的记录、读取或校验出错时保留原诊断，init 不创建运行目录。保留所选 Plan，不回退到内嵌 CASE 或 standalone，只报告无需该目录的独立结果。无 Plan 时使用直接需求及 null 分支，不伪造正式 CASE 身份。
 
 直接 QA 和 QA-only 沿用准备阶段已选好的本次 open run 和当前记录。尚未选定时，用本次已有的有效列表；没有当前列表才调用 list。退出零且返回合法空列表时可以新建；列表读取失败保留原诊断，停下依赖列表的选择与初始化，不把错误当成空列表。只恢复同一 owner、需求、Plan/CASE/Design、目标及版本、基线和范围都匹配的 open run。没有匹配项就新建；多个可恢复候选且尚未选定时才选择，不按时间代选。用选中条目的 `runDir` 和 `run.runId` 分别设置 `QA_RUN_DIR` 和 `QA_RUN_ID`，直接使用当前 run 和执行记录；中断后需要当前状态时才按准确 run 用 read。
 
@@ -38,7 +38,7 @@ baseline 发现产品异常时，先把初次观察、实际执行和证据写�
 
 修复只处理 owner=qa 的 open run 中有证据、已复现的必需 FAIL。首次失败但未稳定复现或确认受阻时保留 FAIL 和证据，不改代码；UNVERIFIED 不授权修复。Plan 或 CASE 写错时只停受影响项，交回所属阶段。
 
-沿用已有 Fix now 或 Defer 决定。选择下一项修复时，在已获准且可开始的问题中优先处理严重程度高的项。Fix now：目标文件有本次修复以外的未提交改动时，沿用对这些改动的已有决定，尚未决定才问；用 `supersede` 标记获准修的准确失败，保留原证据。已有回执或当前 run 显示准确失败的 `terminal:false` 已生效时，直接续做，不再提交注记。尚未提交或已确认未保存时才提交注记，并使用返回的本次 open run；指定 `executionId` 的必需 FAIL 已变为 `terminal:false` 才进入本项 RED 和源码修改。只有结果未明且还要继续修复时才用 read 查看同一 run 中的这条执行；未生效或仍未明确就暂停该项，其他问题照常处理。按 [Triage and Repair](../../qa-doc.md#triage-and-repair) 取得适用的回归或验收证明，实际跑出本问题的 RED。若用单独的必需执行记录 RED，对它的执行 ID 同样做 `supersede`，并在本问题的 RED 回归注记中引用该 ID。最小修复后跑 GREEN、精确复测和受影响的邻接检查。页面复测时，用同一页面状态的复测截图对照已有的修复前截图，保留原图。新的必需正式比对遇到本轮视觉比较已封存时，该项记 UNVERIFIED，保留原比对结果。检查新增的控制台错误，把实际变化写入原报告。确实引入回归时，未提交就撤回本轮该问题的改动，已提交就 revert 准确的问题提交。撤回后，重跑原先失败的检查和发现回归的检查。保留原证据，把两项实际结果记入同一运行，问题记为延期。改过代码后精确复测受阻，记 UNVERIFIED 和实际原因，保留改动及原 FAIL 的证据，issue 不标 fixed。关联同一问题的初测和确认失败分别保留证明；现有注记表达不了的关联如实留作未解决，不借其他 PASS 代替。只有选定文件的全部改动都属于本次修复并已获准提交时，才逐个整文件暂存，再按路径提交，传入上述 QA 合同规定的问题说明，保留其他已暂存的工作。同一文件有应排除的改动时，不整文件暂存或提交。保留工作区、索引和复测证据；获准内容无法单独提交时，这笔提交和对应注记留待完成，继续独立工作。Fix now 不新建 TODO。Defer 维持 FAIL，不替代，按已有 TODO 流程 Add 或 Skip；Add 使用实际返回的 ID，Skip 只把决定记入报告。
+沿用已有 Fix now 或 Defer 决定。选择下一项修复时，在已获准且可开始的问题中优先处理严重程度高的项。Fix now：目标文件有本次修复以外的未提交改动时，沿用对这些改动的已有决定，尚未决定才问；用 `supersede` 标记获准修的准确失败，保留原证据。已有回执或当前 run 显示准确失败的 `terminal:false` 已生效时，直接续做，不再提交注记。尚未提交或已确认未保存时才提交注记，并使用返回的本次 open run；指定 `executionId` 的必需 FAIL 已变为 `terminal:false` 才进入本项 RED 和源码修改。只有结果未明且还要继续修复时才用 read 查看同一 run 中的这条执行；未生效或仍未明确就暂停该项，其他问题照常处理。先读[写时清单](../../checklists-doc.md#inputs-and-consumption)的 `${PARAX_ROOT}/skills/checklists/SKILL.md` 和适用的 `${PARAX_ROOT}/skills/checklists/references/<name>.md`。复用已有回归或验收证明，缺少时补最小证明，实际跑出本问题的 RED。新增自动回归测试用本问题的独立文件，保留既有测试与 CI 配置。若用单独的必需执行记录 RED，对它的执行 ID 同样做 `supersede`，并在本问题的 RED 回归注记中引用该 ID。最小修复后跑 GREEN、精确复测和受影响的邻接检查。页面复测时，用同一页面状态的复测截图对照已有的修复前截图，保留原图。新的必需正式比对遇到本轮视觉比较已封存时，该项记 UNVERIFIED，保留原比对结果。检查新增的控制台错误，把实际变化写入原报告。确实引入回归时，未提交就撤回本轮该问题的改动，已提交就 revert 准确的问题提交。撤回后，重跑原先失败的检查和发现回归的检查。保留原证据，把两项实际结果记入同一运行，问题记为延期。改过代码后精确复测受阻，记 UNVERIFIED 和实际原因，保留改动及原 FAIL 的证据，issue 不标 fixed。关联同一问题的初测和确认失败分别保留证明；现有注记表达不了的关联如实留作未解决，不借其他 PASS 代替。只有选定文件的全部改动都属于本次修复并已获准提交时，才逐个整文件暂存，再执行 `git commit --only -m "fix(qa): <issue-id> — <summary>" -- <paths>`，保留其他已暂存的工作。同一文件有应排除的改动时，不整文件暂存或提交。保留工作区、索引和复测证据；获准内容无法单独提交时，这笔提交和对应注记留待完成，继续独立工作。Fix now 不新建 TODO。Defer 维持 FAIL，不替代，按已有 TODO 流程 Add 或 Skip；Add 使用实际返回的 ID，Skip 只把决定记入报告。
 
 实际进展随时写入同一报告。各项处置完成后，有本轮修复待验证时才在原许可内统一跑一次最终选定范围。全部延期且被测代码未变时，沿用原 FAIL 和证据，不重跑。需要复验时，不重放已生效的前置写操作，受阻的必需项记 UNVERIFIED。最终复验发现本次修复引入的回归，也按上述撤回、复测和延期规则处理。最终证据确认确由本轮完全修好的既有 TODO 才标等待 Ship；部分修复或结果未明时保持该 TODO 原状。处置确定后一次写入准确的 issue，再用其 issueId 记录适用的修复、回归和 TODO 注记；提交注记只引用已成功的问题专属提交。已有相同问题记录可复用，内容冲突则保留原记录和诊断。修过代码才建议跑 Review，QA 不给自己的改动放行。
 
@@ -48,7 +48,7 @@ baseline 发现产品异常时，先把初次观察、实际执行和证据写�
 
 证据归本轮 `evidence/executions/<record-id>/`。baseline 和有界 Ship 的页面检查按 [Initialize and Execute](../../qa-doc.md#initialize-and-execute) 取证，正式视觉比对所用的截图也遵守该节规则。取证失败保留诊断和已得证据；仅展示失败就说明展示限制，保留实际比对结果。Ship 按 CASE 映射之间的实际依赖先后执行，只取映射所需的页面证据，每个 Then 对应实际断言。前置条件未就绪时，保留前项的实际结果，用 `type=unverified` 记录受阻必需项的原因，继续独立项。Browser 直接使用执行回执指向的 `result.json`；只有本次断言需要的内容未包含在结果中，才把相关的有界、脱敏日志片段留在该执行的证据目录。不把可变项目日志当作永久证据。
 
-baseline 和 Ship 都只对正式 CASE 的必需批准图映射做比对。无正式 CASE 或没有这类映射时略过比对，普通页面检查照常进行。用 CASE 标记匹配 `approvedMockups[].path` 原键，沿用[输入阶段](../../qa-doc.md#design-and-implementation-evidence)的 `mockupPaths` 结果，按同一行下标打开 PNG，将返回的本地路径填入 `sourcePath`。状态根经过软链时，批准图仍沿用初始化时的状态根，截图归属按物理路径核对。每个映射取 CASE 指定状态的本轮截图 `evidence/visual/screenshots/<scenarioId>.png`，文件名大小写与 scenarioId 一致。在所属 run 的目录内准备截图，一次提交全部映射，在内存中比较待处理场景，再一次写回同行 `visual_comparison_json`。比对前有必需映射取不到，或已有信息明确比较器无法启动时，保留已取得的截图和独立检查结果，整组 visual 按已有未验证输入写原因，不提交子集。已启动但结果未明时按原记录处理，不另造记录；Ship 遇到需写操作的状态不执行、不声称已截图。只在实际封存后引用 `parax-qa://<runId>/visual`。已知批准目标任一尺寸超过 2000px 时不启动比对，按既有未验证输入记原因。比较工具不可用或比较失败时，保留已得证据和诊断；已经发起的命令按真实结果处理，不假定已封存，不缩放或替换批准图，不借 Design Review PASS。
+baseline 和 Ship 都只对正式 CASE 的必需批准图映射做比对。无正式 CASE 或没有这类映射时略过比对，普通页面检查照常进行。`paraxStateRoot` 来自 `lib/config/settings.ts`，`mockupPaths` 来自 `lib/services/plan.ts`。用 CASE 标记匹配 `approvedMockups[].path` 原键，沿用[输入阶段](../../qa-doc.md#design-and-implementation-evidence)的 `mockupPaths` 结果，按同一行下标打开 PNG，将返回的本地路径填入 `sourcePath`。状态根经过软链时，批准图仍沿用初始化时的状态根，截图归属按物理路径核对。每个映射取 CASE 指定状态的本轮截图 `evidence/visual/screenshots/<scenarioId>.png`，文件名大小写与 scenarioId 一致。在所属 run 的目录内准备截图，一次提交全部映射，在内存中比较待处理场景，再一次写回同行 `visual_comparison_json`。比对前有必需映射取不到，或已有信息明确比较器无法启动时，保留已取得的截图和独立检查结果，整组 visual 按已有未验证输入写原因，不提交子集。已启动但结果未明时按原记录处理，不另造记录；Ship 遇到需写操作的状态不执行、不声称已截图。只在实际封存后引用 `parax-qa://<runId>/visual`。已知批准目标任一尺寸超过 2000px 时不启动比对，按既有未验证输入记原因。比较工具不可用或比较失败时，保留已得证据和诊断；已经发起的命令按真实结果处理，不假定已封存，不缩放或替换批准图，不借 Design Review PASS。
 
 ## Report Lifecycle
 
@@ -114,9 +114,9 @@ baseline → 明确本地／测试或指定外部目标的范围 → 冻结目�
        └─ 无法安全重复／许可不足／确认受阻 → 保留结果和限制，不称已确认
   → 更新同一报告；保留原 FAIL，不用后一次 PASS 覆盖
 repair → owner=qa 的已复现必需 FAIL；未确认复现保留原 FAIL 不改代码；Plan 或 CASE 写错只停受影响项并交规划阶段
-  ├─ Fix now → 从已获准且可开始的问题中优先选严重项 → 目标文件有本次修复以外的未提交改动时沿用已有决定，未决定才问 → 准确 FAIL 已确认 supersede 生效就沿用，尚未提交或确认未保存才提交 → 生效后按正文所引 Triage and Repair 取得本问题的证明，实际跑 RED；单独记录的必需 RED 按其执行 ID 做 supersede，并把该 ID 记入本问题的 RED 注记 → 最小修复 → GREEN、精确和邻接复测；页面复测对照同状态的修复前后截图，检查控制台并记录变化；必需正式比对的固定路径被占时记 UNVERIFIED，保留原结果
+  ├─ Fix now → 从已获准且可开始的问题中优先选严重项 → 目标文件有本次修复以外的未提交改动时沿用已有决定，未决定才问 → 准确 FAIL 已确认 supersede 生效就沿用，尚未提交或确认未保存才提交 → 生效后读写时清单，按 Repair 取得证明，新增测试单独建文件，保留原有测试和 CI，实际跑 RED；单独记录的必需 RED 按其执行 ID 做 supersede，并把该 ID 记入本问题的 RED 注记 → 最小修复 → GREEN、精确和邻接复测；页面复测对照同状态的修复前后截图，检查控制台并记录变化；已封存的比较阻挡本次新的必需正式比对时记 UNVERIFIED，保留原结果
   │    ├─ supersede 未生效或未确认 → 暂停该项 RED 和源码修改；仅在结果未明且需继续时按 executionId 查本次 run 的 terminal
-  │    ├─ 单项修复已验证 → 所列文件的全部改动均属本问题且已获准时，才整文件暂存并具名提交；有应排除的内容时保留现场，无法单独提交就留待完成，不记提交注记
+  │    ├─ 单项修复已验证 → 所列文件的全部改动均属本问题且已获准时，才整文件暂存并按 Repair 的 `fix(qa):` 格式具名提交；有应排除的内容时保留现场，无法单独提交就留待完成，不记提交注记
   │    ├─ 修复引入回归 → 撤回本问题的未提交改动，或 revert 准确的问题提交；在撤回后的代码上重跑原先失败的检查和发现回归的检查，记录两项结果并延期
   │    ├─ 改动后精确复测受阻 → 保留改动和原 FAIL，记录 UNVERIFIED 与原因，issue 不标 fixed
   │    └─ 本轮改过代码才在收尾时建议跑 Review，QA 不给自己的改动放行
@@ -177,7 +177,7 @@ Ship 取得真实封存结果 → 从同一 run 取三个 QA 字段，先按结�
 | 初始化／报告增量更新 | 新建运行按模板建报告；恢复已有运行只按首次写入的已知停点补建，其他情况用原报告 | 取 `init.runDir`、`init.run.runId`；创建结果未明时，仅在后续恢复、交付或重试需要本次身份时按 [Inputs and Recovery](#inputs-and-recovery) 核实；首报尚未写成时按 [Report Lifecycle](#report-lifecycle) 判断是否在原目录补建 | 正常写入用回执；编辑、恢复、展示或拟补写时，只读所需内容。恢复时原报告读错，保留诊断和已有结果，只停依赖原报告的工作 |
 | 命令回执缺失／不可用，或报告写入／读回失败 | 保留已确认的保存、原诊断和已有结果；恢复、交付或补写需要时按执行 ID 或所交注记的种类、目标和值查准确 run，报告读同一路径 | 保存实际诊断；确认已保存不重写，确认未保存才补规则允许的保存；必需报告更新未保存或未明确，只停封存及依赖交付 | 不把坏报告当空报告覆盖，不重跑成功执行，不声称自动回滚或编造记录 |
 | 记录 | 命令成功消费实际 execution；业务状态由断言决定 | 用选定 scope 和独立记录 ID；execute/unverified/not_applicable | 同 scope 有 PASS 仍保留每个必需未执行项和原因；上游失败不制造产品 FAIL；必需执行记录无法补存，或按需核实后保存状态仍未明时，暂停依赖它的封存与交付，独立检查继续 |
-| repair | 已复现的 owner=qa 必需 FAIL 才交修复选择；已获准且可开始的修复优先处理严重项；未确认复现保留 FAIL | 按 [Repair](#repair) 消费 supersede 回执；目标 FAIL 的 terminal 已为 false 才做本项 RED、修改、GREEN 及精确和邻接复测；单独记录的必需 RED 按执行 ID 做 supersede 并关联本问题的 RED 注记；页面复测对照前后截图，必需正式比对的固定路径被占时按 [Repair](#repair) 记 UNVERIFIED 并保留原结果；回归证明沿 [Triage and Repair](../../qa-doc.md#triage-and-repair)；单项复测或最终复验发现本轮修复引入回归时，撤回该修复，在撤回后的代码上重跑原先失败的检查和发现回归的检查，记录结果并延期；所列文件的全部改动均属本问题且已获准时，才按路径提交并传本问题的说明；混有应排除内容时不整文件提交，Defer 不替代；全部延期且代码未变就沿用原结果，有修复待验证才统一复验，最终复验后才标已修 TODO，处置确定后记 issue 及适用注记 | 真实注记和回执更新原报告；Skip 不造 ID，部分修复不标已修、TODO 不变，报告和适用注记保留事实 |
+| repair | 已复现的 owner=qa 必需 FAIL 才交修复选择；已获准且可开始的修复优先处理严重项；未确认复现保留 FAIL | 按 [Repair](#repair) 消费 supersede 回执；目标 FAIL 的 terminal 已为 false 才做本项 RED、修改、GREEN 及精确和邻接复测；单独记录的必需 RED 按执行 ID 做 supersede 并关联本问题的 RED 注记；页面复测对照前后截图，已封存的比较阻挡本次新的必需正式比对时按 [Repair](#repair) 记 UNVERIFIED 并保留原结果；写时清单、独立测试文件及原有测试和 CI 的保留规则见 [Repair](#repair)；单项复测或最终复验发现本轮修复引入回归时，撤回该修复，在撤回后的代码上重跑原先失败的检查和发现回归的检查，记录结果并延期；所列文件的全部改动均属本问题且已获准时，才按 [Repair](#repair) 的 `fix(qa):` 格式具名提交；混有应排除内容时不整文件提交，Defer 不替代；全部延期且代码未变就沿用原结果，有修复待验证才统一复验，最终复验后才标已修 TODO，处置确定后记 issue 及适用注记 | 真实注记和回执更新原报告；Skip 不造 ID，部分修复不标已修、TODO 不变，报告和适用注记保留事实 |
 | 产品复现确认 | baseline 把问题记为已确认可复现之前，在安全许可内再复现一次 | 初次报告更新未保存或未明确时只暂停依赖它的复现和处置；再次出现记录步骤，未出现或受阻说明限制；各次执行对应同一问题 | 原 FAIL、证据、必需性不变，不重复计问题数，不重放成功副作用，不扩张修复或 Ship 权限 |
 | 工具失败重试 | baseline、repair 和 ship 遇到工具传输或启动失败，确认未执行且仍获准，最多原样重试一次 | 结果未明先核实，确定性错误先处理原因；同一方式两次工具失败后改用其他可用方式或保留未验证 | 将未明副作用与产品复现确认分开，不重放已执行业务 |
 | ship | 不探索、不改源码和 Git | standalone 或合法 Plan 真无 CASE 不建 run，有效 CASE 在新 Ship 的 init 中填写已知目标版本 `targetRevision`，未知填 `null`；遵守 [Target Safety](#target-safety)，按实际依赖顺序只读执行映射及各 Then 的断言，保留前项的真实结果和对应页面证据；受阻的必需项记原因和 UNVERIFIED | 同次调用恢复 open run 走同一恢复报告规则；确需核实时给 read 传本次运行目录，读取状态失败按 [Report Lifecycle](#report-lifecycle) 处理；不复用历史或别的 owner，CASE 错引和读取错误不当缺席 |

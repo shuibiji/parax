@@ -15,13 +15,13 @@ describe("genPlanMode", () => {
     test("Codex lists browser and design commands without offering a Codex review", () => {
         const output = genPlanMode(2, "codex");
         expect(output).toContain("You may run `parax-browser.ts`, `parax-design.ts` or `parax-agent.ts`, and view or open generated artifacts as the skill directs.");
-        expect(output).not.toContain("parax-codex.ts");
         expect(output).not.toContain("codex review");
     });
 
     test.each([1, 2])("AGY tier %i uses the host exit and keeps plugin rules outside plan writes", (tier) => {
         const output = genPlanMode(tier, "agy");
         expect(output).toContain("`parax-browser.ts`, `parax-design.ts`, `parax-agent.ts` or `codex review`");
+        expect(output).toContain("Leave plugin rules and global instructions unchanged.");
         expect(output).not.toContain("may update the host's global routing");
     });
 

@@ -26,7 +26,8 @@ Account for every related failed execution, including confirmation, using its ac
 regression, commit and exact retest evidence. If the available annotations do not express that proof, keep
 the unresolved failures and explain the limitation; do not invent links or use another check's PASS.
 Count the product issue once in the report. Never supersede a deferred failure. Load the shared write-time checklists
-for the actual touched scope. Reuse an existing regression or acceptance proof that covers this issue and
+for the actual touched scope from `${PARAX_ROOT}/skills/checklists/SKILL.md` and the applicable
+`${PARAX_ROOT}/skills/checklists/references/<name>.md` files. Reuse an existing regression or acceptance proof that covers this issue and
 run it to observe RED. If none fits, add the narrowest meaningful RED regression or acceptance proof and
 observe its expected failure. Put any new automated regression test in a new file for this issue. Leave
 existing tests and CI configuration unchanged. If a separate required execution records the expected RED for this issue,

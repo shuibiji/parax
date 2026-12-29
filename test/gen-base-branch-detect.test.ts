@@ -30,6 +30,7 @@ describe("genBaseBranchDetect", () => {
                 stdout: "pipe", stderr: "pipe",
             });
             expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(result.stderr.toString()).toBe("BASE_SOURCE: fallback\n");
             expect(result.stdout.toString()).toBe(`PLATFORM: unknown\nBASE_BRANCH: ${expected}\n`);
         } finally {
             rmSync(home, {recursive: true, force: true});
@@ -53,11 +54,10 @@ describe("genBaseBranchDetect", () => {
         expect(output.startsWith("## Step 0.5 — Resolve the base branch")).toBe(true);
         expect(output).toContain("When a prompt uses the default base, substitute the printed `BASE_BRANCH` for `<base>`");
         expect(output).toMatch(/cannot resolve[^.\n]*,\s*it cannot compare the branches/);
-        expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-base-branch.ts"');
     });
 
     test("other Skills get the lookup order, output fields, and instructions for using the base", () => {
-        const output = genBaseBranchDetect("review");
+        const output = genBaseBranchDetect("implement");
         expect(output.startsWith("## Detect platform and base branch")).toBe(true);
         const flat = output.replace(/\s+/g, " ");
         const order = [
@@ -76,6 +76,11 @@ describe("genBaseBranchDetect", () => {
         expect(flat).toContain("In `git fetch origin <base>` and other commands that take a branch name, substitute the printed `BASE_BRANCH` for `<base>`");
         expect(flat).toContain("If a command already uses `origin/<base>`, replace only `<base>`");
         expect(flat).toContain("For local `git diff`, `git log`, `git merge-base`, and `git merge`, use `origin/<base>` when only the remote-tracking ref exists");
-        expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-base-branch.ts"');
+        expect(flat).toContain("`refs/remotes/origin/<base>`");
+        expect(output).not.toContain("Only treat `main` as a fallback when stderr includes `BASE_SOURCE: fallback`");
+        expect(output).not.toContain("If Step 0 selects `status.base`");
+        const review = genBaseBranchDetect("review");
+        expect(review).toContain("Only treat `main` as a fallback when stderr includes `BASE_SOURCE: fallback`");
+        expect(review).toContain("If Step 0 selects `status.base`, set `BASE_BRANCH` to that selection");
     });
 });

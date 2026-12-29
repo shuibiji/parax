@@ -58,7 +58,7 @@ Stop any step that requires this verification to pass. Report the failures as th
 Group failures only when the available evidence points to the same pre-existing problem. Handle independent problems separately.
 List each failure with file:line and a brief error description.
 Reuse an explicit decision already made for the same failure group in this run.
-Otherwise use AskUserQuestion (follow the AUQ format from the preamble), one question per undecided failure group:
+Otherwise ask using the preamble's AskUserQuestion Format, one question per undecided failure group:
 - Title: "1 likely pre-existing test failure" for one failure, or "N likely pre-existing test failures" for N failures in this group.
 - Options:
   A) Investigate and fix now (human ~2-4h / AI ~15min) — Completeness: 10/10

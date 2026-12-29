@@ -28,7 +28,7 @@ Plan Review 通过 `parax-plan-direction.ts write <input.json>` 向 `parax_plan_
 
 结束时说明经过几轮、发现和修正了几个问题；有评分就展示最近一次实际评分及轮次。某轮缺分仍保留其有效意见；各轮均未给分就说明缺分。没有任何可用结果时只说明复核不可用；用户要看时再展示复核原文。
 
-有可用轮次且数据齐全时，在临时目录按顺序写入五个字段：`iterations`、`issues_found`、`issues_fixed`、`remaining`、`quality_score`。有效轮数为 1 至 3；三个问题计数均为非负整数，同一问题跨轮只计一次；评分取最近一次实际给出的 1 至 10 的整数。缺少任何一项就略过统计，不补派复核。统计始终不含 `via`。
+有可用轮次且数据齐全时，在临时目录只写以下五个字段，顺序不限：`iterations`、`issues_found`、`issues_fixed`、`remaining`、`quality_score`。有效轮数为 1 至 3；三个问题计数均为非负整数，同一问题跨轮只计一次；评分取最近一次实际给出的 1 至 10 的整数。缺少任何一项就略过统计，不补派复核。统计始终不含 `via`。
 
 运行 `parax-spec-review.ts write plan-review "$PLAN_FILE" "$SPEC_REVIEW_INPUT"`，TypeScript 生成 `skill: "plan-review"`、`ts` 和[当前正式 Plan](../../plan-doc.md#formal-plan)的编号，关联正式主键并写入 `parax_reviews` 的 `spec-review` 行。该统计与需求重梳时的 `write plan` 分开。准备输入失败，报原错并说明未写统计。写入命令失败，报原错、留输入，不自动重写，继续无关工作。成功则展示 `{record}` 回执并清理输入；清理失败单独报告，统计已保存。
 
@@ -38,7 +38,7 @@ Plan Review 通过 `parax-plan-direction.ts write <input.json>` 向 `parax_plan_
 模式 → 不扩展 → 本阶段不操作
      → 扩展 → archive-candidates → 返回候选编号和原因 → 逐个用户同意才 archive
              → 包含全部业务字段的 JSON → write 固定方向文档 → read → 保留方向编号
-                  → 同日同功能标识替换；隔日新建留历史
+                  → 同日同功能标识仅替换活动行；已归档或隔日则另建记录
 规格复核（首次严格读回后）→ 全新上下文只看本轮方向文档，五项各给 PASS 或具体问题，请复核方给整数评分
      → Claude 用 Agent；Codex 用 spawn_agent 和 wait_agent；AGY 用 invoke_subagent 派发只读任务
           → AGY 收到 send_message 或事件唤醒 → 按标识核对终态，进度或等待超时继续等原任务
@@ -65,19 +65,19 @@ Plan Review 通过 `parax-plan-direction.ts write <input.json>` 向 `parax_plan_
 | 模式 | 范围扩展和选择性扩展执行本阶段，其余模式本阶段不操作方向产物 | 扩展提案决定之后执行 | 入口条件和顺序 |
 | 归档 | 只列老于 30 天或分支已合并／删除的候选 | 返回编号和原因；每个方向编号单独批准后 archive，保留原文并返回同一编号 | 文字和命令顺序；真实归档接口 |
 | 语义输入 | 只接受规定的字段和取值 | SELECTIVE_EXPANSION 的 platonicIdeal=null 并省略对应节点；接受和延期清单从范围决定派生，延期条目保留该项的 reasoning | 生成 JSON 经方向 CLI 写入并按回执编号读回 |
-| 发布 | 同日同功能标识替换，其他日期留历史 | TS 生成正文规定的固定结构；write 返回方向编号再 read；最终成功才清理 | 方向编号和命令断言；真实 writer 固定结构及回读 |
+| 发布 | 同日同功能标识仅替换活动行，已归档或隔日则另建记录 | TS 生成正文规定的固定结构；write 返回方向编号再 read；最终成功才清理 | 方向编号和命令断言；真实 writer 固定结构及回读 |
 | 历史读取 | latest 选择当前 Repo、Branch 的最新活动方向，none 为正常缺席 | 有方向编号时 read 完整正文；read 也接受本项目归档记录 | 真实 latest/read 的方向编号、正文和缺席返回 |
 | 方向操作失败 | 保留已有输入和诊断 | 报实际错误，只停依赖该结果的步骤 | 生成说明；模拟 write/read 非零退出与输入保留 |
 | AGY 派发与等答 | `invoke_subagent` 全新上下文只读复核，记录返回标识 | `send_message` 或事件唤醒时只收对应任务的终态，单次等待超时不另派 | `test/gen-plan-direction.test.ts`：核对工具、只读限制和等待条件 |
 | 规格复核 | 三家宿主均在全新上下文逐项复核；沿用已有决定，只问新的范围或方向变化 | 先处理意见，再判断是否结束。无问题、无采纳修正、同一未决问题连续两轮或第三轮均结束；修正和剩余顾虑合并保存，有变化才写读，继续时用新正文 | 三家宿主生成文字：逐项答复、停止条件和再派发顺序 |
 | 复核不可用 | 说明本轮不可用，保留最后严格读回的方向文档及此前的有效意见 | 继续 Plan Review；全程无可用轮次则不写统计 | 失败、超时、空结果的生成指引 |
 | 复核结果展示 | 结束后给摘要，用户要看才给原文 | 列轮次、发现和修正数；缺分保留意见，给出最近的实际评分及轮次，从未给分就说明 | 三家宿主生成文字 |
-| 统计记录 | 有可用轮次且五项数据齐全才记录，评分取最近的 1 至 10 的整数；缺数据略过，不补派复核 | 按规定顺序提供五个字段，不含 via；TS 绑定当前正式 Plan，写入统计行并返回记录，成功后展示回执并清理输入 | 生成样例交统计 CLI 写入，核对回执和库内记录；生成 Bash 块的成功清理 |
+| 统计记录 | 有可用轮次且五项数据齐全才记录，评分取最近的 1 至 10 的整数；缺数据略过，不补派复核 | 只提供这五个字段，顺序不限，不含 via；TS 绑定当前正式 Plan，写入统计行并返回记录，成功后展示回执并清理输入 | 生成样例交统计 CLI 写入，核对回执和库内记录；生成 Bash 块的成功清理 |
 | 统计失败 | 保留方向文档与正式 Plan，继续独立工作 | 准备失败报错并说明未写；写入命令失败报错、留输入、不自动重写；回执成功后清理失败只报清理错误 | 暂存与清理指引；真实 CLI 拒绝无效输入；生成 Bash 块保留报错与输入并继续 |
 
 ## Dependencies
 
-parax-plan-direction.ts；parax-spec-review.ts；派发独立复核方的宿主能力与 AskUserQuestion。
+parax-plan-direction.ts；parax-spec-review.ts；派发独立复核方的宿主能力；归档和方向变更按 `reviewParticipants` 选用 Claude 的 `AskUserQuestion`、Codex 的 `request_user_input` 或前言回退、AGY 的 `ask_question`。
 
 ## Tests
 

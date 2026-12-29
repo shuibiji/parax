@@ -22,6 +22,7 @@ describe("host question formats", () => {
     });
 
     test("AGY collects choices natively and leaves open questions in plain text", () => {
+        expect(agy).toContain("When a step says AskUserQuestion");
         expect(agy).toContain("`ask_question`");
         expect(agy).toContain("For open-ended questions, ask in plain text and wait in an interactive session; in a spawned session, follow the session rule instead.");
         expect(agy).toContain("pros and cons");

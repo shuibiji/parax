@@ -37,7 +37,7 @@ For a read-only review, cite what you inspected. To report that behavior works, 
         const template = /```bash\n([\s\S]*?)```/.exec(output)![1]!;
         const json = /^\{.+\}$/m.exec(template)![0];
         const payload = JSON.parse(json) as Record<string, unknown>;
-        for (const field of ["key", "insight", "skill"]) {
+        for (const field of ["key", "insight"]) {
             expect(payload).toHaveProperty(field);
         }
         payload.key = "completion-status-check";

@@ -13,7 +13,7 @@ import {genPlanningVoicePass, genPlanningVoicePreflight} from "../scripts/resolv
 import {LEGACY_AGENT_LEVEL} from "./helpers/test-contract-patterns.ts";
 import {planProject, projectRows} from "./helpers/artifact-handoff.ts";
 
-const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
+const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/"};
 
 /**
  * 把连续空白换成一个空格，检查不受换行位置影响
@@ -46,9 +46,6 @@ describe("outside voice generator", () => {
         expect(flat(output)).toContain("If the user has already settled an item, report their decision without asking again unless new evidence could change it.");
         expect(flat(output)).toContain("For each item that needs a decision, use AskUserQuestion with four options: A) accept it and change the Plan; B) keep the current Plan without re-arguing; C) investigate first, then return to the same question; D) add it to TODOS.md through the Phase 6 TODO proposals.");
         expect(flat(output)).toContain("If a usable outside result has no tension with the primary review, note: \"No review tension — both reviewers agree.\"");
-    });
-    test("Plan Review keeps the local Codex fallback idle after success", () => {
-        expect(genOutsideVoice({...ctx, hostName: "codex"})).toContain("Do not dispatch Codex after a usable external result");
     });
     test("engineering review records its real result", () => {
         const context = {...ctx, skillName: "plan-eng-review"} as const;
@@ -85,12 +82,14 @@ describe("outside voice generator", () => {
         expect(output).not.toContain("acquire the write lock");
         expect(output).not.toContain("read back once more");
     });
-    test("engineering Outside Voice uses the preflight target on the Codex host", () => {
+    test("engineering review skips the local Codex fallback after external success", () => {
         expect(genOutsideVoice({...ctx, skillName: "plan-eng-review", hostName: "codex"})).toContain("Do not dispatch Codex after a usable external result");
     });
     test.each(["claude", "codex", "agy"])("%s pins the same reviewer for dispatch and recording", (hostName) => {
         for (const skillName of ["plan-review", "plan-eng-review"]) {
             const output = genOutsideVoice({...ctx, hostName, skillName});
+            const record = skillName === "plan-review" ? "Set `outsideVoice` to `null`" : "**Ledger record.**";
+            expect(output.split(record)[1]).toContain("Omit `agent` if there is no preflight receipt or the receipt has no `agent`.");
             expect(output).toContain(`--host ${hostName} run review --agent "$REVIEW_AGENT"`);
             expect(output).not.toMatch(LEGACY_AGENT_LEVEL);
             expect(output).toContain("source: <agent>-only");

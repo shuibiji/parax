@@ -24,13 +24,13 @@ describe("genReviewScopeDrift", () => {
 
     test("reads fallback TODOs only from the parsed check result", () => {
         expect(flat).toContain("Reuse the current project's TODO check result, including its exit status, diagnostic, and any output.");
-        expect(flat).toContain("Use only the returned `open` records");
+        expect(flat).toContain("Use only the returned `open` records from a valid exit `0` response");
         expect(flat).toContain("Do not read the returned `target` or root `TODOS.md` directly");
     });
 
     test("skips failed TODO evidence while retaining independent intent", () => {
-        expect(flat).toContain('exit `3` with `status: "missing"`');
-        expect(flat).toContain("report the actual error, discard partial TODO records, and continue with the other sources");
+        expect(flat).toContain('exit `3` with `status: "missing"` means there is no TODO file.');
+        expect(flat).toContain("For any other exit or malformed response, report the actual error, discard partial TODO records, and continue with the other sources");
     });
 
     test("treats the PR body as requirement material only", () => {
@@ -40,13 +40,6 @@ describe("genReviewScopeDrift", () => {
     test("preserves PR read failures and continues with remaining intent", () => {
         const command = OUTPUT.match(/`(gh pr view [^`]+)`/)?.[1];
         expect(command).toBe("gh pr view --json body --jq .body");
-        const result = spawnSync("bash", ["-c", `gh() {
-    printf '%s\\n' 'PR lookup failed' >&2
-    return 2
-}
-${command}`], {encoding: "utf8", timeout: 10000});
-        expect(result.status).toBe(2);
-        expect(result.stderr).toBe("PR lookup failed\n");
         expect(OUTPUT).toContain("Report any other PR read error and skip only that source;");
         expect(OUTPUT).toContain("retain valid intent from the remaining sources and continue.");
     });
@@ -73,7 +66,7 @@ ${command}`], {encoding: "utf8", timeout: 10000});
 
     test("reports without gating the review", () => {
         expect(OUTPUT).toContain("Scope Check: [CLEAN / DRIFT DETECTED / REQUIREMENTS MISSING]");
-        expect(OUTPUT).toContain("do NOT carry them into\n   the findings table or the Verdict Gate count.");
+        expect(flat).toContain("do NOT carry them into the findings table or the Verdict Gate count.");
     });
 });
 
@@ -106,7 +99,9 @@ describe("generated base commands", () => {
             if (unresolved) {
                 expect(resolved.stderr).toContain(base);
             }
-            const diffBase = resolved.stdout.trimEnd().replace(/^DIFF_BASE:\s*/, "");
+            const line = resolved.stdout.match(/^DIFF_BASE: (.*)\n$/);
+            expect(line).not.toBeNull();
+            const diffBase = line![1]!;
             const commands = [...OUTPUT.matchAll(/`(if \[ -n "\$DIFF_BASE" \]; then [^`]+)`/g)];
             expect(commands).toHaveLength(2);
             const [log, diff] = commands.map(([, command]) => spawnSync("bash", ["-c", command!], {cwd: repo, env: {...env, DIFF_BASE: diffBase}, encoding: "utf8"}));

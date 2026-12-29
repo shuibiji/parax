@@ -377,7 +377,7 @@ describe("generated Review Ledger records", () => {
     test("every Review Ledger consumer distinguishes absence from malformed data", () => {
         const engineering = readFileSync(join(ROOT, "skills/plan-eng-review/sections/review-sections.md"), "utf8");
         const report = engineering.slice(engineering.indexOf('parax-review-log.ts" render-report')).split("\n## ")[0]!;
-        expect(report).toContain("A missing Ledger family is a valid empty history");
+        expect(report).toContain("An empty history is valid when this Plan has no records");
         expect(report).toMatch(/malformed, ambiguous, or unreadable Ledger is a\s+hard failure: STOP/);
         const cases = readFileSync(join(ROOT, "skills/plan-case-review/SKILL.md.tmpl"), "utf8");
         const history = cases.split('parax-review-log.ts" read || exit $?')[1]!.split("\n## ")[0]!;

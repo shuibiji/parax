@@ -2,7 +2,7 @@
  * @fileoverview 构建规划评审任务的阶段发布和聚合规则
  */
 
-import {PLAN_REVIEW_PHASES, type PlanReviewPhase} from "../../lib/services/plan";
+import {PLAN_REVIEW_PHASES} from "../../lib/services/plan";
 
 /**
  * 生成单个规划评审阶段的任务暂存规则
@@ -12,7 +12,7 @@ import {PLAN_REVIEW_PHASES, type PlanReviewPhase} from "../../lib/services/plan"
  * @returns 任务语义输入和暂存规则
  */
 export function genTasksSectionEmit(phase?: string): string {
-    if (!phase || !PLAN_REVIEW_PHASES.includes(phase as PlanReviewPhase)) {
+    if (!PLAN_REVIEW_PHASES.some(candidate => candidate === phase)) {
         throw new Error(
             `TASKS_SECTION_EMIT needs one of ${PLAN_REVIEW_PHASES.join(", ")}: got ${phase ?? "(none)"}`,
         );
@@ -92,7 +92,7 @@ this branch, and P3 is a follow-up TODO.${standaloneDesign ? " Design Review its
  * @returns 阶段任务发布命令和失败规则
  */
 export function genPhaseTasksPublish(phase?: string): string {
-    if (!phase || !PLAN_REVIEW_PHASES.includes(phase as PlanReviewPhase)) {
+    if (!PLAN_REVIEW_PHASES.some(candidate => candidate === phase)) {
         throw new Error(
             `PHASE_TASKS_PUBLISH needs one of ${PLAN_REVIEW_PHASES.join(", ")}: got ${phase ?? "(none)"}`,
         );
@@ -102,8 +102,8 @@ export function genPhaseTasksPublish(phase?: string): string {
     const publication = strictReadback
         ? `PHASE_TASKS_PUBLISHED=$(${publish}) || exit $?
 printf '%s\\n' "$PHASE_TASKS_PUBLISHED"
-PHASE_TASKS_FILE="\${PHASE_TASKS_PUBLISHED#PHASE_TASKS_PUBLISHED=}"
-bun "\${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_TASKS_FILE" || exit $?`
+PHASE_TASKS_RUN_ID="\${PHASE_TASKS_PUBLISHED#PHASE_TASKS_PUBLISHED=}"
+bun "\${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_TASKS_RUN_ID" || exit $?`
         : `${publish} || exit $?`;
     return `Before publication, use the retained input and the task node from the successful Plan transaction${strictReadback ? " and its strict Plan readback" : ""}.
 The selected ${phase} tasks must match this phase's final decisions. Publish zero tasks only if this
@@ -135,7 +135,7 @@ rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
 \`\`\`
 
 Report a cleanup error as such and continue with the confirmed result; do not repeat the publication.
-The project stores one ordered batch in \`parax_phase_tasks\`. Use the returned run ID for new and reused batches. A zero-task run stores only \`empty-run\` at order 0 and returns \`phase-complete\` with \`task_count:0\`.`;
+The project stores one ordered batch in \`parax_phase_tasks\`. Use the returned run ID for new and reused batches. A zero-task run stores only \`empty-run\` at order 0. Publication returns only the run ID; \`read\` returns \`metadata.kind=phase-complete\` and \`task_count:0\`.`;
 }
 
 /**
@@ -151,7 +151,7 @@ retained semantic inputs. Match each phase's input to its final decisions. Keep 
 exclude a skipped phase and its old batches. A missing required input stops the preview. Historical tasks
 cannot fill the gap. This step changes only the working Plan, never the durable Plan or published phase batches.
 
-Run the following in one Bash call:
+Run the following in one shell call:
 
 \`\`\`bash
 : "\${PLAN_FILE:?set PLAN_FILE to the selected durable Plan reference}"

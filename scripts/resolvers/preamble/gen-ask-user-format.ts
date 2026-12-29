@@ -10,7 +10,7 @@
 export function genAskUserFormat(hostName = "claude"): string {
     let hostFormat: string;
     if (hostName === "agy") {
-        hostFormat = `For choices, explain the decision, stakes and tradeoffs once, then use native \`ask_question\` to collect the answer. Give each option a distinct label and explain its pros and cons. Include the recommendation and reason when appropriate. If the tool cannot present all options, including any stop choice, use the session rule below before displaying the question. For open-ended questions, ask in plain text and wait in an interactive session; in a spawned session, follow the session rule instead.`;
+        hostFormat = `When a step says AskUserQuestion, follow these rules. For choices, explain the decision, stakes and tradeoffs once, then use native \`ask_question\` to collect the answer. Give each option a distinct label and explain its pros and cons. Include the recommendation and reason when appropriate. If the tool cannot present all options, including any stop choice, use the session rule below before displaying the question. For open-ended questions, ask in plain text and wait in an interactive session; in a spawned session, follow the session rule instead.`;
     } else if (hostName === "codex") {
         hostFormat = `When a step says AskUserQuestion, explain the decision, the stakes and the tradeoffs in chat. For two or three choices, use \`request_user_input\` in the same turn if it can present the question as intended. Give a recommendation and its reason when appropriate. Give each option a short, distinct label and description. The picker collects the answer; explain the decision only once.
 

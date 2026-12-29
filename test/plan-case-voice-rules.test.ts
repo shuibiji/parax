@@ -9,7 +9,6 @@ import type {BuildContext} from "../scripts/resolvers";
 import {
     genPlanningVoicePass,
     genPlanningVoicePreflight,
-    type PlanningVoicePhase,
 } from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {genPlanCaseAdversarialReview} from "../scripts/resolvers/gen-plan-case-adversarial-review.ts";
@@ -23,7 +22,7 @@ type Host = "claude" | "codex" | "agy";
 
 interface PlanningPhase {
     name: string;
-    voicePhase: PlanningVoicePhase;
+    voicePhase: Parameters<typeof genPlanningVoicePass>[1];
     output: string;
     challenge: RegExp[];
 }

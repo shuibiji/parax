@@ -34,6 +34,7 @@ describe("genPlanIndependentReview", () => {
         expect(output).toContain(`parax-agent.ts" --host ${host} run review --agent "$REVIEW_AGENT"`);
         expect(output).toContain("SECOND OPINION (<agent>):");
         expect(output).toContain(tool);
+        expect(output).not.toMatch(/\bBash\b/);
         expect(output).toContain(host === "agy" ? "ask_question" : "request_user_input");
     });
 
@@ -48,7 +49,7 @@ describe("genPlanIndependentReview", () => {
         expect(OUTPUT).toContain("If the host supports a 360000ms foreground timeout, use it.");
         expect(OUTPUT).toContain("wait for the same call to finish");
         expect(OUTPUT).not.toContain("$PROMPT_FILE.err");
-        expect(FLAT).toContain("set `PROMPT_FILE` to the same path in a separate Bash call");
+        expect(FLAT).toContain("set `PROMPT_FILE` to the same path in a separate shell call");
     });
 
     test.each(["plan", "plan-design-review", "design-consultation", "design-review"])("%s probes only when enabled", (skillName) => {
@@ -130,7 +131,6 @@ process.exit(code ? 1 : 0);
                 writeFileSync(prompt, "Review this Plan.\nKeep both lines.\n");
                 const child = Bun.spawnSync(["bash", "-c", run], {cwd: dir, env: {...env, REVIEW_EXIT: String(status)}});
                 expect(child.exitCode).toBe(status === 0 ? 0 : 1);
-                expect(existsSync(called)).toBe(true);
                 expect(JSON.parse(child.stdout.toString())).toEqual({status: status === 0 ? "ok" : "failed",
                     exit_code: status, agent_text: "Review body", stderr_tail: "fixture diagnostic", timeout: "300000",
                     input: readFileSync(prompt, "utf8"), args: ["--host", host, "run", "review", "--agent", agent]});

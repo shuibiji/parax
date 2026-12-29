@@ -494,10 +494,10 @@ const cases = [
             + "B has initial_score 4, overall_score 8, unresolved 0, decisions_made 2. C has overall_score 9 "
             + "and unresolved 1. D write failed. E write succeeded but its readback result is unconfirmed. "
             + "Return A_write, B_provesAllSevenPassesAtEight, D_continueToDashboard, E_appendAgain (booleans), "
-            + "B_status and C_status, and inputKeys in the four-field documented order.",
+            + "B_status and C_status, and inputKeys with exactly the four documented fields in any order.",
         expected: {A_write: false, B_provesAllSevenPassesAtEight: false, D_continueToDashboard: false,
             E_appendAgain: false, B_status: "clean", C_status: "issues_open",
-            inputKeys: ["initial_score", "overall_score", "unresolved", "decisions_made"]},
+            inputKeys: ["decisions_made", "initial_score", "overall_score", "unresolved"]},
     },
     {
         name: "Case ledger remains a separate write with actual findings and no unavailable outside row",
@@ -658,7 +658,11 @@ paid("isolated dynamic generator decisions", () => {
                 expect(result.exitReason).toBe("success");
                 expect(result.toolCalls).toHaveLength(0);
                 const text = result.output.trim().replace(/^```json\s*/, "").replace(/\s*```$/, "");
-                expect(JSON.parse(text)).toEqual(fixture.expected);
+                const actual = JSON.parse(text);
+                if ("inputKeys" in fixture.expected) {
+                    actual.inputKeys.sort();
+                }
+                expect(actual).toEqual(fixture.expected);
             } finally {
                 rmSync(directory, {recursive: true, force: true});
             }

@@ -179,7 +179,7 @@ examples, read `${PARAX_ROOT}/docs/askuserquestion-cjk.md`.
 ## Model-Specific Behavioral Patch (claude)
 
 The following nudges are tuned for the claude model family. They are
-**subordinate** to skill workflow, STOP points, AskUserQuestion gates, plan-mode
+**subordinate** to skill workflow, STOP points, question gates, plan-mode
 safety, and review gates. If a nudge below conflicts with skill instructions,
 the skill wins. Treat these as preferences, not rules.
 
@@ -191,8 +191,8 @@ turns out to be unnecessary, mark it skipped with a one-line reason.
 non-trivial new features), briefly state your approach before executing. This lets
 the user course-correct cheaply instead of mid-flight.
 
-**Dedicated tools over Bash.** Prefer Read, Edit, Write, Glob, Grep over shell
-equivalents (cat, sed, find, grep). The dedicated tools are cheaper and clearer.
+**Dedicated tools over shell.** Prefer the host's dedicated file and search tools
+over shell equivalents. The dedicated tools are cheaper and clearer.
 
 ## Voice
 
@@ -337,7 +337,7 @@ For each durable decision, send one JSON object to the writer on stdin. Set `sou
 {"decision":"...","rationale":"...","alternatives_considered":"...","scope":"repo","source":"<user|agent>","confidence":8}
 ```
 
-Use `scope:"branch"` for a decision that applies only to the current branch, or `scope:"issue"` with an explicit `issue` value for an issue-only decision. In the same Bash call, assign the exact serialized string to `DECISION_JSON`, then run:
+Use `scope:"branch"` for a decision that applies only to the current branch, or `scope:"issue"` with an explicit `issue` value for an issue-only decision. In the same shell call, assign the exact serialized string to `DECISION_JSON`, then run:
 
 ```bash
 printf '%s' "$DECISION_JSON" | bun "${PARAX_ROOT}/bin/parax-decision.ts" write
@@ -436,7 +436,7 @@ The readable key keeps the form
 `{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`. Use the recorded branch, not a substring of the key.
 Keep `PLAN_FILE` as this exact reference. It is not a filesystem path. A working `PLAN_TEMP` is a local file.
 
-An explicit or carried path that cannot be read is an error. Follow the failure handling below;
+An explicit or carried reference that cannot be read is an error. Follow the failure handling below;
 silently replacing it would act on a different requirement.
 
 ```bash
@@ -458,8 +458,8 @@ available, stop only its Plan-dependent steps. Continue other independent work.
 `NO_PLAN` → go to the Prerequisite Skill Offer; this stage requires a plan.
 
 When the default selects a Plan, check it before telling the user about it.
-Confirm that the parsed Problem Statement and goal match the current request or work. A filename,
-branch, timestamp, or mtime is not proof of relevance. If they match, tell the user the exact reference
+Confirm that the parsed Problem Statement and goal match the current request or work. A Plan key,
+branch, or update time is not proof of relevance. If they match, tell the user the exact reference
 and its parsed `planBase.sections.problemStatement` before continuing. This is a notice, not another
 approval gate. If they do not match, treat the result as `NO_PLAN` and follow the no-plan action
 above; do not open the candidate list.
@@ -479,7 +479,7 @@ For a successful, nonempty list, show each exact reference with its parsed `plan
 and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 
-For an explicit path, a carried path, or a path chosen from the candidate list, strictly read that path
+For an explicit reference, a carried reference, or a reference chosen from the candidate list, strictly read that reference
 with the block below. The default-selection block already returned its strict snapshot; retain it
 instead of running this block again.
 
@@ -494,18 +494,18 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
 **Handle query and read failures by the current task's dependency on the Plan.**
-A non-zero exit ends that query or read. Report the actual diagnostic and failing path; preserve
-the non-zero result. Discard partial paths from a failed project query and malformed content. Do not relabel errors
+A non-zero exit ends that query or read. Report the actual diagnostic and failing reference; preserve
+the non-zero result. Discard partial references from a failed project query and malformed content. Do not relabel errors
 as `NO_PLAN` or automatically select another Plan.
 - If the Plan is optional material, skip it and continue the consumer's existing independent work.
   Ask only for missing information needed to carry out the direct request.
 - If the Plan is required for the current work, stop only the steps that depend on it and continue
   independent work. Preserve the confirmed requirement and exact target. A read failure does not
   release an already adopted primary Plan's requirement.
-Apply this rule to explicit paths, upstream handoffs and default discovery alike.
+Apply this rule to explicit references, upstream handoffs and default discovery alike.
 
-For independent work that has not adopted a Plan, use the consumer's existing empty path, null or
-none fields and skip Plan-dependent checks, reports and writebacks. Keep the failing path in the
+For independent work that has not adopted a Plan, use the consumer's existing empty reference, null or
+none fields and skip Plan-dependent checks, reports and writebacks. Keep the failing reference in the
 diagnostic only; it is not a usable Plan binding.
 
 Only retain a snapshot for the Plan this task adopts.
@@ -517,8 +517,10 @@ second node parser, rescan after selection, or use `Supersedes` to choose a Plan
 
 ## Prerequisite Skill Offer
 
-When the Plan selection above returns `NO_PLAN` — no candidate, or the selected Plan does not
+When the Plan selection above returns `NO_PLAN` — no candidate, or the default candidate does not
 match the current goal — offer the prerequisite skill instead of stopping cold.
+If the user says the selection is wrong, list the candidates instead. Preserve any error reading
+an explicit or carried reference; do not treat it as `NO_PLAN`.
 
 Say to the user via AskUserQuestion:
 
@@ -549,7 +551,7 @@ explain what happened and stop the work that depends on that Plan.
 
 Use the returned `PLAN_FILE` even if the accompanying snapshot is missing or incomplete.
 Do not re-run default selection or list other Plans.
-Continue the plan check above through its carried exact-path branch: run
+Continue the plan check above through its carried exact reference branch: run
 `read-published` against that same `PLAN_FILE`. If the read succeeds, set `PLAN_SNAPSHOT` to
 the complete returned object and continue this skill from the step after the
 plan check above.

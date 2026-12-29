@@ -22,6 +22,7 @@ describe("gen-review-parallel-checklists", () => {
     test.each(["review", "ship"])("%s retains exact consumer step references", (consumer) => {
         const output = genReviewParallelChecklists(consumer);
         expect(output).toContain(consumer === "review" ? "Step 2.3" : "Step 9 item 4");
+        expect(output).not.toContain(consumer === "review" ? "Step 9 item" : "Step 2.3");
         expect(output).toContain(consumer === "review" ? "Step 4" : "Step 9 item 10");
         expect(output).toContain("no-diff");
         expect(output).toContain("unresolvable");
@@ -113,13 +114,18 @@ describe("gen-review-parallel-checklists", () => {
     test("selection and both checklist prompts inherit the authorized read scope", () => {
         const output = genReviewParallelChecklists("review");
         expect(output.split("```bash")[0]).toContain("only for a repository-wide target");
-        expect(output.match(/Authorized paths: \{exact read scope\}/g)).toHaveLength(2);
-        expect(output.match(/use only the authorized patch and untracked inventory/g)).toHaveLength(2);
+        const [domain, sweep] = output.split("### Gap sweep");
+        for (const prompt of [domain, sweep]) {
+            expect(prompt).toContain("Authorized paths: {exact read scope}");
+            expect(prompt).toContain("use only the authorized patch and untracked inventory");
+            expect(prompt).toContain("Repository root: {REPO_ROOT}. Diff base: {DIFF_BASE}");
+            expect(prompt).toContain("the actual diagnostic and any known exit status in `evidence`");
+            expect(prompt).toContain("If REPO_ROOT or DIFF_BASE is empty, report the missing input and include any diagnostic supplied with the review state.");
+        }
     });
 
     test("keeps the selected base for both readers and skips only unavailable history", () => {
         const output = genReviewParallelChecklists("review");
-        expect(output.match(/Repository root: \{REPO_ROOT\}/g)).toHaveLength(2);
         expect(output.match(/git merge-base/g)).toHaveLength(2);
         expect(output).toContain('git merge-base "refs/remotes/origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "refs/heads/$BASE_BRANCH" HEAD');
         expect(output).toContain("skip historical gating for this run");
@@ -182,6 +188,15 @@ describe("gen-review-parallel-checklists", () => {
         expect(output).toContain("Otherwise, keep the valid JSON findings and skip non-JSON lines. If there are no valid findings, report any diagnostic and record the checklist as an error.");
     });
 
+    test.each([["", "base"], ["root", ""]])("the target reader rejects missing input (%s, %s)", (REPO_ROOT, DIFF_BASE) => {
+        const output = genReviewParallelChecklists("review");
+        const reader = output.match(/```bash\n(set -o pipefail\n[\s\S]*?)```/)![1]!;
+        const result = spawnSync("bash", ["-c", reader], {env: {REPO_ROOT, DIFF_BASE}, encoding: "utf8"});
+        expect(result.status).toBe(1);
+        expect(result.stdout).toBe("REVIEW_DIFF_UNRESOLVABLE\n");
+        expect(result.stderr).toBe("REPO_ROOT and DIFF_BASE must both be nonempty\n");
+    });
+
     test("the target reader returns the failed command's status and diagnostic", () => {
         const output = genReviewParallelChecklists("review");
         const reader = output.match(/```bash\n(set -o pipefail\n[\s\S]*?)```/)![1]!;
@@ -195,7 +210,6 @@ describe("gen-review-parallel-checklists", () => {
 
     test("a checklist that returns only the review-integrity failure is recorded as an error", () => {
         const output = genReviewParallelChecklists("review").replace(/\s+/g, " ");
-        expect(output.match(/the actual diagnostic and any known exit status in `evidence`/g)).toHaveLength(2);
         expect(output).toContain("A checklist that returned the one-line review-integrity failure also did not complete: keep that CRITICAL finding in the report and record the checklist as `{dispatched:false, reason:\"error\"}`.");
         expect(output).toContain("or returned only the review-integrity failure, so it produced no review result");
     });
@@ -227,6 +241,8 @@ describe("gen-review-parallel-checklists", () => {
         expect(query).toBeGreaterThan(-1);
         expect(query).toBeLessThan(output.indexOf("launch all selected checklist reviewers"));
         expect(output.slice(output.indexOf("Each subagent's prompt:"))).toContain("Domain learnings: {valid records supplied by the parent, if any}");
+        expect(output).toContain("If none are found, continue silently.");
+        expect(output).toContain("report the actual error, discard the partial output, and dispatch the checklist without learnings.");
     });
 
     test("shows findings by the five confidence tiers", () => {
@@ -254,27 +270,27 @@ describe("gen-review-parallel-checklists", () => {
 
 test.each([50, 200])("counts %i added and removed increment lines in generated Bash", (count) => {
     const root = mkdtempSync(join(tmpdir(), "parax-diff-scale-"));
-    const repo = join(root, "repo");
-    const home = join(root, "home");
-    mkdirSync(repo);
-    mkdirSync(home);
-    mkdirSync(join(home, "tmp"));
-    const env: NodeJS.ProcessEnv = {...process.env, HOME: home, TMPDIR: join(home, "tmp"), PARAX_STATE_ROOT: join(home, ".parax")};
-    for (const key of Object.keys(env)) {
-        if (key.startsWith("GIT_")) {
-            delete env[key];
-        }
-    }
-    /**
-     * 在隔离仓库运行命令并检查退出码
-     * @param args 完整命令参数
-     */
-    const run = (args: string[]): string => {
-        const result = spawnSync(args[0]!, args.slice(1), {cwd: repo, env, encoding: "utf8"});
-        expect(result.status, result.stderr).toBe(0);
-        return result.stdout;
-    };
     try {
+        const repo = join(root, "repo");
+        const home = join(root, "home");
+        mkdirSync(repo);
+        mkdirSync(home);
+        mkdirSync(join(home, "tmp"));
+        const env: NodeJS.ProcessEnv = {...process.env, HOME: home, TMPDIR: join(home, "tmp"), PARAX_STATE_ROOT: join(home, ".parax")};
+        for (const key of Object.keys(env)) {
+            if (key.startsWith("GIT_")) {
+                delete env[key];
+            }
+        }
+        /**
+         * 在隔离仓库运行命令并检查退出码
+         * @param args 完整命令参数
+         */
+        const run = (args: string[]): string => {
+            const result = spawnSync(args[0]!, args.slice(1), {cwd: repo, env, encoding: "utf8"});
+            expect(result.status, result.stderr).toBe(0);
+            return result.stdout;
+        };
         run(["git", "init", "-q", "-b", "release(qa)"]);
         run(["git", "config", "user.name", "fixture"]);
         run(["git", "config", "user.email", "fixture@example.test"]);
@@ -305,27 +321,27 @@ test.each([50, 200])("counts %i added and removed increment lines in generated B
 
 test("uses the reported base for scope and size and keeps an empty base unresolved", () => {
     const root = mkdtempSync(join(tmpdir(), "parax-diff-scale-unresolvable-"));
-    const repo = join(root, "repo");
-    const home = join(root, "home");
-    mkdirSync(repo);
-    mkdirSync(home);
-    mkdirSync(join(home, "tmp"));
-    const env: NodeJS.ProcessEnv = {...process.env, HOME: home, TMPDIR: join(home, "tmp"), PARAX_STATE_ROOT: join(home, ".parax")};
-    for (const key of Object.keys(env)) {
-        if (key.startsWith("GIT_")) {
-            delete env[key];
-        }
-    }
-    /**
-     * 在隔离仓库运行命令并检查退出码
-     * @param args 完整命令参数
-     */
-    const run = (args: string[]): string => {
-        const result = spawnSync(args[0]!, args.slice(1), {cwd: repo, env, encoding: "utf8"});
-        expect(result.status, result.stderr).toBe(0);
-        return result.stdout;
-    };
     try {
+        const repo = join(root, "repo");
+        const home = join(root, "home");
+        mkdirSync(repo);
+        mkdirSync(home);
+        mkdirSync(join(home, "tmp"));
+        const env: NodeJS.ProcessEnv = {...process.env, HOME: home, TMPDIR: join(home, "tmp"), PARAX_STATE_ROOT: join(home, ".parax")};
+        for (const key of Object.keys(env)) {
+            if (key.startsWith("GIT_")) {
+                delete env[key];
+            }
+        }
+        /**
+         * 在隔离仓库运行命令并检查退出码
+         * @param args 完整命令参数
+         */
+        const run = (args: string[]): string => {
+            const result = spawnSync(args[0]!, args.slice(1), {cwd: repo, env, encoding: "utf8"});
+            expect(result.status, result.stderr).toBe(0);
+            return result.stdout;
+        };
         run(["git", "init", "-q", "-b", "main"]);
         run(["git", "config", "user.name", "fixture"]);
         run(["git", "config", "user.email", "fixture@example.test"]);
@@ -350,7 +366,7 @@ test("uses the reported base for scope and size and keeps an empty base unresolv
         });
         expect(countFailure.status).toBe(0);
         expect(countFailure.stderr).toContain("fixture: line total failed");
-        expect(countFailure.stdout).toContain("baseState: unresolvable | diffLines: 0");
+        expect(countFailure.stdout).toContain(`REPO_ROOT: ${repo}\nDIFF_BASE: ${env.DIFF_BASE}\nbaseState: unresolvable | diffLines: 0`);
         env.DIFF_BASE = "";
         env.BASE_BRANCH = "main";
         const unresolved = run(["bash", "-c", script]);
@@ -430,7 +446,7 @@ for (const consumer of ["review", "ship"]) {
         const root = mkdtempSync(join(tmpdir(), "parax-checklist-paths-"));
         try {
             const output = genReviewParallelChecklists(consumer);
-            const commands = [...output.matchAll(/bun "\$\{PARAX_ROOT\}\/bin\/parax-(?:diff-scope|checklist-stats|learning)\.ts"(?: "\$[A-Z_]+"| search --type pitfall --query "<checklist-name>" --limit 5)?/g)].map((match) => match[0]);
+            const commands = [...output.matchAll(/bun "\$\{PARAX_ROOT\}\/bin\/parax-(?:diff-scope|checklist-stats|learning)\.ts"[^\n`)]*/g)].map((match) => match[0]);
             expect(commands).toHaveLength(3);
             const index = kind === "scope" ? 0 : kind === "stats" ? 1 : 2;
             const command = commands[index]!;
@@ -493,7 +509,7 @@ for (const consumer of ["review", "ship"]) {
             });
             expect(result.status, result.stderr).toBe(0);
             expect(result.stderr).toContain("fixture inventory failure");
-            expect(result.stdout).toContain("baseState: unresolvable | diffLines: 0");
+            expect(result.stdout).toContain(`REPO_ROOT: ${root}\nDIFF_BASE: fixture-base\nbaseState: unresolvable | diffLines: 0`);
         } finally {
             rmSync(root, {recursive: true, force: true});
         }

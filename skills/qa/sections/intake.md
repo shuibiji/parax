@@ -65,7 +65,7 @@ The readable key keeps the form
 `{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`. Use the recorded branch, not a substring of the key.
 Keep `PLAN_FILE` as this exact reference. It is not a filesystem path. A working `PLAN_TEMP` is a local file.
 
-An explicit or carried path that cannot be read is an error. Follow the failure handling below;
+An explicit or carried reference that cannot be read is an error. Follow the failure handling below;
 silently replacing it would act on a different requirement.
 
 ```bash
@@ -87,8 +87,8 @@ available, stop only its Plan-dependent steps. Continue other independent work.
 `NO_PLAN` → continue in standalone mode; no plan-scoped checks apply.
 
 When the default selects a Plan, check it before telling the user about it.
-Confirm that the parsed Problem Statement and goal match the current request or work. A filename,
-branch, timestamp, or mtime is not proof of relevance. If they match, tell the user the exact reference
+Confirm that the parsed Problem Statement and goal match the current request or work. A Plan key,
+branch, or update time is not proof of relevance. If they match, tell the user the exact reference
 and its parsed `planBase.sections.problemStatement` before continuing. This is a notice, not another
 approval gate. If they do not match, treat the result as `NO_PLAN` and follow the no-plan action
 above; do not open the candidate list.
@@ -108,7 +108,7 @@ For a successful, nonempty list, show each exact reference with its parsed `plan
 and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 
-For an explicit path, a carried path, or a path chosen from the candidate list, strictly read that path
+For an explicit reference, a carried reference, or a reference chosen from the candidate list, strictly read that reference
 with the block below. The default-selection block already returned its strict snapshot; retain it
 instead of running this block again.
 
@@ -123,18 +123,18 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
 **Handle query and read failures by the current task's dependency on the Plan.**
-A non-zero exit ends that query or read. Report the actual diagnostic and failing path; preserve
-the non-zero result. Discard partial paths from a failed project query and malformed content. Do not relabel errors
+A non-zero exit ends that query or read. Report the actual diagnostic and failing reference; preserve
+the non-zero result. Discard partial references from a failed project query and malformed content. Do not relabel errors
 as `NO_PLAN` or automatically select another Plan.
 - If the Plan is optional material, skip it and continue the consumer's existing independent work.
   Ask only for missing information needed to carry out the direct request.
 - If the Plan is required for the current work, stop only the steps that depend on it and continue
   independent work. Preserve the confirmed requirement and exact target. A read failure does not
   release an already adopted primary Plan's requirement.
-Apply this rule to explicit paths, upstream handoffs and default discovery alike.
+Apply this rule to explicit references, upstream handoffs and default discovery alike.
 
-For independent work that has not adopted a Plan, use the consumer's existing empty path, null or
-none fields and skip Plan-dependent checks, reports and writebacks. Keep the failing path in the
+For independent work that has not adopted a Plan, use the consumer's existing empty reference, null or
+none fields and skip Plan-dependent checks, reports and writebacks. Keep the failing reference in the
 diagnostic only; it is not a usable Plan binding.
 
 Only retain a snapshot for the Plan this task adopts.

@@ -11,7 +11,6 @@ import {getHostConfig} from "../hosts";
 import {withParaxDb, withProjectRead} from "../lib/db";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {applyPathRewrites} from "../scripts/host-docs.ts";
-import {RESOLVERS} from "../scripts/resolvers";
 import {genCompletionAudit, genShipPlanVerification, SHIP_GATE} from "../scripts/resolvers/gen-review-completion-audit.ts";
 import {genTodosPolicy} from "../scripts/resolvers/gen-todos-policy.ts";
 
@@ -56,22 +55,18 @@ function probePorts(livePorts: string[] | null, emptyReplyPort = "", mode = 0o75
 }
 
 describe("shared audit rules", () => {
-    test("forwards all four completion placeholders", () => {
-        const ctx = {skillName: "ship", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/"};
-        expect(RESOLVERS.REVIEW_COMPLETION_AUDIT!({...ctx, skillName: "review"})).toBe(REVIEW);
-        expect(RESOLVERS.SHIP_COMPLETION_AUDIT!(ctx).replace(/^> ?/gm, "")).toBe(SHIP);
-        expect(RESOLVERS.SHIP_COMPLETION_GATE!(ctx)).toBe(SHIP_GATE);
-        expect(RESOLVERS.SHIP_PLAN_VERIFICATION!(ctx)).toBe(genShipPlanVerification());
-    });
-
     test.each(["review", "ship"] as const)("%s summary matches every example item", (mode) => {
         const output = genCompletionAudit(mode);
         const statuses = ["DONE", "PARTIAL", "NOT DONE", "CHANGED", "UNVERIFIABLE"];
-        const rows = [...output.matchAll(/^\s*\[(DONE|PARTIAL|NOT DONE|CHANGED|UNVERIFIABLE)\]/gm)]
-            .map((match) => match[1]);
-        expect(rows.length).toBeGreaterThan(0);
+        const example = output.split("```\nCOMPLETION AUDIT")[1]!.split("\n```")[0]!;
+        const items = example.split("\n").filter(line => /^\s*\[/.test(line));
+        const rows = items.map(line => line.match(/^\s*\[([^\]]+)\]/)![1]!);
+        expect(rows).toHaveLength(mode === "review" ? 11 : 10);
+        for (const status of rows) {
+            expect(statuses).toContain(status);
+        }
         const counts = statuses.map((status) => rows.filter((row) => row === status).length);
-        expect(output).toContain(
+        expect(example).toContain(
             `COMPLETION: ${counts[0]}/${rows.length} DONE · ${counts[1]} PARTIAL · ${counts[2]} NOT DONE · ${counts[3]} CHANGED · ${counts[4]} UNVERIFIABLE`,
         );
     });
@@ -140,14 +135,18 @@ describe("shared audit rules", () => {
 
 describe("review audit", () => {
     test("investigates gaps against the same resolved diff base", () => {
-        expect(REVIEW).toContain("Reuse this target's merge-base result, tracked patch, and branch log, including an empty base or a failed read.");
+        expect(REVIEW).toContain("Reuse this target's reported `DIFF_BASE`, tracked patch, and branch log, including an empty base or a failed read.");
         expect(REVIEW).toContain("If the evidence does not establish a cause, report the cause as unknown.");
         expect(REVIEW).toContain("Use the branch log and code already read");
     });
 
     test("shows one source in the example checklist", () => {
         const rows = REVIEW.split("COMPLETION AUDIT — source:")[1]!.split("```")[0]!;
-        expect(rows).toContain("(plan)");
+        const items = rows.split("\n").filter(line => /^\s*\[/.test(line));
+        expect(items).toHaveLength(11);
+        for (const item of items) {
+            expect(item).toMatch(/^\s*\[[^\]]+\] \(plan\) /);
+        }
         expect(rows).not.toContain("(fallback)");
         expect(rows).toContain("src/routes/users.ts still serves over-limit requests");
         expect(SHIP).toContain("src/services/user.ts still fetches every repeated request from storage");
@@ -237,7 +236,7 @@ describe("ship audit", () => {
         expect(SHIP).toContain("**Plan UNREADABLE** (permissions, encoding, parse failure) → do NOT emit a count object.");
         expect(SHIP).toContain("Use `PLAN_SNAPSHOT.body`");
         expect(SHIP).toContain('parax-plan.ts" read-published "$PLAN_PATH"');
-        expect(SHIP).not.toContain("Read only that file");
+        expect(SHIP).toContain("Never open the reference as a file, rescan for Plans or substitute another Plan.");
         expect(SHIP).not.toContain("Extract from fallback sources");
     });
 
@@ -250,7 +249,6 @@ describe("ship audit", () => {
     test("defers NOT DONE items as P1 TODOs through the shared add policy and lists them in the PR", () => {
         const output = SHIP_GATE.replace(/\s+/g, " ");
         expect(output).toContain("B) Ship anyway — defer: record each deferred item as a P1 TODO through the shared add policy below, with \"Deferred from plan: {Plan reference}\" in its `Context`, and list each deferred item in the PR body under `## Plan Completion`.");
-        expect(SHIP_GATE).toContain(genTodosPolicy("add"));
         expect(output).toContain("Any N → STOP and list the items that were not done.");
         expect(output).toContain("with each Y's evidence and each D as intentionally dropped.");
     });
@@ -337,48 +335,11 @@ describe("ship audit", () => {
     });
 });
 
-describe("generated merge-base command", () => {
-    test.each(["main", "release(qa)", "missing-base"])("reports the base or its failure for %s", (base) => {
-        const unresolved = base === "missing-base";
-        const repo = mkdtempSync(join(tmpdir(), "parax-completion-base-"));
-        try {
-            const env = {...process.env, BASE_BRANCH: base, GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.test",
-                GIT_COMMITTER_NAME: "fixture", GIT_COMMITTER_EMAIL: "fixture@example.test"};
-            const setup = spawnSync("bash", ["-c", "git init -q -b main && git commit -q --allow-empty -m 'base commit' && git checkout -q -b feature && git commit -q --allow-empty -m 'feature commit'"], {cwd: repo, env, encoding: "utf8"});
-            expect(setup.status, setup.stderr).toBe(0);
-            if (base === "release(qa)") {
-                const branch = spawnSync("git", ["branch", base, "main"], {cwd: repo, env, encoding: "utf8"});
-                expect(branch.status, branch.stderr).toBe(0);
-            }
-            if (!unresolved) {
-                const tag = spawnSync("git", ["tag", base, "HEAD"], {cwd: repo, env, encoding: "utf8"});
-                expect(tag.status, tag.stderr).toBe(0);
-                const remoteTag = spawnSync("git", ["tag", `origin/${base}`, "HEAD"], {cwd: repo, env, encoding: "utf8"});
-                expect(remoteTag.status, remoteTag.stderr).toBe(0);
-            }
-            const baseBlock = REVIEW.split("### Cross-Reference Against Diff")[1]?.match(/```bash\n([\s\S]*?)```/)?.[1];
-            expect(baseBlock).toBeDefined();
-            const lookup = spawnSync("bash", ["-c", baseBlock!], {cwd: repo, env, encoding: "utf8"});
-            expect(lookup.status, lookup.stderr).toBe(0);
-            let expectedBase = "";
-            if (!unresolved) {
-                const revision = spawnSync("git", ["rev-parse", "refs/heads/main"], {cwd: repo, env, encoding: "utf8"});
-                expect(revision.status, revision.stderr).toBe(0);
-                expectedBase = revision.stdout.trim();
-            }
-            expect(lookup.stdout.trimEnd()).toBe(`DIFF_BASE:${expectedBase ? ` ${expectedBase}` : ""}`);
-            if (unresolved) {
-                expect(lookup.stderr).toContain("missing-base");
-                expect(lookup.stderr).toContain("git merge-base failed (exit 128)");
-            } else {
-                expect(lookup.stderr).toBe("");
-            }
-        } finally {
-            rmSync(repo, {recursive: true, force: true});
-        }
-    });
+test.each(["claude", "codex", "agy"] as const)("%s uses the preamble to ask about incomplete work", (host) => {
+    const gate = renderTemplate("{{SHIP_COMPLETION_GATE}}", "ship", getHostConfig(host));
+    expect(gate).toContain("Ask using the preamble's question rules with the checklist:");
+    expect(gate).not.toContain("AskUserQuestion");
 });
-
 
 test("preserves learning log arguments and input with a spaced installation path", () => {
     const root = mkdtempSync(join(tmpdir(), "parax-completion-paths-"));

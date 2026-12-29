@@ -9,7 +9,7 @@
 输入模式为 `required`、`plan-review`、`plan-design-review`、`choose`、`standalone`、`explicit` 或 `skip`。`explicit` 供 Shotgun 写回，只用明确获准的正式引用；没有指定目标时列出候选供用户选择，省去默认选择块。其余模式按以下顺序处理：
 
 1. 用户指定了正式引用时，直接严格读取该方案。
-2. 用户要求列出、换选或查看旧计划时，即使上游已有引用，也用 `list` 列出候选。`PARAX_PLAN_CANDIDATE_LIST_BEGIN/END` 之间的命令按编号中的时间、完整编号倒序返回 `PLAN_CANDIDATE=<ref>` 和摘要 JSON。展示正式引用、标题和 `planBase.sections.problemStatement`。用户选定后再严格读取，列表位置、更新时间和 `Supersedes` 都不代替用户选择。
+2. 用户要求列出、换选或查看旧计划时，即使上游已有引用，也用 `list` 列出候选。`PARAX_PLAN_CANDIDATE_LIST_BEGIN/END` 之间的命令按编号中的时间、完整编号倒序返回 `PLAN_CANDIDATE=<ref>` 和含引用、标题及问题陈述的摘要 JSON。展示正式引用和 `planBase.sections.problemStatement`。用户选定后再严格读取，列表位置、更新时间和 `Supersedes` 都不代替用户选择。
 3. 没有换选要求时，严格读取上游或本次会话带入的 `PLAN_FILE`，不再查找。
 4. 没有带入引用时，运行 `select-default`。优先使用 `_BRANCH`，缺省时查询当前 Git 分支，游离时使用 `HEAD`。按库中原分支名精确匹配，当前分支优先，其次是全项目；组内按 `updated_at`、`plan_key` 倒序取第一份。返回 `PLAN_SELECTED=<ref>` 和严格快照。核对问题陈述和当前目标：匹配就说明所选引用与目标，复用快照；不符就走无计划出口，不打开列表。
 
@@ -42,7 +42,7 @@
 | 独立输入 | 允许且用户明确选定独立来源时沿用原分支 | 不自动挂接历史方案 | 必需方案的入口保留原要求 |
 | 补充材料 | 已采用的 Plan 保持约束 | 来源改变沿用调用方规则 | 补充图片不解除原需求 |
 | 显式或已有引用 | 不重新发现 | `read-published` | 读取错误保留原诊断和准确引用 |
-| 用户换选 | 列出摘要，点选后读全文 | `list` 后执行严格读取块 | 摘要可列，正文损坏的方案选中后报错 |
+| 用户换选 | 列出引用和问题陈述，点选后读全文 | `list` 后执行严格读取块 | 摘要可列，正文损坏的方案选中后报错 |
 | 默认选择 | 原分支优先，无匹配再取全项目 | `select-default` 按更新时间及编号倒序 | 游离分支、跨作者、同时间、同尾分支名、编号时间与更新时间不同 |
 | 目标不符 | 走无计划出口 | 不展开列表 | 核对 Problem Statement |
 | 无计划 | required 提议前置 Skill；两种专用评审停止并建议先运行 `/parax-plan`；choose 交调用方 | standalone 允许独立执行，skip 跳过报告，explicit 保留图片并跳过写回 | 必需输入缺失时只停依赖步骤 |
@@ -55,7 +55,7 @@
 
 ## Tests
 
-`test/gen-plan-selection-policy.test.ts` 验证非法参数，比较六种模式生成的默认 Bash 块，并在真实夹具中执行发现、列选和正式引用读取，核对所选引用、快照、错误输出和退出码。`test/plan-selection-prose.test.ts` 比较六种模式的公共正文，分别核对六个无计划出口和两类引用交接。`test/plan-discovery.test.ts` 验选择优先级，并通过公共渲染接口核对全部 14 处模板及其模式：
+`test/gen-plan-selection-policy.test.ts` 验证非法参数，核对七种模式的无计划出口，比较六种默认模式的 Bash 块，并核对 `explicit` 只使用获准目标或列选，并在真实夹具中执行发现、列选和正式引用读取，核对所选引用、快照、错误输出和退出码。`test/plan-selection-prose.test.ts` 比较六种模式的公共正文，分别核对六个无计划出口和两类引用交接。`test/plan-discovery.test.ts` 验选择优先级，并通过公共渲染接口核对全部 14 处模板及其模式：
 
 | Mode | Consumers |
 |---|---|
@@ -70,4 +70,4 @@
 
 `test/skill-e2e-dynamic-generators.test.ts` 单独把生成文字和封闭情境交给模型，核对五类决定：分支优先与全项目回退、默认目标不符时走无计划出口、独立输入与主要 Plan 的补充材料、可选 Plan 失败后继续独立工作、必需 Plan 失败时只停依赖步骤。这些情境核对模型返回的 JSON，不调用工具。
 
-`test/skill-e2e-exception-branches.test.ts` 检查必需 Plan 缺失时的处理、显式路径读取失败时保留诊断且不改代码，以及用户点选前展示候选路径和对应目标、不准备修订。`test/skill-e2e-no-plan-branches.test.ts` 用生成块标记、`NO_PLAN` 和夹具的准确目录识别默认查找，检查 spawned 会话未获独立实施授权时停止。这两份测试核对真实 Skill 行为；付费测试须另行获准后运行。
+`test/skill-e2e-exception-branches.test.ts` 检查必需 Plan 缺失时的处理、显式引用读取失败时保留诊断且不改代码，以及用户点选前展示候选引用和对应目标、不准备修订。`test/skill-e2e-no-plan-branches.test.ts` 用生成块标记、`NO_PLAN` 和夹具的准确目录识别默认查找，检查 spawned 会话未获独立实施授权时停止。这两份测试核对真实 Skill 行为；付费测试须另行获准后运行。

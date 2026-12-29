@@ -58,16 +58,7 @@ Before judging completion, classify HOW each item can be verified. The diff alon
 // 定义根据分支差异判定完成状态的规则
 const CROSS_REFERENCE = `### Cross-Reference Against Diff
 
-Reuse this target's merge-base result, tracked patch, and branch log, including an empty base or a failed read. Only if a comparison or an unread commit log needs a merge base and this target has no recorded lookup, set \`BASE_BRANCH\` to the previously reported branch name in this shell and run:
-
-\`\`\`bash
-DIFF_BASE=$(git merge-base "refs/remotes/origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "refs/heads/$BASE_BRANCH" HEAD) || {
-  printf 'git merge-base failed (exit %s)\\n' "$?" >&2
-  DIFF_BASE=""
-}
-printf 'DIFF_BASE: %s\\n' "$DIFF_BASE"
-\`\`\`
-
+Reuse this target's reported \`DIFF_BASE\`, tracked patch, and branch log, including an empty base or a failed read.
 Set \`DIFF_BASE\` to the reported value in each shell that uses it, even when it is empty.
 - \`DIFF_BASE\` non-empty → use the current evidence. If the needed patch or branch log has not been read, use \`git diff "$DIFF_BASE" -p\` or \`git log "$DIFF_BASE"..HEAD --oneline\` respectively. If a read fails, report its diagnostic and keep the independent evidence; discard partial output from that read.
 - \`DIFF_BASE\` EMPTY (base unresolvable) → the branch diff is UNKNOWN, not empty. Do not substitute \`git diff HEAD\`. For items that still require the missing branch comparison, classify each UNVERIFIABLE (not NOT DONE), and report it for the parent workflow's gate. Continue checks that do not need the diff.
@@ -293,7 +284,7 @@ If the audit produces a checklist, the parent includes its \`COMPLETION\` line u
 
 Reuse a decision or manual confirmation that still applies to the same item and evidence. Ask only about undecided items, within this run's authorization. Evaluate in priority order:
 
-1. **Any NOT DONE items** (highest priority). AskUserQuestion with the checklist:
+1. **Any NOT DONE items** (highest priority). Ask using the preamble's question rules with the checklist:
    A) Stop — implement the missing items before shipping.
    B) Ship anyway — defer: record each deferred item as a P1 TODO through the shared add
       policy below, with "Deferred from plan: {Plan reference}" in its \`Context\`, and list
@@ -444,8 +435,7 @@ export function genCompletionAudit(mode: CompletionAuditMode): string {
         parts = [
             SHIP_HEAD,
             VERIFICATION_MODE,
-            // 用独立围栏区分引用里的子任务命令和父流程直接执行的脚本
-            CROSS_REFERENCE.replaceAll("```", "~~~"),
+            CROSS_REFERENCE,
             output(mode),
         ];
     }

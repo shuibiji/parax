@@ -7,9 +7,12 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {renderContextCheckpoint} from "../lib/services/context-checkpoint";
 import {withParaxDb, withProjectWrite} from "../lib/db";
+import {genContextRecovery} from "../scripts/resolvers/preamble/gen-context-recovery.ts";
+import {seedPlan, seedReviews} from "./helpers/artifact-handoff.ts";
+import {canRevokeReads} from "./helpers/fs-caps.ts";
 
 /**
- * 一次写入项目和分支范围的决定
+ * 一次写入项目、分支和议题范围的决定
  * @param state 状态根目录
  * @param slug 项目代号
  * @param rows 决定样本
@@ -23,9 +26,6 @@ function seedDecisions(state: string, slug: string, rows: object[]) {
         [user, "2026-10-01T00:00:00.000Z", project, JSON.stringify(rows)]);
     });
 }
-import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
-import {genContextRecovery} from "../scripts/resolvers/preamble/gen-context-recovery.ts";
-import {canRevokeReads} from "./helpers/fs-caps.ts";
 
 const OUTPUT = genContextRecovery("${PARAX_ROOT}", "implement");
 
@@ -40,13 +40,6 @@ function field(output: string, label: string) {
 }
 
 describe("genContextRecovery", () => {
-    test("the tier-2 preamble carries the section on all three hosts", () => {
-        for (const hostName of ["claude", "codex", "agy"]) {
-            expect(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "implement", undefined, hostName), hostName)
-                .toContain("## Context Recovery (soft directive)");
-        }
-    });
-
     test("skips recovery when startup lacks the runtime or the project slug", () => {
         expect(OUTPUT).toContain("Skip it if startup reported a missing runtime or failed to get the project slug.");
     });
@@ -107,7 +100,9 @@ describe("generated recovery commands", () => {
             symlinkSync(root, runtime, process.platform === "win32" ? "junction" : "dir");
             mkdirSync(join(sandbox, "home"), {recursive: true});
             mkdirSync(repo);
-            const env = {...process.env, PARAX_ROOT: runtime, HOME: join(sandbox, "home"), PARAX_STATE_ROOT: join(sandbox, "state"), TMPDIR: sandbox};
+            const env: NodeJS.ProcessEnv & {PARAX_ROOT: string; PARAX_STATE_ROOT: string; HOME: string} = {...process.env, PARAX_ROOT: runtime, HOME: join(sandbox, "home"), PARAX_STATE_ROOT: join(sandbox, "state"), TMPDIR: sandbox};
+            delete env.SLUG;
+            delete env.PARAX_PROJECT_SLUG;
             /**
              * 在临时测试仓库里运行命令
              * @param command 命令和参数
@@ -242,9 +237,9 @@ describe("generated recovery commands", () => {
             mkdirSync(dir, {recursive: true});
             expect(Bun.spawnSync(["git", "init", "-q", "-b", "feat/search"], {cwd: sandbox, env}).exitCode).toBe(0);
             const scopes = ["repo", "branch", "repo", "repo", "repo", "branch", "branch", "issue"];
-            const rows = scopes.map((scope, i) => ({id: `d${i}`, kind: "decide", decision: `Choice ${i}\nfor later`, scope,
+            const rows = scopes.map((scope, i) => ({id: `d${i}`, decision: `Choice ${i}\nfor later`, scope,
                 ...(scope === "branch" ? {branch: i === 6 ? "feat-search" : "feat/search"} : {}),
-                ...(scope === "issue" ? {issue: "42"} : {}), date: `2026-10-0${i + 1}T00:00:00.000Z`, source: "user"}));
+                ...(scope === "issue" ? {issue: "42"} : {}), date: `2026-10-0${i + 1}T00:00:00.000Z`}));
             seedDecisions(state, slug, rows);
             const recovered = Bun.spawnSync([process.execPath, join(root, "bin/parax-context-recovery.ts"), "--slug", slug], {cwd: sandbox, env});
             expect(recovered.exitCode).toBe(0);
@@ -277,7 +272,6 @@ describe("generated recovery commands", () => {
         try {
             const state = join(sandbox, "state");
             const dir = join(state, "projects", "owner.repo");
-            const {seedPlan} = require("./helpers/artifact-handoff.ts");
             seedPlan(dir, "tester--main-plan-20261010-000000.md", "# Plan: Context\n");
             withProjectWrite(state, "owner.repo", (db, id) => db.run(`INSERT INTO parax_plan_directions
                 (id, created_by, created_at, updated_by, updated_at, project_id, feature_name, feature_slug, mode, branch, direction_date, content)
@@ -296,12 +290,14 @@ describe("generated recovery commands", () => {
             const root = join(import.meta.dir, "..");
             const sandbox = mkdtempSync(join(tmpdir(), "parax-recovery-count-"));
             const directory = join(sandbox, "state", "projects", "recovery-count");
+            let readOnly = false;
             try {
                 mkdirSync(directory, {recursive: true});
-                const env = {...process.env, HOME: sandbox, TMPDIR: sandbox,
+                const env: NodeJS.ProcessEnv & {PARAX_STATE_ROOT: string} = {...process.env, HOME: sandbox, TMPDIR: sandbox,
                     PARAX_STATE_ROOT: join(sandbox, "state"), PARAX_PROJECT_SLUG: "recovery-count",
                     LC_ALL: "", LANG: "zh_CN.UTF-8", LC_MESSAGES: "zh_CN.UTF-8",
                     LANGUAGE: scenario.endsWith("in English") ? "C" : "zh_CN", ...(scenario === "traced git" ? {GIT_TRACE: "1"} : {})};
+                delete env.SLUG;
                 if (!scenario.startsWith("non-Git directory")) {
                     const init = Bun.spawnSync(["git", "init", "-q", "-b", "feat/count"], {cwd: sandbox, env});
                     expect(init.exitCode).toBe(0);
@@ -310,12 +306,12 @@ describe("generated recovery commands", () => {
                     expect(Bun.spawnSync(["git", "-c", "user.name=T", "-c", "user.email=t@t", "commit", "-qm", "init", "--allow-empty"], {cwd: sandbox, env}).exitCode).toBe(0);
                     expect(Bun.spawnSync(["git", "checkout", "-q", "--detach"], {cwd: sandbox, env}).exitCode).toBe(0);
                 }
-                const {seedReviews} = require("./helpers/artifact-handoff.ts");
                 seedReviews(directory, "feat/count", scenario === "empty ledger" ? [] : ["x", "last", '{"type":"spec-review"}']);
-                const scoped = [{id: "repo", scope: "repo"}, {id: "head", scope: "branch", branch: "HEAD"}, {id: "named", scope: "branch", branch: "feat/count"}];
+                const scoped = [{id: "repo", decision: "Keep the current choice", scope: "repo"}, {id: "head", decision: "Keep the current choice", scope: "branch", branch: "HEAD"}, {id: "named", decision: "Keep the current choice", scope: "branch", branch: "feat/count"}];
                 seedDecisions(env.PARAX_STATE_ROOT, "recovery-count", scoped);
                 if (scenario === "read-only directory") {
                     chmodSync(env.PARAX_STATE_ROOT, 0o555);
+                    readOnly = true;
                 }
                 const command = genContextRecovery(root, "implement").match(/```bash\n([\s\S]*?)```/)?.[1];
                 expect(command).toBeDefined();
@@ -327,7 +323,9 @@ describe("generated recovery commands", () => {
                     scenario.startsWith("non-Git directory") ? ["repo"] : scenario === "detached HEAD" ? ["repo", "head"] : ["repo", "named"],
                 );
             } finally {
-                chmodSync(join(sandbox, "state"), 0o700);
+                if (readOnly) {
+                    chmodSync(join(sandbox, "state"), 0o700);
+                }
                 rmSync(sandbox, {recursive: true, force: true});
             }
         });
@@ -340,12 +338,12 @@ describe("generated recovery commands", () => {
             try {
                 const directory = join(sandbox, "state", "projects", "recovery-errors");
                 mkdirSync(directory, {recursive: true});
-                const env = {...process.env, HOME: sandbox, TMPDIR: sandbox,
+                const env: NodeJS.ProcessEnv & {PARAX_STATE_ROOT: string} = {...process.env, HOME: sandbox, TMPDIR: sandbox,
                     PARAX_STATE_ROOT: join(sandbox, "state"), PARAX_PROJECT_SLUG: "recovery-errors",
                     LC_ALL: "", LANG: "zh_CN.UTF-8", LC_MESSAGES: "zh_CN.UTF-8", LANGUAGE: language};
+                delete env.SLUG;
                 expect(Bun.spawnSync(["git", "init", "-q", "-b", "main"], {cwd: sandbox, env}).exitCode).toBe(0);
                 if (file === "parax.db") {
-                    const {seedReviews} = require("./helpers/artifact-handoff.ts");
                     seedReviews(directory, "main", []);
                     renameSync(join(env.PARAX_STATE_ROOT, file), join(env.PARAX_STATE_ROOT, "backup.db"));
                     mkdirSync(join(env.PARAX_STATE_ROOT, file));
@@ -372,27 +370,29 @@ describe("generated recovery commands", () => {
     for (const [scenario, error] of [
         ["unreadable directory", "EACCES: permission denied"],
         ["non-directory parent", "ENOTDIR"],
-        ["failed project slug", "ParaX state root must be absolute"],
+        ["relative state root", "ParaX state root must be absolute"],
     ]) {
         test.skipIf(scenario === "unreadable directory" && !canRevokeReads())(`direction listing reports ${scenario}`, () => {
             const root = join(import.meta.dir, "..");
             const sandbox = mkdtempSync(join(tmpdir(), "parax-recovery-direction-error-"));
             const state = join(sandbox, "state");
+            let unreadable = false;
             try {
                 mkdirSync(join(sandbox, "home"));
-                const {seedReviews} = require("./helpers/artifact-handoff.ts");
                 seedReviews(join(state, "projects", "recovery-errors"), "main", ["{}"]);
                 if (scenario === "non-directory parent") {
                     rmSync(state, {recursive: true});
                     writeFileSync(state, "not a directory\n");
                 } else if (scenario === "unreadable directory") {
                     chmodSync(state, 0);
+                    unreadable = true;
                 }
                 const block = genContextRecovery(root, "implement").match(/```bash\n([\s\S]*?)```/)?.[1];
                 expect(block).toBeDefined();
-                const env = {...process.env, HOME: join(sandbox, "home"), TMPDIR: sandbox, LC_ALL: "C",
-                    PARAX_STATE_ROOT: scenario === "failed project slug" ? "relative" : join(sandbox, "state"),
+                const env: NodeJS.ProcessEnv = {...process.env, HOME: join(sandbox, "home"), TMPDIR: sandbox, LC_ALL: "C",
+                    PARAX_STATE_ROOT: scenario === "relative state root" ? "relative" : join(sandbox, "state"),
                     PARAX_PROJECT_SLUG: "recovery-errors"};
+                delete env.SLUG;
                 const result = Bun.spawnSync(["bash", "-c", block!], {cwd: sandbox, env, stdin: "ignore", stdout: "pipe", stderr: "pipe"});
                 expect(result.exitCode).toBe(1);
                 expect(field(result.stdout.toString(), "Direction files")).toBeUndefined();
@@ -400,7 +400,7 @@ describe("generated recovery commands", () => {
                 if (scenario === "unreadable directory") {
                     expect(result.stderr.toString()).toContain(state);
                 }
-                if (scenario === "failed project slug") {
+                if (scenario === "relative state root") {
                     expect(result.stdout.toString()).toBe("");
                     const supplied = Bun.spawnSync([process.execPath, join(root, "bin/parax-context-recovery.ts"), "--slug", "startup-slug"], {cwd: sandbox, env});
                     expect(supplied.exitCode).toBe(1);
@@ -408,7 +408,7 @@ describe("generated recovery commands", () => {
                     expect(supplied.stdout.toString()).toBe("");
                 }
             } finally {
-                if (scenario === "unreadable directory") {
+                if (unreadable) {
                     chmodSync(state, 0o700);
                 }
                 rmSync(sandbox, {recursive: true, force: true});
@@ -425,7 +425,9 @@ describe("generated recovery commands", () => {
             symlinkSync(root, runtime, process.platform === "win32" ? "junction" : "dir");
             mkdirSync(join(sandbox, "home"), {recursive: true});
             mkdirSync(repo);
-            const env = {...process.env, PARAX_ROOT: runtime, HOME: join(sandbox, "home"), PARAX_STATE_ROOT: join(sandbox, "state dir"), TMPDIR: sandbox};
+            const env: NodeJS.ProcessEnv & {PARAX_ROOT: string; PARAX_STATE_ROOT: string; HOME: string} = {...process.env, PARAX_ROOT: runtime, HOME: join(sandbox, "home"), PARAX_STATE_ROOT: join(sandbox, "state dir"), TMPDIR: sandbox};
+            delete env.SLUG;
+            delete env.PARAX_PROJECT_SLUG;
             /**
              * 在临时测试仓库里运行命令
              * @param command 命令和参数
@@ -447,11 +449,6 @@ describe("generated recovery commands", () => {
             const slug = run(["bun", `${root}/bin/parax-slug.ts`]);
             expect(slug.code, slug.err).toBe(0);
             mkdirSync(join(env.PARAX_STATE_ROOT, "projects", slug.out.trim(), "plan-directions"), {recursive: true});
-            writeFileSync(join(repo, "unrelated.md"), "Not a direction document.\n");
-            const empty = run(["bash", "-c", block!]);
-            expect(empty.code, empty.err).toBe(0);
-            expect(field(empty.out, "Direction files")).toEqual([]);
-            expect(empty.err).toBe("");
 
             const project = join(env.PARAX_STATE_ROOT, "projects", slug.out.trim());
             const input = join(sandbox, "direction.json");

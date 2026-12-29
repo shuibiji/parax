@@ -9,7 +9,7 @@
 ## Flow
 
 ```text
-本次有值得长期复用的新发现？
+依照公共收尾规则，本次有能让以后会话节省至少五分钟的可复用发现？
  ├─ 没有 ─▶ 不记录
  └─ 有 ─▶ 填好这条经验，将整个对象序列化为单行 JSON，经标准输入交给 bun "${PARAX_ROOT}/bin/parax-learning.ts" log
            ├─ 退出 0 ─▶ 报告已保存
@@ -22,7 +22,7 @@ JSON 字段：
   source：亲自核实用 observed，推断用 inferred，用户明确说过用 user-stated，已有多个模型得出相同结论用 cross-model；后两种的分数不随时间衰减
   skill：已填好，只表示来源，搜索不按它匹配
   files：这条经验涉及的文件；清理经验时会标记已不存在的文件引用；没有相关文件时省略 files 字段
-只记真正的发现：不记显而易见的，不记用户已经知道的；判断标准是以后的会话知道了能省时间
+只记真正的发现：不记显而易见的，不记用户已经知道的；判断标准是能让以后的会话节省至少五分钟
 ```
 
 ## Branches
@@ -32,11 +32,11 @@ JSON 字段：
 | 有值得记的经验 | 按字段规则记一条 | `genCaptureLearnings` | `test/gen-capture-learnings.test.ts`：记录命令、Skill 名已填好、取值规则 |
 | 命令退出 0 | 报告已保存 | `parax-learning.ts log` 的实际退出结果 | `test/gen-capture-learnings.test.ts`：实际写入并通过搜索取得记录 |
 | 命令非 0 | 报告实际错误，跳过本条可选记录；保留已有结果，继续独立工作 | `genCaptureLearnings` 的失败处理规则 | `test/gen-capture-learnings.test.ts` 验证失败处理散文；并列复用同一 `parax-learning.ts log` 命令的 `test/gen-review-completion-audit.test.ts` 验证错误输出可见、既有经验保留与独立命令继续；`test/skill-e2e-dynamic-generators.test.ts` 验证封闭情境下的模型选择 |
-| 显而易见、用户已经知道或以后用不到 | 不记 | `genCaptureLearnings` 的记录标准 | `test/gen-capture-learnings.test.ts`：记录标准 |
+| 显而易见、用户已经知道或达不到五分钟复用门槛 | 不记 | `genCaptureLearnings` 的记录标准 | `test/gen-capture-learnings.test.ts`：记录标准 |
 
 ## Dependencies
 
-`bin/parax-learning.ts log` 从标准输入接收单行 JSON，按当前项目的 `project_id` 追加至 `parax.db:parax_learnings`。存储位置与派生字段见[项目经验字段](../../learn-doc.md#location-and-fields)，追加与同身份归并规则见[追加与可见性](../../learn-doc.md#append-visibility-and-confidence)，二级前言尾步分工见[完成状态](preamble/gen-completion-status.md#flow)。
+`bin/parax-learning.ts log` 从标准输入接收单行 JSON，按当前项目的 `project_id` 追加至 `parax.db:parax_learnings`。存储位置与派生字段见[项目经验字段](../../learn-doc.md#location-and-fields)，追加与同身份归并规则见[追加与可见性](../../learn-doc.md#append-visibility-and-confidence)，五分钟筛选规则见[二级前言的经验记录分支](preamble/gen-completion-status.md#branches)，收尾分工见[完成状态流程](preamble/gen-completion-status.md#flow)。
 
 ## Tests
 

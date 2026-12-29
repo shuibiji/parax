@@ -61,7 +61,7 @@ CODEX_TIMEOUT_MS=300000 bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} r
 \`\`\`
 
 If this attempt created a prompt file, remove it after the call finishes, times out, or fails to start.
-For cleanup, set \`PROMPT_FILE\` to the same path in a separate Bash call:
+For cleanup, set \`PROMPT_FILE\` to the same path in a separate shell call:
 
 \`\`\`bash
 : "\${PROMPT_FILE:?set PROMPT_FILE to the exact prompt path}"
@@ -72,7 +72,7 @@ Report cleanup errors separately. Keep a usable external result even if cleanup 
 
 Report the actual preparation or execution error before switching reviewers. Use the adapter's \`status\`:
 \`auth_failed\` means authentication failed, \`timeout\` means the call timed out, and \`no_content\` means it returned no review text.
-Use \`reason\` and \`stderr_tail\` for diagnostics. If there is no adapter JSON, report the original prompt or Bash error.
+Use \`reason\` and \`stderr_tail\` for diagnostics. If there is no adapter JSON, report the original prompt or shell error.
 
 After acceptance, if external review was skipped or unavailable, its prompt file could not be written or read,
 or its call fails, times out, or returns no usable text, dispatch one fresh ${local} subagent with the ${dispatch}. Give the subagent

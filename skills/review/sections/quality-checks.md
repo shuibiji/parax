@@ -121,7 +121,7 @@ branch diff.
 pass (Step 2.3) covers a small diff inline. Print: "Small diff — running inline; checklists skipped (except any force-flagged on)."
 Ledger record for this branch:
 - **No checklist runs** (nothing force-flagged) → OMIT the `checklists` object entirely
-  (Step 4 "omit if none ran"): no per-checklist round happened.
+  in Step 4 only if no checklist was attempted and no error occurred.
 - If any checklists are forced on, include `checklists`. Record each forced check that completed successfully as `dispatched:true`, each failed check as `{dispatched:false, reason:"error"}`, and checks skipped for the small diff as `{dispatched:false, reason:"small-diff"}`. Use the actual counts for completed checks as described under **Record hit rates**.
 
 **Conditional (dispatch if the matching scope signal is true):**
@@ -134,7 +134,7 @@ Ledger record for this branch:
 **Simplification (review only, advisory):**
 9. **Simplification** — if the scale is known (`baseState` is `resolved` or `worktree-only`)
 and `diffLines > 100`. Read `${PARAX_ROOT}/skills/checklists/references/simplification.md`. It looks only for
-structure the request did not need; see Simplification advice below. Write-time selection never loads it.
+structure the request did not need; follow that file and the simplification output, display and ASK rules below. Write-time selection never loads it.
 
 ### Adaptive gating
 
@@ -218,6 +218,8 @@ For a repository-wide target: Pass the selected REPO_ROOT and DIFF_BASE to this 
 set -o pipefail
 if [ -z "$REPO_ROOT" ] || [ -z "$DIFF_BASE" ]; then
   echo "REVIEW_DIFF_UNRESOLVABLE"
+  echo "REPO_ROOT and DIFF_BASE must both be nonempty" >&2
+  exit 1
 else
   cd -- "$REPO_ROOT" &&
     git diff --no-color --no-ext-diff "$DIFF_BASE" -- &&
@@ -229,7 +231,7 @@ else
 fi
 ```
 On success, Read every file listed by the final JSON path list in full, relative to REPO_ROOT. For an untracked symlink, read its link text, not the target.
-If the command prints `REVIEW_DIFF_UNRESOLVABLE` or a listed file cannot be read in full, return exactly one CRITICAL JSON finding and stop this check. Use confidence 10, category `review-integrity`, and this checklist's name. Put the failing file or repository in `path`, what failed in `summary`, and the actual diagnostic and any known exit status in `evidence`. If the base is empty, report that fact and include any diagnostic supplied with the review state. Do not report NO FINDINGS for an unreadable target.
+If the command prints `REVIEW_DIFF_UNRESOLVABLE` or a listed file cannot be read in full, return exactly one CRITICAL JSON finding and stop this check. Use confidence 10, category `review-integrity`, and this checklist's name. Put the failing file or repository in `path`, what failed in `summary`, and the actual diagnostic and any known exit status in `evidence`. If REPO_ROOT or DIFF_BASE is empty, report the missing input and include any diagnostic supplied with the review state. Do not report NO FINDINGS for an unreadable target.
   With a readable target, apply every checklist item to the full diff, including the untracked contents.
   Stack context: {STACK}. Test framework: {TEST_FW}.
   Scope signals: {paste the SCOPE_*=true|false lines printed by the Selection step, verbatim}.
@@ -253,8 +255,6 @@ If the command prints `REVIEW_DIFF_UNRESOLVABLE` or a listed file cannot be read
   If no findings, output `NO FINDINGS` on a single line and nothing else.
   Output NOTHING else — no preamble, no summary.
 
-  Subagent fails/times out → log and continue; partial results beat none. Record it
-  `{dispatched:false, reason:"error"}` (see Record hit rates) — never `dispatched:true, findings:0`.
   A checklist that returned the one-line review-integrity failure also did not complete: keep that
   CRITICAL finding in the report and record the checklist as `{dispatched:false, reason:"error"}`.
 
@@ -333,6 +333,8 @@ For a repository-wide target: Pass the selected REPO_ROOT and DIFF_BASE to this 
 set -o pipefail
 if [ -z "$REPO_ROOT" ] || [ -z "$DIFF_BASE" ]; then
   echo "REVIEW_DIFF_UNRESOLVABLE"
+  echo "REPO_ROOT and DIFF_BASE must both be nonempty" >&2
+  exit 1
 else
   cd -- "$REPO_ROOT" &&
     git diff --no-color --no-ext-diff "$DIFF_BASE" -- &&
@@ -344,7 +346,7 @@ else
 fi
 ```
 On success, Read every file listed by the final JSON path list in full, relative to REPO_ROOT. For an untracked symlink, read its link text, not the target.
-If the command prints `REVIEW_DIFF_UNRESOLVABLE` or a listed file cannot be read in full, return exactly one CRITICAL JSON finding and stop this check. Use confidence 10, category `review-integrity`, and this checklist's name. Put the failing file or repository in `path`, what failed in `summary`, and the actual diagnostic and any known exit status in `evidence`. If the base is empty, report that fact and include any diagnostic supplied with the review state. Do not report NO FINDINGS for an unreadable target.
+If the command prints `REVIEW_DIFF_UNRESOLVABLE` or a listed file cannot be read in full, return exactly one CRITICAL JSON finding and stop this check. Use confidence 10, category `review-integrity`, and this checklist's name. Put the failing file or repository in `path`, what failed in `summary`, and the actual diagnostic and any known exit status in `evidence`. If REPO_ROOT or DIFF_BASE is empty, report the missing input and include any diagnostic supplied with the review state. Do not report NO FINDINGS for an unreadable target.
 Use `gap-sweep` as the checklist name. With a readable target, review the complete tracked and untracked changes for gaps. Focus on
 cross-cutting concerns, integration boundary issues, and failure modes that the per-domain
 checklists don't cover.

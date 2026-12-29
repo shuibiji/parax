@@ -57,4 +57,6 @@ bun "${PARAX_ROOT}/bin/parax-context-recovery.ts" ${SLUG:+--slug "$SLUG"}
 
 ## Tests
 
-`test/gen-context-recovery.test.ts`、`test/upgrade-check.test.ts`、`test/decision-log.test.ts`、`test/decision-log-contract.test.ts`、`test/skill-bash-executable.test.ts`、`test/preamble-assembly.test.ts`。
+`test/gen-context-recovery.test.ts`、`test/upgrade-check.test.ts`、`test/decision-log.test.ts`、`test/decision-log-contract.test.ts`、`test/skill-bash-executable.test.ts`、`test/preamble-assembly.test.ts`、`test/gen-capture-decisions.test.ts`、`test/context-restore-flow.test.ts`。
+
+付费消费测试 `test/skill-e2e-dynamic-generators.test.ts` 和 `test/skill-e2e-context-checkpoint.test.ts` 须另行批准后运行。

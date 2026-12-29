@@ -16,7 +16,8 @@ Ship 在 [Step 1 预检](../../ship-doc.md#selection-branch-and-scope) 中展开
 构建时：genBaseBranchDetect(skillName) 返回 Markdown
   ship  ─▶ ### Detect platform and base branch；命令带 --fallback-base，值取已校验的 status.base
   codex ─▶ ## Step 0.5 — Resolve the base branch；命令无参数
-  其余八个入口 ─▶ ## Detect platform and base branch；命令无参数
+  review ─▶ 通用正文，另附 BASE_SOURCE: fallback 和 Step 0 选择规则
+  其余七个入口 ─▶ ## Detect platform and base branch；命令无参数
 
 使用时：首次比较代码改动前，按所选段落的参数运行 bun "${PARAX_ROOT}/bin/parax-base-branch.ts"
   origin 地址：先匹配 github.com（GitHub），再匹配 gitlab（GitLab），首次命中即采用
@@ -31,7 +32,7 @@ Ship 在 [Step 1 预检](../../ship-doc.md#selection-branch-and-scope) 中展开
   review：仅在有回退标记时把 main 视作默认值；Step 0 另选 status.base 时同步更新 BASE_BRANCH，供 fetch、merge-base 与版本建议共用
   codex：提示词使用默认基线时，用打印的 BASE_BRANCH 替换 <base>；Git 找不到对应引用时，这次分支比较无法进行
   ship：交付时使用打印的 PLATFORM；需要分支名时，用 BASE_BRANCH 替换 <base>。Git 比较使用 Step 1 选定的引用
-  其余八个入口：BASE_BRANCH 是不带远端前缀的分支名。git fetch origin <base> 等需要分支名的命令直接用它；命令已写 origin/<base> 时，只替换 <base>。若只有远端跟踪引用，本地 git diff、log、merge-base、merge 使用 refs/remotes/origin/<base>
+  review 和其余七个入口：BASE_BRANCH 是不带远端前缀的分支名。git fetch origin <base> 等需要分支名的命令直接用它；命令已写 origin/<base> 时，只替换 <base>。若只有远端跟踪引用，本地 git diff、log、merge-base、merge 使用 refs/remotes/origin/<base>
 ```
 
 ## Branches
@@ -40,11 +41,12 @@ Ship 在 [Step 1 预检](../../ship-doc.md#selection-branch-and-scope) 中展开
 |---|---|---|---|
 | ship | 在 Step 1 生成三级子标题，命令用 `--fallback-base` 传入已校验的 `status.base`；交付时使用打印的 `PLATFORM`，交付命令的 `<base>` 用 `BASE_BRANCH` 替换。Git 比较使用 [Step 1 预检](../../ship-doc.md#selection-branch-and-scope)选定的引用 | `genBaseBranchDetect("ship")` | `test/gen-base-branch-detect.test.ts`：执行命令核对策略回退值；核对标题、交付平台、分支名和 Step 1 的比较引用说明 |
 | codex | 二级标题，无参调用。提示词使用默认基线时，用 `BASE_BRANCH` 替换 `<base>`；Git 找不到该引用时，这次分支比较无法进行 | `genBaseBranchDetect("codex")` | `test/gen-base-branch-detect.test.ts`：核对生成文字中的替换条件和引用缺失对比较的影响 |
-| 其余八个入口 | 通用二级标题，无参调用。`git fetch origin <base>` 等命令的分支名参数使用打印的 `BASE_BRANCH`；命令已写 `origin/<base>` 时只替换 `<base>`。若只有远端跟踪引用，本地 `git diff`、`git log`、`git merge-base`、`git merge` 使用 `refs/remotes/origin/<base>` | `genBaseBranchDetect(...)` | `test/gen-base-branch-detect.test.ts`：核对生成文字中的查找顺序、两个输出字段、分支名参数和远端跟踪引用的用法 |
+| review | 通用正文后说明只有 stderr 带 `BASE_SOURCE: fallback` 才把 `main` 视为回退；Step 0 选 `status.base` 后同步 `BASE_BRANCH`，用于抓取、比较和版本建议 | `genBaseBranchDetect("review")` | `test/gen-base-branch-detect.test.ts` 核对两条追加规则 |
+| 其余七个入口 | 通用二级标题，无参调用。`git fetch origin <base>` 等命令的分支名参数使用打印的 `BASE_BRANCH`；命令已写 `origin/<base>` 时只替换 `<base>`。若只有远端跟踪引用，本地 `git diff`、`git log`、`git merge-base`、`git merge` 使用 `refs/remotes/origin/<base>` | `genBaseBranchDetect(...)` | `test/gen-base-branch-detect.test.ts`：核对生成文字中的查找顺序、两个输出字段、分支名参数和远端跟踪引用的用法 |
 | 平台判定 | 地址按 `github.com`、`gitlab` 的顺序匹配；均未命中才按 `gh`、`glab` 的顺序查登录。首次命中即选定平台，只用对应工具；均未命中则记为 `unknown` | `bin/parax-base-branch.ts` | `test/base-branch.test.ts`：核对 GitHub、GitLab 和 `unknown` 的输出、对应平台工具的调用，以及未知地址下的登录探测顺序 |
 | 已识别平台的基线查询 | 先取该平台 PR/MR 的目标分支，再取仓库默认分支；命中即返回，查不到转 Git 回退 | `bin/parax-base-branch.ts` | `test/base-branch.test.ts`：核对平台查询顺序，命中 `main` 也直接使用 |
 | 平台未知或平台查询失败 | 按顺序取第一个命中项：`origin/HEAD` 取目标引用去掉 `refs/remotes/origin/` 前缀后的分支名；`refs/remotes/origin/main` 取 `main`；`refs/remotes/origin/master` 取 `master` | `bin/parax-base-branch.ts` | `test/base-branch.test.ts`：核对 Git 回退顺序，命中值优先于传入值 |
-| 整条探测链落空 | 仅此时向 stderr 打印 `BASE_SOURCE: fallback`。有 `--fallback-base` 时取其值，无参数时取 `main`。Review 的 Step 0 若改用 `status.base`，同步更新 `BASE_BRANCH` | `bin/parax-base-branch.ts` | `test/base-branch.test.ts`：传 `trunk` 得 `trunk`，无参数得 `main` |
+| 整条探测链落空 | 仅此时向 stderr 打印 `BASE_SOURCE: fallback`。有 `--fallback-base` 时取其值，无参数时取 `main` | `bin/parax-base-branch.ts` | `test/base-branch.test.ts`：传 `trunk` 得 `trunk`，无参数得 `main` |
 
 ## Dependencies
 
@@ -52,7 +54,7 @@ Ship 在 [Step 1 预检](../../ship-doc.md#selection-branch-and-scope) 中展开
 
 ## Tests
 
-- `test/gen-base-branch-detect.test.ts` 执行三个变体的生成命令，核对参数、输出和各入口使用基线的说明。
+- `test/gen-base-branch-detect.test.ts` 执行 review、codex、ship 的生成命令，核对参数、输出、回退诊断及四个分支的基线说明。
 - `test/base-branch.test.ts` 在隔离仓库执行 CLI，核对平台选择、分支查找顺序、回退值、同名标签、两行输出和回退标记。
 - `test/base-branch-wiring.test.ts` 按十个入口核对模板占位与生成命令，并检查所有使用 `<base>` 的主文件和分段能否找到探测说明。
 - `test/branch-guard.test.ts` 核对 Ship 在分支获准后执行探测，再用选定的引用比较。

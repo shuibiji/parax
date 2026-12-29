@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 
-import type {BuildContext} from "../scripts/resolvers/index.ts";
+import type {BuildContext} from "../scripts/resolvers";
 import {genImplementationParallelismAdvisory} from "../scripts/resolvers/gen-implementation-parallelism-advisory.ts";
 
 /**

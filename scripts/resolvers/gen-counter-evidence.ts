@@ -20,7 +20,7 @@ export function genCounterEvidence(ctx: BuildContext): string {
    If the evidence leaves it unclear why the usual approach works or fails in this setting, look into that question.
    To decide whether the usual approach fits, weigh established practice and any available search results against what this plan's constraints imply.
    Use the findings to test the plan's assumptions, identify what can be reused, clarify the intended outcome, and compare approaches.`,
-                true,
+                ctx.hostName ?? "claude",
             );
         case "plan-eng-review":
             return counter(
@@ -37,7 +37,7 @@ export function genCounterEvidence(ctx: BuildContext): string {
       is done, or is it dated?
    c. **known problems** — \`"<framework> <pattern> pitfalls"\` / \`"<library> known CVE / deprecated"\`.
       Known CVEs, deprecations, documented anti-patterns.`,
-                true,
+                ctx.hostName ?? "claude",
             );
         case "plan-case-review":
             return counter(
@@ -67,23 +67,29 @@ export function genCounterEvidence(ctx: BuildContext): string {
  * @param target 要找反证的对象
  * @param timing 调用方执行这一步的时机
  * @param check 当前调用方要查的问题
- * @param pairedDecision 是否把同一争议的支持和反证合成一个问题
+ * @param hostName 需要合并争议提问时使用的宿主
  * @returns 反证检查规则
  */
 function counter(
     target: string,
     timing: string,
     check: string,
-    pairedDecision = false,
+    hostName?: string,
 ): string {
-    const conflictPolicy = pairedDecision
+    let question = "AskUserQuestion";
+    if (hostName === "codex") {
+        question = "question using `request_user_input` or the preamble fallback";
+    } else if (hostName === "agy") {
+        question = "question using `ask_question`";
+    }
+    const conflictPolicy = hostName
         ? `
 7. Record support and counter-evidence separately, including the conditions under which each applies.
    If they point to the same outcome, resolve it without asking. If only a technical fact is in doubt,
    note what remains unverified and continue with the remaining checks without asking.
    If a material conflict needs the user's decision, present both sides, the deciding condition, and your recommendation.
    If the calling workflow already has a question about that decision, include the evidence, condition, and recommendation in that question.
-   For each remaining conflict that needs the user's decision, ask one AskUserQuestion.
+   For each remaining conflict that needs the user's decision, ask one ${question}.
    Do not ask one question for support and another for counter-evidence.`
         : "";
     return `**Counter-evidence — try to falsify ${target}**

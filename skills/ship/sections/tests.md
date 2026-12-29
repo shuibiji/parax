@@ -228,7 +228,7 @@ Stop any step that requires this verification to pass. Report the failures as th
 Group failures only when the available evidence points to the same pre-existing problem. Handle independent problems separately.
 List each failure with file:line and a brief error description.
 Reuse an explicit decision already made for the same failure group in this run.
-Otherwise use AskUserQuestion (follow the AUQ format from the preamble), one question per undecided failure group:
+Otherwise ask using the preamble's AskUserQuestion Format, one question per undecided failure group:
 - Title: "1 likely pre-existing test failure" for one failure, or "N likely pre-existing test failures" for N failures in this group.
 - Options:
   A) Investigate and fix now (human ~2-4h / AI ~15min) — Completeness: 10/10
@@ -269,7 +269,7 @@ Do not create a placeholder, checkbox, or partial formal entry. Treat the pre-ex
 
 Keep the input, original diagnostic, decisions, and confirmed receipts when a TODO write fails. If the command was rejected before writing (for example, an invalid input path or JSON), report the failed attempt without another check and follow the caller's failure rule.
 
-If the write result is unclear and a dependent step or retry needs it, pass `check` as the only argument to the same `parax-todos.ts` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, `sourceKey` is absent from the snapshot; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.
+If the write result is unclear and a dependent step or retry needs it, pass `check` as the only argument to the same `parax-todos.ts` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, structured `open` and `completed` items omit `sourceKey`, though `content` may include an encoded `parax-todo-source` comment; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.
 
 If **"Skip"**:
 - Continue with the workflow.

@@ -205,11 +205,11 @@ Compare its full body and the current checklist to the final decisions. Do not c
 bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-tasks "$PLAN_TEMP" "$PHASE_INPUT" || exit $?
 PHASE_RECEIPT=$(bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" publish "$PHASE" "$PLAN_FILE" "$PLAN_TEMP") || exit $?
 printf '%s\n' "$PHASE_RECEIPT"
-PHASE_TASKS_FILE=${PHASE_RECEIPT#PHASE_TASKS_PUBLISHED=}
-bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_TASKS_FILE" || exit $?
+PHASE_TASKS_RUN_ID=${PHASE_RECEIPT#PHASE_TASKS_PUBLISHED=}
+bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_TASKS_RUN_ID" || exit $?
 ```
 
-Retain each exact receipt. `PHASE_TASKS_FILE` holds the `run_id` from `PHASE_TASKS_PUBLISHED`. Compare the run ID in `path`, Plan key, phase, task count and ordered task values with the receipt and input. Preserve zero-task batches (`empty-run`). If publication succeeded but readback failed, reread only that run ID. Stop dependent work on failed comparison/publication. After all reads succeed, use the same applicable phase names for the published-source merge:
+Retain each exact receipt. `PHASE_TASKS_RUN_ID` holds the `run_id` from `PHASE_TASKS_PUBLISHED`. Compare the run ID in `path`, Plan key, phase, task count and ordered task values with the receipt and input. Preserve zero-task batches (`empty-run`). If publication succeeded but readback failed, reread only that run ID. Stop dependent work on failed comparison/publication. After all reads succeed, use the same applicable phase names for the published-source merge:
 
 ```bash
 AUTOPLAN_PHASES=(plan-review plan-case-review plan-eng-review)

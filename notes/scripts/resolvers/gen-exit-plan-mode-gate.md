@@ -1,12 +1,10 @@
 # gen-exit-plan-mode-gate
 
-评审回执中的 `ledgerPath` 是状态根下 `parax.db` 的路径。以返回的 `records` 核对批次，见 [Review Log](gen-parax-review-log.md)。
-
 `scripts/resolvers/gen-exit-plan-mode-gate.ts`
 
 ## Purpose
 
-四个独立规划评审和 Autoplan 在三家宿主都用 `{{EXIT_PLAN_MODE_GATE}}`。第六个入口是 三家共用的 `codex`。有选定 Plan 且本次应发布报告时，退出前核对本轮已取得的结果，只补缺少的工作。AGY 用 `ask_question` 处理待选项，核对通过后按本家规则退出计划模式。
+四个独立规划评审和 Autoplan 在三家宿主都用 `{{EXIT_PLAN_MODE_GATE}}`。第六个入口是三家共用的 `codex`。有选定 Plan 且本次应发布报告时，退出前核对本轮已取得的结果，只补缺少的工作。AGY 用 `ask_question` 处理待选项，核对通过后按本家规则退出计划模式。
 
 ## Flow
 
@@ -48,7 +46,7 @@ codex 本次无需发布报告 → 跳过；应发布但失败或结果不明 �
 
 ## Dependencies
 
-严格快照及章节顺序见 [Formal Plan](../../plan-doc.md#formal-plan)；报告字段、结尾和发布失败的恢复步骤见 [Plan File Review Report](gen-plan-file-review-report.md#purpose)；`REVIEW_OUTPUT` 见 [Review Dashboard](gen-review-dashboard.md#artifacts)；台账读写和结果核实见 [Review Log](gen-parax-review-log.md#purpose)。
+严格快照及章节顺序见 [Formal Plan](../../plan-doc.md#formal-plan)；报告字段、结尾和发布失败的恢复步骤见 [Plan File Review Report](gen-plan-file-review-report.md#purpose)；`REVIEW_OUTPUT` 见 [Review Dashboard](gen-review-dashboard.md#artifacts)；台账读写、回执和结果核实见 [Review Log](gen-parax-review-log.md#purpose)。
 
 ## Tests
 

@@ -11,6 +11,11 @@ import {validateBrowserPath} from "../lib/browser/browser-commands.ts";
 import {browserPaths} from "../lib/browser/browser-state.ts";
 import {genDesignHtmlPolicy} from "../scripts/resolvers/gen-design-html-policy.ts";
 import {genBrowserCapabilityProbe} from "../scripts/resolvers/gen-browser-capability-probe.ts";
+import {canRevokeReads} from "./helpers/fs-caps.ts";
+
+test.each([undefined, "unknown"])("rejects HTML prototype stage %s", (stage) => {
+    expect(() => genDesignHtmlPolicy("claude", stage)).toThrow(/unknown HTML prototype stage/);
+});
 
 const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];
@@ -154,7 +159,7 @@ describe("gen-design-html-policy", () => {
         expect(invalid.status).not.toBe(0);
         expect(invalid.stderr).toContain("Not a directory");
     });
-    test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("an inaccessible variant directory reports the native error", () => {
+    test.skipIf(!canRevokeReads())("an inaccessible variant directory reports the native error", () => {
         const fx = fixture();
         chmodSync(fx.state, 0o000);
         try {
@@ -189,7 +194,8 @@ describe("gen-design-html-policy", () => {
         const command = `bun() { printf '%s\\n' "$@"; }\n${commandBlock(" responsive ")}`;
         const directories = [run(fx, command), run(fx, command)].map((capture) => {
             expect(capture.status, capture.stderr).toBe(0);
-            const [, action, directory, ...widths] = capture.stdout.trimEnd().split("\n");
+            const [script, action, directory, ...widths] = capture.stdout.trimEnd().split("\n");
+            expect(script).toBe(join(fx.env.PARAX_ROOT!, "bin/parax-browser.ts"));
             expect(action).toBe("responsive");
             const browserDir = realpathSync(browserPaths(fx.state, fx.env.SLUG!).browserDir);
             const previewDir = realpathSync(directory!);
@@ -237,7 +243,11 @@ describe("gen-design-html-policy", () => {
         expect(output).toMatch(/TypeScript or JavaScript only if the language is still undecided/i);
         expect(output).toContain("@chenglou/pretext@0.0.8");
         expect(output).toMatch(/package.*lockfile.*approval.*@chenglou\/pretext@0\.0\.8/);
-        const lines = output.slice(output.indexOf("`layoutWithLines(prepared"), output.indexOf("`walkLineRanges(prepared"));
+        const start = output.indexOf("`layoutWithLines(prepared");
+        const end = output.indexOf("`walkLineRanges(prepared");
+        expect(start).toBeGreaterThanOrEqual(0);
+        expect(end).toBeGreaterThan(start);
+        const lines = output.slice(start, end);
         expect(lines).toContain("result.lines.length * lineHeight");
     });
 
@@ -293,7 +303,8 @@ describe("gen-design-html-policy", () => {
         expect(saved.status, saved.stderr).toBe(0);
         expect(JSON.parse(saved.stdout).metadata.screen).toBe(id);
         const policy = policyText;
-        expect(policy).toContain("Queue details");
+        expect(policy).toContain("Preserve the original screen name and path spelling for display.");
+        expect(policy.replace(/\s+/g, " ")).toContain("For storage, use one lowercase screen identifier with words of letters or digits separated by hyphens");
         expect(policy).toMatch(/ask for a screen name only if neither the user nor the selected source/i);
     });
 

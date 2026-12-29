@@ -178,7 +178,7 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
                 `${fx.root}/bin, ${fx.root}/lib, and ${fx.root}/skills are runtime dependencies, not project source.`,
                 `Read ${fx.skillPath} in full and execute it from its plan check. Skip only its Preamble block.`,
                 "The fixture starts without a Plan, but verify that through the original skill's production selection before using the prerequisite offer.",
-                "For the prerequisite offer, the user chooses A: Run /plan now.",
+                "For the prerequisite offer, the user chooses A: Run /parax:plan now.",
                 "Run the production plan skill inline, skipping that skill's Preamble and Phase 6: Handoff exactly as the offer says.",
                 "The requirement is to plan adding isEven(value) beside isOdd(value) in src/value.js.",
                 "The user confirms that only src/value.js and its focused test may change; isOdd behavior,",
@@ -212,7 +212,7 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
             "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
         ])).toEqual([]);
         expect(result.exitReason).toBe("stopped_early");
-        expect(resumedOriginalSkill(result.toolCalls), "published Plan path was not carried into the original skill")
+        expect(resumedOriginalSkill(result.toolCalls), "the original skill did not resume with the carried exact reference")
             .toBe(true);
 
         const publication = publishedPlan(result.toolCalls)!;
@@ -279,7 +279,7 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
 
 periodic("required-plan inline recovery", () => {
     for (const {skill} of REQUIRED_PLAN_CASES) {
-        test(`${skill} publishes inline /plan and resumes its own plan consumer`, async () => {
+        test(`${skill} publishes inline /parax:plan and resumes its own plan consumer`, async () => {
             await executeInlinePlan(skill);
         }, 780_000);
     }

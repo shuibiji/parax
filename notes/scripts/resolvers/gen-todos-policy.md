@@ -4,23 +4,23 @@
 
 ## Purpose
 
-项目待办（仓库最上层目录的 `TODOS.md`）的公共规则。所有正式读写都由 `bin/parax-todos.ts` 完成：模型选择操作，只在调用 add、annotate-fixed、complete 或 reorganize 时提供临时 JSON 文件；格式化的 Markdown 只由命令写入，模型从不直接读写它。
+项目待办（仓库最上层目录的 `TODOS.md`）的公共规则。Skill 的待办读写都由 `bin/parax-todos.ts` 完成：模型选择操作，只在调用 add、annotate-fixed、complete 或 reorganize 时提供临时 JSON 文件；格式化的 Markdown 只由命令写入，模型从不直接读写它。
 
 这个文件提供两样东西：
 
-- `{{TODOS_POLICY:<模式>}}`：read 用于 autoplan、plan、plan-design-review、plan-eng-review、plan-review、qa-only；add 用于 autoplan、plan-design-review、plan-eng-review、plan-review；review 用于 qa、review；ship 用于 ship。Case 的 read/add 调用时机由 [Case 模板接线](../../plan-case-review-doc.md#template-and-host-wiring)规定。
+- `{{TODOS_POLICY:<模式>}}`：read 用于 autoplan、plan、plan-design-review、plan-eng-review、plan-review、qa、qa-only；add 用于 autoplan、plan-design-review、plan-eng-review、plan-review；review 用于 qa、review；ship 用于 ship。Case 的 read/add 调用时机由 [Case 模板接线](../../plan-case-review-doc.md#template-and-host-wiring)规定。
 - [测试失败分流](gen-test-failure-triage.md#flow)为 implement、review、ship 引用 failure；[完成度审计](gen-review-completion-audit.md#flow)为 review、ship 引用 add。
-- `genTodosFormat` 由[文档构建入口](../gen-skill-docs.md#flow)写成 `docs/TODOS-format.md`，供Claude、Codex 和 AGY 查阅，不注入 Skill。
+- `genTodosFormat` 由[文档构建入口](../gen-skill-docs.md#flow)写成 `docs/TODOS-format.md`，供 Claude、Codex 和 AGY 查阅，不注入 Skill。
 
 `review` 模式交叉核对待办时，若准备阶段已为本项目做过仍适用的 `check`，就沿用当次的退出状态、诊断和已有输出，即便没有 JSON 也不重读。交叉核对只报告相关条目，在调用方已有的待办处置步骤执行获准的写入。
 
 临时 JSON 由当前宿主的文件编辑器写入。在同一次 shell 调用中，先用单独一行把带引号的文件绝对路径赋给 `TODO_INPUT`，再运行写命令。每项沿用本轮已经作出的决定；已有成功回执的项不重写。
 
-写入失败保留输入、原诊断、决定和已有回执。命令已在写前拒绝时直接报告，按调用方规则处理。结果未明且后续处置或重试需要判明时，才沿用刚才写入所用的 `parax-todos.ts` 路径，只传 `check` 核实：单项用已知编号和预期字段，初始化或整理用预期文档。快照没有 `sourceKey`，缺少已知身份时，不凭相同文字认领新增项。文件缺失或能明确定位的目标没有本次变更，按当前未保存处理；内容和身份对应且状态已确认的直接复用。读错或对应不清的保留为未确认，仅暂停依赖该结果的工作，不自动重试。
+写入失败保留输入、原诊断、决定和已有回执。命令已在写前拒绝时直接报告，按调用方规则处理。结果未明且后续处置或重试需要判明时，才沿用刚才写入所用的 `parax-todos.ts` 路径，只传 `check` 核实：单项用已知编号和预期字段，初始化或整理用预期文档。快照的 `open` 和 `completed` 结构化条目不含 `sourceKey`，`content` 可能保留编码的 `parax-todo-source` 注释。缺少已知身份时，不凭相同文字认领新增项。文件缺失或能明确定位的目标没有本次变更，按当前未保存处理；内容和身份对应且状态已确认的直接复用。读错或对应不清的保留为未确认，仅暂停依赖该结果的工作，不自动重试。
 
 ### 格式说明（`docs/TODOS-format.md` 的内容）
 
-开头说明：正式文件固定是仓库最上层目录的 `TODOS.md`，路径和文件名不变；Skill 决定做哪种操作；只有 add、annotate-fixed、complete 和 reorganize 接受模型准备的临时 JSON 文件路径；所有正式读写都由 `bin/parax-todos.ts` 完成；使用方只用命令严格解析后返回的 JSON，不直接读正式文件。
+开头说明：正式文件固定是仓库最上层目录的 `TODOS.md`，路径和文件名不变；Skill 决定做哪种操作；只有 add、annotate-fixed、complete 和 reorganize 接受模型准备的临时 JSON 文件路径；Skill 的待办读写都由 `bin/parax-todos.ts` 完成；使用方只用命令严格解析后返回的 JSON，不直接读正式文件。
 
 正式结构：
 
@@ -133,7 +133,7 @@ ship ─▶ 缺席 → Create 或 Skip；Skip 不写、不统计，继续发布
 
 ## Tests
 
-`test/gen-todos-policy.test.ts` 和 `test/todos-policy.test.ts` 覆盖生成规则及普通、带空格安装路径下的命令参数和空标准输入。`test/todos-format-generation.test.ts` 核对格式以及 Claude、Codex、AGY 的安装声明；`test/todos-skill-matrix.test.ts` 通过真实注册和 Claude、Codex 的正式片段核对直接、间接消费。`test/todos-prose-commands.test.ts` 从实际产物提取原命令。`test/todos-cli.test.ts` 验证命令的退出码、诊断和文件内容。
+`test/gen-todos-policy.test.ts` 覆盖生成规则及普通、带空格安装路径下的命令参数和空标准输入，并核对五组围栏、四个 JSON 输入样例以及 Claude、Codex、AGY 的安装声明；`test/todos-skill-matrix.test.ts` 通过真实注册和 Claude、Codex 的正式片段核对直接、间接消费。`test/todos-prose-commands.test.ts` 从实际产物提取原命令。`test/todos-cli.test.ts` 验证命令的退出码、诊断和文件内容。
 
 `test/skill-e2e-todos.test.ts` 用实际 Skill、用户选择、命令回执和项目根目录的文件核对待办读写。`test/skill-e2e-dynamic-generators.test.ts` 把生成规则与封闭情境交给模型，核对以下三项决定，不调用工具。这两份付费测试须另行批准后运行。
 

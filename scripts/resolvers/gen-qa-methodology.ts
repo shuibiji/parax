@@ -2,6 +2,8 @@
  * @fileoverview 构建 QA 执行纠错和发布阶段的共用规则
  */
 
+import {reviewParticipants} from "./gen-planning-voice-protocol.ts";
+
 // 两种入口都从初始化回执取得本次运行身份
 const INIT_RECEIPT = `On exit 0 with a usable reply, take the directory from \`init.runDir\` and the ID from \`init.run.runId\`.
 If the init outcome is uncertain and continuing this invocation requires its identity, use list and, when
@@ -93,6 +95,7 @@ submit a subset, resize or substitute the approved image.
 each CASE marker. Save each screenshot at \`${runDir}/evidence/visual/screenshots/<scenarioId>.png\`
 with the exact scenario ID and case. Keep each row's original \`path\` as its CASE key. Reuse the frozen Plan's
 \`mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))\` result from intake, using that Plan's slug.
+Use \`mockupPaths\` from \`\${PARAX_ROOT}/lib/services/plan.ts\` and \`paraxStateRoot\` from \`\${PARAX_ROOT}/lib/config/settings.ts\`.
 Match the marker by its key, open the resolved PNG at the same row index and use the resolved path as \`sourcePath\`. Submit the
 complete mapping in one visual spec. Only reference a finalized comparison when the actual result confirms
 that \`parax_qa_runs.visual_comparison_json\` was sealed. If comparison already started, use its actual result or,
@@ -291,7 +294,8 @@ Account for every related failed execution, including confirmation, using its ac
 regression, commit and exact retest evidence. If the available annotations do not express that proof, keep
 the unresolved failures and explain the limitation; do not invent links or use another check's PASS.
 Count the product issue once in the report. Never supersede a deferred failure. Load the shared write-time checklists
-for the actual touched scope. Reuse an existing regression or acceptance proof that covers this issue and
+for the actual touched scope from \`\${PARAX_ROOT}/skills/checklists/SKILL.md\` and the applicable
+\`\${PARAX_ROOT}/skills/checklists/references/<name>.md\` files. Reuse an existing regression or acceptance proof that covers this issue and
 run it to observe RED. If none fits, add the narrowest meaningful RED regression or acceptance proof and
 observe its expected failure. Put any new automated regression test in a new file for this issue. Leave
 existing tests and CI configuration unchanged. If a separate required execution records the expected RED for this issue,
@@ -345,8 +349,11 @@ Complete only confirmed missing, authorized writes. Never replay a repair to sav
 If the run is cancelled, leave the outcome unconfirmed without a lookup. After a code fix recommend
 \`/parax-review\`; QA never grants its own code clearance.`;
 
-// Ship 发布阶段使用的有界 QA 规则
-const SHIP = `## Bounded Ship QA
+/**
+ * 生成 Ship 验证阶段的 QA 规则
+ * @param hostName 目标宿主名称
+ */
+const ship = (hostName: string) => `## Bounded Ship QA
 
 Use the frozen \`PLAN_PATH\`, \`PLAN_BASE\`, and \`SHIP_MODE\`; never rerun the Plan locator.
 Standalone Ship skips CASE QA and hands off \`none / NOT_APPLICABLE / 0\` without creating a run. Other Ship checks keep their existing conditions.
@@ -410,7 +417,7 @@ required terminal executions with status UNVERIFIED, even when the overall resul
 \`verification_result\` from Plan Verify; do not derive it from QA.
 
 For FAIL, follow the decision already made for this same sealed result in this Ship invocation. If there
-is no decision yet, show the failures and their evidence and use AskUserQuestion: A) Fix the failures before shipping
+is no decision yet, show the failures and their evidence and use ${reviewParticipants(hostName).ask}: A) Fix the failures before shipping
 (recommended for functional, security, or data-integrity failures) or B) Ship anyway and state the known
 issues in the PR body (recommended if all failures are cosmetic). With A, keep the sealed result and pause the release before its ledger or PR handoff.
 With B, continue and disclose the known failures. UNVERIFIED asks no question: continue with the actual count
@@ -429,16 +436,17 @@ const QA_METHODOLOGY_MODES = ["baseline", "repair", "ship"] as const;
  *
  * qa 和 qa-only 使用 baseline，只有 qa 使用 repair；ship 在 Plan Verify 后使用 ship 模式
  * @param mode QA 规则模式
+ * @param hostName 目标宿主名称
  * @returns 对应阶段的 QA 规则
  */
-export function genQaMethodology(mode: string | undefined): string {
+export function genQaMethodology(mode: string | undefined, hostName = "claude"): string {
     switch (mode) {
         case "baseline":
             return BASELINE;
         case "repair":
             return REPAIR;
         case "ship":
-            return SHIP;
+            return ship(hostName);
         default:
             throw new Error(`QA_METHODOLOGY requires ${QA_METHODOLOGY_MODES.join(" | ")} (got ${mode ?? "missing"})`);
     }

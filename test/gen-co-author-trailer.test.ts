@@ -3,8 +3,8 @@
  */
 import {describe, expect, test} from "bun:test";
 
-import {getHostConfig} from "../hosts/index.ts";
-import type {BuildContext} from "../scripts/resolvers/index.ts";
+import {getHostConfig} from "../hosts";
+import type {BuildContext} from "../scripts/resolvers";
 import {genCoAuthorTrailer} from "../scripts/resolvers/gen-co-author-trailer.ts";
 
 /**

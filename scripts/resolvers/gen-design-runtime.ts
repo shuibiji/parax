@@ -3,7 +3,7 @@
  */
 import type {BuildContext} from ".";
 import {HARD_REJECTIONS, LITMUS_CHECKS} from "./gen-design-review-lite.ts";
-import {FILESYSTEM_BOUNDARY, REVIEW_WAIT} from "./gen-planning-voice-protocol.ts";
+import {FILESYSTEM_BOUNDARY, REVIEW_WAIT, reviewParticipants} from "./gen-planning-voice-protocol.ts";
 
 /**
  * 生成 design-consultation 和 design-shotgun 在视觉阶段使用的公共流程
@@ -36,7 +36,7 @@ export function genDesignSetup(ctx: BuildContext): string {
     const backend = codex
         ? `Use the current Codex host's \`$imagegen\` with each complete confirmed brief. If the entry did not check
 this built-in skill, check availability before generating. Save or copy its selected result to that item's exact target path.`
-        : `If no capability result was retained at entry, check the Codex image backend with \`command -v codex\`. Pass each complete brief as one single-quoted Bash argument. Write any apostrophe in the brief as \`'\\''\`:
+        : `If no capability result was retained at entry, check the Codex image backend with \`command -v codex\`. Pass each complete brief as one single-quoted shell argument. Write any apostrophe in the brief as \`'\\''\`:
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-design.ts" imagegen \\
@@ -130,7 +130,7 @@ An output path or successful generation never substitutes for this inspection.`;
  * @param ctx 包含当前 Skill 和宿主的构建上下文
  */
 export function genDesignShotgunLoop(ctx: BuildContext): string {
-    const question = ctx.hostName === "agy" ? "ask_question" : "AskUserQuestion";
+    const question = reviewParticipants(ctx.hostName).ask;
     const taste = ctx.skillName === "design-shotgun";
     // PDR 的列表里会有用户不愿重画、没通过检查的图
     const keepsDeclinedImage = ctx.skillName !== "design-shotgun" && ctx.skillName !== "design-consultation";
@@ -143,7 +143,7 @@ than asking again. This may happen before any final choice, including before reg
 bun "\${PARAX_ROOT}/bin/parax-design.ts" taste rejected "<exact rejected image path>" --reason '<confirmed reason>' || exit $?
 \`\`\`
 
-For either Taste command, pass the confirmed reason as one single-quoted Bash argument. Write an
+For either Taste command, pass the confirmed reason as one single-quoted shell argument. Write an
 apostrophe as \`'\\''\`. Omit \`--reason\` when no reason was confirmed. Only actual \`fonts: ...; colors: ...; layouts: ...;
 aesthetics: ...\` clauses supply dimensions; ordinary text or no reason records only the session.
 Use the returned Taste result. Non-selection, low ratings, failed images, and regeneration do not by
@@ -152,13 +152,13 @@ keep the rejection and continue with regeneration or final confirmation.
 ` : "";
     const approved = taste ? `
 After verifying this round's approval write result, handle Taste before returning to the entry.
-Read the current preferences for conflicts with the confirmed reason. Omit \`--reason\` when none was confirmed:
+Only with a confirmed reason, check the current preferences for conflicts:
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-design.ts" taste show --reason '<confirmed reason>' || exit $?
 \`\`\`
 
-With a reason, use the returned \`conflicts\` from the complete preference history. Without one, plain \`taste show\` displays the top three and the choice has no dimensions to check.
+Use the returned \`conflicts\` from the complete preference history. Without a confirmed reason, skip the conflict check and run \`taste approved\` directly without \`--reason\`.
 If there are conflicts, explain them and ask
 the user whether to update the long-term preference or use this choice only this time. Only this
 time: keep the saved approval and write no Taste. Update, or no conflict: record the approval with the
@@ -171,7 +171,7 @@ bun "\${PARAX_ROOT}/bin/parax-design.ts" taste approved "<exact approved image p
 The same optional-reason and actual-dimension rules apply. Reading an existing approval as input does
 not record another approval session. If the conflict check or Taste write fails, report
 its error, skip the remaining Taste operation and return the approved image. Do not update preferences
-without the conflict check.
+without checking the confirmed reason for conflicts.
 ` : "";
     const compare = `_DESIGN_BOARD=$(bun -e 'import {join} from "node:path"; console.log(join(process.argv[1], "design-board.html"))' "$_DESIGN_DIR") || exit $?
 bun "\${PARAX_ROOT}/bin/parax-design.ts" compare \\
@@ -201,7 +201,7 @@ ${keepsDeclinedImage
         ? `If the Board server cannot start, standalone PDR shows the images and collects the choice and feedback
 in chat with ${question}. If only the Board step fails inside Autoplan, report the error and continue
 with the automatic choice below using this run's valid images and original labels, without a Board URL.`
-        : `If the Board server cannot start, Read the actual images and collect a chat choice and feedback with
+        : `If the Board server cannot start, read the actual images and collect a chat choice and feedback with
 ${question}, then follow the same confirmation and approval below.`}
 ${keepsDeclinedImage ? `
 When PDR runs inside Autoplan, first read the actual retained images, then apply the parent's Taste
@@ -218,7 +218,7 @@ ${keepsDeclinedImage ? "The following wait and feedback loop is for standalone P
 With no published Board, skip the URL wait and feedback read. Use the chat reply for the rejection,
 regeneration or final confirmation below. With a published Board, the Board is the chooser: Large/Grid views, original-label
 selection, 0–5 ratings, comments, More like this, overall feedback, Totally different, Match my design, custom regeneration, and final Submit.
-${ctx.hostName === "agy" ? "In chat, show" : "Use AskUserQuestion to show"} the exact \`BOARD_URL\` and wait for the user to rate, comment, regenerate,
+${ctx.hostName === "agy" || ctx.hostName === "codex" ? "In chat, show" : "Use AskUserQuestion to show"} the exact \`BOARD_URL\` and wait for the user to rate, comment, regenerate,
 or submit there and tell this conversation when finished. Include the URL on every wait; while the
 Board works, do not ask for another chat preference. After the user responds, read:
 
@@ -381,7 +381,7 @@ ${consultation
         ? `After context and optional research, before the complete proposal, offer independent design
 suggestions with one ${question} in the shared question format. Supply both calls with complete task context, the confirmed
 memorable characteristic, system constraints, Taste, and actual research evidence. In Plan-output
-mode also supply the exact Plan path and applicable constraints. Each call proposes a concrete visual
+mode also supply the selected formal Plan reference (\`parax-plan://<slug>/<plan_key>\`) and applicable constraints. Each call proposes a concrete visual
 direction, specific fonts, hex colors, CSS variables, layout, and at least two deliberate departures
 from domain conventions with reasons tied to the task. Ask the external agent to describe the first-screen composition
 and specify colors for the background, surfaces, primary text, muted text, and accents. Ask the ${local}
@@ -466,14 +466,14 @@ the same complete current Plan and design questions above.
 2. Only after the blind attempt returns or fails, and only when parent preflight made the external reviewer available,
    prepare \`DESIGN_CHECK_PROMPT\` with that same complete Plan and the external design questions above.
    Add the actual preceding requirement findings and disagreements only to the external reviewer. Do not include the
-   blind answer. Set that variable and \`REVIEW_AGENT\` in the same Bash call:
+   blind answer. Set that variable and \`REVIEW_AGENT\` in the same shell call:
 
 \`\`\`bash
 : "\${REVIEW_AGENT:?set REVIEW_AGENT from preflight}"
 printf '%s\\n\\n%s' "${FILESYSTEM_BOUNDARY}" "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=600000 ${cli} run review --agent "$REVIEW_AGENT"
 \`\`\`
 
-The adapter allows ten minutes. If Bash supports a 720000ms foreground timeout, use it.
+The adapter allows ten minutes. If the host supports a 720000ms foreground timeout, use it.
 Otherwise start the command in the background and wait for the same call to finish. Read its terminal JSON; only
 \`status:"ok"\` with non-empty \`agent_text\` is usable. When external review is disabled or unavailable, still run
 the blind review and skip the contextual call. A failed, timed-out, empty, or partial answer is not a
@@ -512,7 +512,7 @@ if [ "$rc" -ne 0 ]; then
   printf '%s' "$DESIGN_RESULT" | jq -r '.reason // .status' >&2
   exit "$rc"
 fi
-DESIGN_ANSWER=$(printf '%s' "$DESIGN_RESULT" | jq -er 'select(.status == "ok") | .agent_text | strings | select(test("[^[:space:]]"))') || exit $?
+DESIGN_ANSWER=$(printf '%s' "$DESIGN_RESULT" | jq -er '.agent_text') || exit $?
 printf '%s SAYS:\\n' "$(printf '%s' "$DESIGN_RESULT" | jq -r '.agent | ascii_upcase')"
 printf '%s\\n' "$DESIGN_ANSWER" | sed 's/^/> /'
 \`\`\`

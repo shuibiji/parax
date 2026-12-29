@@ -6,7 +6,6 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {getHostConfig} from "../hosts";
-import {RESOLVERS} from "../scripts/resolvers";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {applyPathRewrites, rewriteClaudeSkillInvocations, rewriteCodexSkillInvocations, rewriteCrossSkillPaths} from "../scripts/host-docs.ts";
 import {genQaMethodology} from "../scripts/resolvers/gen-qa-methodology.ts";
@@ -22,31 +21,29 @@ const CONSUMERS = [
 
 describe("gen-qa-methodology", () => {
     test("uses one closed shared methodology with distinct baseline, repair, and Ship fragments", () => {
-        expect(RESOLVERS.QA_METHODOLOGY).toBeDefined();
         const baseline = genQaMethodology("baseline");
         const repair = genQaMethodology("repair");
         const ship = genQaMethodology("ship");
         expect(baseline.replace(/\s+/g, " ")).toMatch(/complete mapping in one visual spec.*actual result confirms.*was sealed/i);
         expect(baseline).toContain("Tests and process exits determine status");
-        expect(repair).toContain("RED");
         expect(repair).toContain('kind:"supersede"');
-        expect(repair).toContain("write-time checklists");
+        expect(repair).toContain("`${PARAX_ROOT}/skills/checklists/SKILL.md`");
+        expect(repair).toContain("`${PARAX_ROOT}/skills/checklists/references/<name>.md`");
         expect(repair).toContain("parax-todos.ts");
         expect(repair).toContain("one issue-owned commit");
         expect(ship).toContain("report-only");
         expect(ship).toContain("frozen `PLAN_PATH`");
         expect(ship).toContain("owner=ship");
-        expect(() => genQaMethodology("missing")).toThrow(/baseline.*repair.*ship/i);
     });
 
     test.each([undefined, "", "unknown", "constructor"])("rejects mode %s", (mode) => {
-        expect(() => genQaMethodology(mode)).toThrow("QA_METHODOLOGY requires");
+        expect(() => genQaMethodology(mode)).toThrow("QA_METHODOLOGY requires baseline | repair | ship");
     });
     test.each(["claude", "codex", "agy"] as const)("%s delivers each registered fragment to its consumer", (name) => {
         const host = getHostConfig(name);
         for (const [skill, mode, section] of CONSUMERS) {
             let text = renderTemplate(`{{QA_METHODOLOGY:${mode}}}`, skill, host);
-            expect(text).toBe(genQaMethodology(mode));
+            expect(text).toBe(genQaMethodology(mode, name));
             if (name !== "claude") {
                 text = applyPathRewrites(rewriteCrossSkillPaths(text, host), host);
             }
@@ -70,7 +67,7 @@ describe("gen-qa-methodology", () => {
             const runDir = join(home, "qa run");
             const shipRunDir = join(home, "ship run");
             const env: Record<string, string | undefined> = {
-                ...process.env, HOME: home, PARAX_ROOT: runtime,
+                ...process.env, HOME: home, TMPDIR: home, PARAX_ROOT: runtime,
             };
             delete env.PARAX_STATE_ROOT;
             delete env.QA_RUN_DIR;
@@ -145,7 +142,6 @@ describe("gen-qa-methodology", () => {
     });
     test("baseline requires the exact independent CASE and distinguishes absence from invalid input", () => {
         const text = genQaMethodology("baseline").replace(/\s+/g, " ");
-        expect(text).toMatch(/(?:use|reuse)[^.]*`PLAN_SNAPSHOT`/i);
         expect(text).toContain("reuse the complete `PLAN_SNAPSHOT` for its exact `PLAN_FILE`.");
         expect(text).toContain("Reuse the `readPlanCase` receipt for that snapshot and any applicable validation result.");
         expect(text).toContain("If the receipt is missing, call the intake reader for this same Plan, even if the report is unfinished.");
@@ -223,7 +219,6 @@ describe("gen-qa-methodology", () => {
         expect(receipt).toContain("Only look up missing details if recovery, delivery or a retry needs them:");
         expect(receipt).toContain(`- To verify an execution, run \`QA_RUN_DIR="${runDir}" bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" read\` and match its ID. `
             + `- To check whether a report update was saved or recover missing report text, read \`${runDir}/report.md\` directly.`);
-        expect(receipt).not.toContain("For that lookup use:");
         expect(receipt).toContain("Complete only a save known to be missing and supported by the interface. Never replay an action to save its record");
         expect(receipt).toContain("If a required record is still uncertain, or is unsaved after execution with no separate save available, pause only steps that need it, including finalization and delivery. Continue independent checks");
         const beforeSeal = text.slice(text.indexOf("Use required terminal executions"), text.indexOf('parax-qa-run.ts" finalize'));
@@ -251,7 +246,11 @@ describe("gen-qa-methodology", () => {
         expect(text).toContain("Run GREEN");
         expect(text).toContain("never edits Plan or CASE");
         expect(text).toContain("Account for every related failed execution, including confirmation");
-        const beforeRed = text.slice(text.indexOf('kind:"supersede"'), text.indexOf("run it to observe RED"));
+        const start = text.indexOf('kind:"supersede"');
+        const red = text.indexOf("run it to observe RED");
+        expect(start).toBeGreaterThanOrEqual(0);
+        expect(red).toBeGreaterThan(start);
+        const beforeRed = text.slice(start, red);
         expect(text).toMatch(/target file[^.]*(?:outside|other|unrelated)[^.]*(?:decision|ask)/i);
         expect(beforeRed).toMatch(/not applied or remains unconfirmed[^.]*pause RED and source edits for this issue/i);
         expect(beforeRed).toMatch(/already[^.]*`terminal:false`[^.]*[,.;][^.]*do not (?:resubmit|submit[^.]*again)/i);
@@ -273,7 +272,9 @@ describe("gen-qa-methodology", () => {
         const text = genQaMethodology("baseline").replace(/\s+/g, " ");
         const start = text.indexOf("If a baselineRunId was selected");
         const end = text.indexOf('parax-qa-run.ts" finalize');
-        expect(start).toBeGreaterThan(text.indexOf("### Report and finalize"));
+        const report = text.indexOf("### Report and finalize");
+        expect(report).toBeGreaterThanOrEqual(0);
+        expect(start).toBeGreaterThan(report);
         expect(end).toBeGreaterThan(start);
         const comparison = text.slice(start, end);
         expect(comparison).toContain("selected finalized run");
@@ -326,7 +327,9 @@ describe("gen-qa-methodology", () => {
         expect(revert).toBeGreaterThanOrEqual(0);
         expect(rerun).toBeGreaterThan(revert);
         expect(results).toBeGreaterThan(rerun);
-        const retests = text.slice(revert, text.indexOf("If the exact retest is blocked"));
+        const blocked = text.indexOf("If the exact retest is blocked");
+        expect(blocked).toBeGreaterThan(rerun);
+        const retests = text.slice(revert, blocked);
         expect(retests).toContain("original failing check");
         expect(retests).toContain("exposed the regression");
         expect(retests).toMatch(/\brestor\w* (?:the )?code\b/i);
@@ -351,13 +354,8 @@ describe("gen-qa-methodology", () => {
         expect(todo).toBeGreaterThan(dispositions);
         expect(text).toMatch(/all issues were deferred[^.]*without rerunning/i);
         const finalStep = text.slice(dispositions, todo);
-        expect(finalStep).toMatch(/\brun\b/i);
-        expect(finalStep).toMatch(/\bfinal\b/i);
-        expect(finalStep).toMatch(/\bselected\b/i);
-        expect(finalStep).toMatch(/\b(?:once|one)\b/i);
+        expect(finalStep).toContain("dispositions are settled, run the final selected set once under the original permissions if this run has a fix to verify.");
         expect(finalStep).not.toMatch(/\bper fix\b/i);
-        expect(finalStep).toContain("original permissions");
-        expect(finalStep).toContain("fix to verify");
         expect(finalStep).toMatch(/regression[^.]*withdraw[^.]*retest[^.]*defer/i);
     });
     test.each(["baseline", "ship"])("%s keeps partial visual evidence without submitting a subset", (mode) => {
@@ -380,7 +378,11 @@ describe("gen-qa-methodology", () => {
         expect(resume).toMatch(handoff);
         expect(resume.indexOf("For a new check, or if CASE details are needed")).toBeGreaterThan(resume.search(handoff));
         expect(resume).toMatch(/checkout[^.]*changed[^.]*new read-only run/i);
-        const failedRead = resume.slice(resume.indexOf("read that run"), resume.indexOf("If the checkout"));
+        const read = resume.indexOf("read that run");
+        const checkout = resume.indexOf("If the checkout");
+        expect(read).toBeGreaterThanOrEqual(0);
+        expect(checkout).toBeGreaterThan(read);
+        const failedRead = resume.slice(read, checkout);
         expect(failedRead).toMatch(/read fails[^.]*diagnostic[^.]*results/i);
         expect(failedRead).toMatch(/pause only[^.]*depend[^.]*state[^.]*independent work/i);
     });
@@ -397,11 +399,15 @@ describe("gen-qa-methodology", () => {
         expect(text).toContain("requires mutation is UNVERIFIED");
         expect(text).toMatch(/`qa_run_id`[^.`]*`runId`/);
         expect(text).toMatch(/`qa_result`[^.`]*`overall`/);
-        expect(text).toMatch(/required terminal[^.]*UNVERIFIED[^.]*even when[^.]*FAIL/);
+        expect(text).toMatch(/`qa_unverified`[^.]*required terminal[^.]*UNVERIFIED[^.]*even when[^.]*FAIL/);
         expect(text).toMatch(/verification_result[^.]*Plan Verify/);
         const fail = text.slice(text.indexOf("`verification_result`"), text.indexOf("A)"));
         expect(fail).toMatch(/(?:follow|reuse|honor|use)[^.]*\b(?:decision|choice)\b[^.]*\b(?:result|invocation)\b/i);
-        expect(fail).toMatch(/(?:no (?:decision|choice)|undecided)[^.]*evidence[^.]*AskUserQuestion/i);
+        for (const [hostName, tool] of [["claude", "AskUserQuestion"], ["codex", "request_user_input or the preamble fallback"], ["agy", "ask_question"]] as const) {
+            const ship = genQaMethodology("ship", hostName).replace(/\s+/g, " ");
+            expect(ship).toContain(`If there is no decision yet, show the failures and their evidence and use ${tool}: A)`);
+            expect(ship.includes("AskUserQuestion")).toBe(hostName === "claude");
+        }
         expect(text).toContain("A) Fix the failures before shipping (recommended for functional, security, or data-integrity failures)");
         expect(text).toMatch(/B\) Ship anyway[^.]*PR body[^.]*recommended if all failures are cosmetic/i);
         const handoff = text.match(/[^.]*\b(?:carry|pass|write)\b[^.]*three (?:QA )?fields[^.]*ledger[^.]*\bPR\b[^.]*/i);

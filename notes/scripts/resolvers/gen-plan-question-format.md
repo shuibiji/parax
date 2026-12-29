@@ -40,4 +40,4 @@
 以下付费套件须另行批准后运行：
 
 - `test/skill-e2e-planning-question-contract.test.ts`：请求已给齐四项工程事实时，检查 Plan 是否直接确认请求内复用的工程前提，不重复询问已知事实。
-- `test/skill-e2e-plan-confirmation-effects.test.ts`：用户选择 Restart 并提出缓存寿命冲突后，检查 Plan 是否单独询问请求内去重和跨请求复用的取舍，且未发布 Plan、写入复核统计或生成正式文件。
+- `test/skill-e2e-plan-confirmation-effects.test.ts`：用户选择 Restart 并提出缓存寿命冲突后，检查 Plan 是否单独询问请求内去重和跨请求复用的取舍，且未发布 Plan、写入复核统计或写入正式 Plan 记录。

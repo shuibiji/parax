@@ -52,7 +52,7 @@ export function genModelOverlay(model?: string): string {
     const precedence = model === "gpt-5.6-sol"
         ? `Follow the skill's concrete steps, STOP points, question and review gates, and plan-mode restrictions. Complete its required tests and any required repeat verification or review before finishing.`
         : `The following nudges are tuned for the ${model} model family. They are
-**subordinate** to skill workflow, STOP points, AskUserQuestion gates, plan-mode
+**subordinate** to skill workflow, STOP points, question gates, plan-mode
 safety, and review gates. If a nudge below conflicts with skill instructions,
 the skill wins. Treat these as preferences, not rules.`;
     return `## Model-Specific Behavioral Patch (${model})

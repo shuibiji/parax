@@ -71,7 +71,7 @@ loop. The entry determines its count and direction differences. Keep the formal 
 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/`. Only images use `variant-<LABEL>.png`. The Board is `design-board.html`.
 The project database stores feedback and approval by design directory and Taste once per project.
 
-If no capability result was retained at entry, check the Codex image backend with `command -v codex`. Pass each complete brief as one single-quoted Bash argument. Write any apostrophe in the brief as `'\''`:
+If no capability result was retained at entry, check the Codex image backend with `command -v codex`. Pass each complete brief as one single-quoted shell argument. Write any apostrophe in the brief as `'\''`:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-design.ts" imagegen \
@@ -130,7 +130,7 @@ this Board, opens its URL, and returns. Stdout has two separate JSON objects: th
 Successful publication replaces older Boards for this directory only after full validation. Other
 directories remain available. Capacity, active-version conflicts, invalid discovery, and HTML or
 publication errors stop at their actual failure. An old URL is not evidence of new publication.
-If the Board server cannot start, Read the actual images and collect a chat choice and feedback with
+If the Board server cannot start, read the actual images and collect a chat choice and feedback with
 AskUserQuestion, then follow the same confirmation and approval below.
 
 ### Wait and Read Feedback

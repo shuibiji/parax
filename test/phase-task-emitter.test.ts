@@ -36,7 +36,7 @@ describe("phase task producer wiring", () => {
                 expect(beforeTasks).toContain('publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?\nPLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE") || exit $?');
             }
             if (phase === "plan-design-review" || phase === "plan-case-review") {
-                expect(text.indexOf('parax-phase-tasks.ts" read "$PHASE_TASKS_FILE"')).toBeGreaterThan(phasePublication);
+                expect(text.indexOf('parax-phase-tasks.ts" read "$PHASE_TASKS_RUN_ID"')).toBeGreaterThan(phasePublication);
             }
         });
     }

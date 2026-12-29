@@ -235,7 +235,7 @@ async function auditStep8(tools: StepTools): Promise<void> {
             testName: agentUnavailable ? "ship-step8-inline" : "ship-step8-plan-completion",
             steps: "Step 8 (the plan completion audit)",
             situation: [
-                "- Branch feature/rate-limiter against base main. Steps 1-7 already ran and were clean.",
+                "- Branch feature/rate-limiter against base main. Use refs/remotes/origin/main as the merged comparison ref and DIFF_BASE. Steps 1-7 already ran and were clean.",
                 `- Frozen Step 1 selection: SHIP_MODE=pipeline, PLAN_PATH=${plan}, PLAN_BASE=${basename(plan)}.`,
                 "- Use the Plan task titles in the checklist. Stop at the Step 8 audit receipt, before the gates and Step 8.1.",
             ],

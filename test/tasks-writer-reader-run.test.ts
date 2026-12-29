@@ -14,7 +14,7 @@ const ROOT = join(import.meta.dir, "..");
 test("Autoplan consumes the strict phase family through the supported Plan writer", () => {
     const autoplan = readFileSync(join(ROOT, "skills/autoplan/SKILL.md"), "utf8");
     expect(autoplan).toContain('parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "${AUTOPLAN_PHASES[@]}"');
-    expect(autoplan).toContain('parax-phase-tasks.ts" read "$PHASE_TASKS_FILE"');
+    expect(autoplan).toContain('parax-phase-tasks.ts" read "$PHASE_TASKS_RUN_ID"');
     expect(autoplan).toContain("After all reads succeed, use the same applicable phase names for the published-source merge");
     expect(autoplan).not.toContain('find "$TASKS_DIR"');
     expect(autoplan).not.toContain("jq -Rc 'fromjson?");

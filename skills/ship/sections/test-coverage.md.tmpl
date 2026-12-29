@@ -4,12 +4,6 @@ Before dispatch, inspect the full scoped diff. For a pure test diff, skip Step 7
 
 {{SHIP_SUBAGENT_PROTOCOL:coverage-dispatch}}
 
-**Dispatch gate:** Inspect the active host's subagent tool schema before dispatching. If that
-tool supports foreground execution in the current workspace without isolation, dispatch before doing any audit work in
-the parent. If it requires worktree or remote isolation, same-workspace dispatch is unavailable:
-do not make an invalid call and do not create a worktree. Run the inline fallback instead so any
-generated tests land on the current business branch.
-
 **Subagent prompt:** Pass the following instructions, substituting the remote base merged in Step 3 for `<comparison-ref>`. Include the exact scope, permission to write and run tests, and each authorized suite's Step 5 `LABEL`, `TEST_COMMAND` and repo-relative `SUITE_CWD` (`.` for the root). Include any restrictions or declined setup:
 
 > You are running a ship-workflow test coverage audit. Run `git diff <comparison-ref>...HEAD`

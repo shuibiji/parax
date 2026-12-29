@@ -19,10 +19,11 @@ describe("genCaptureLearnings", () => {
         for (const type of ["pattern", "pitfall", "preference", "architecture", "tool", "operational", "investigation"]) {
             expect(OUTPUT).toContain(`\`${type}\``);
         }
+        expect(OUTPUT).toContain("`observed` for something you verified directly");
+        expect(OUTPUT).toContain("`inferred` for a conclusion you drew");
         expect(OUTPUT).toContain("`user-stated` for something the user explicitly told you");
         expect(OUTPUT).toContain("`cross-model` when models already agree on the finding");
         expect(OUTPUT).toContain("an integer from 1 to 10");
-        expect(OUTPUT).toContain("letters, digits, hyphens, and underscores only");
     });
 
     test("reports the log result and continues after an optional failure", () => {
@@ -32,10 +33,11 @@ describe("genCaptureLearnings", () => {
         expect(text).toContain("skip this optional record, and continue independent work with the results already obtained");
     });
 
-    test("records only real discoveries that save a future session time", () => {
+    test("records only real discoveries that save at least five minutes", () => {
         const text = OUTPUT.replace(/\s+/g, " ");
         expect(text).toContain("log only real discoveries, not obvious facts or things the user already knows");
-        expect(text).toContain("a future session would save time");
+        expect(text).toContain("follow the preamble's Operational Self-Improvement rules");
+        expect(text).toContain("save at least five minutes in a future session");
     });
 });
 

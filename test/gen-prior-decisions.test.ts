@@ -2,7 +2,7 @@
  * @fileoverview 验证收集上下文前读取有效决定的规则和失败处理
  */
 import {describe, expect, test} from "bun:test";
-import {mkdtempSync, rmSync, symlinkSync} from "node:fs";
+import {readFileSync, mkdtempSync, rmSync, symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -11,6 +11,17 @@ import {genPriorDecisions} from "../scripts/resolvers/gen-prior-decisions.ts";
 const OUTPUT = genPriorDecisions().replace(/\s+/g, " ");
 
 describe("genPriorDecisions", () => {
+    test.each([
+        "autoplan", "case-review", "design-consultation", "design-html", "design-review", "design-shotgun",
+        "plan", "plan-case-review", "plan-design-review", "plan-eng-review", "plan-review",
+    ])("expands Prior Decisions after startup in %s", (skill) => {
+        const generated = readFileSync(join(import.meta.dir, "..", "skills", skill, "SKILL.md"), "utf8");
+        const startup = generated.indexOf("## Preamble (run first)");
+        expect(startup).toBeGreaterThanOrEqual(0);
+        expect(generated.indexOf(genPriorDecisions())).toBeGreaterThan(startup);
+        expect(generated).not.toContain("{{PRIOR_DECISIONS}}");
+    });
+
     test("skips the section before any decision lookup when the runtime is missing", () => {
         expect(OUTPUT).toStartWith("## Prior Decisions If startup reported `PARAX_RUNTIME: unavailable` or failed to get the project slug, skip this section.");
     });
@@ -49,7 +60,8 @@ describe("generated decision read command", () => {
         try {
             const runtime = join(repo, "runtime with spaces");
             symlinkSync(root, runtime, process.platform === "win32" ? "junction" : "dir");
-            const env = {...process.env, HOME: repo, TMPDIR: repo, PARAX_STATE_ROOT: join(repo, ".state"), PARAX_ROOT: runtime};
+            const env: Record<string, string | undefined> = {...process.env, HOME: repo, TMPDIR: repo, PARAX_STATE_ROOT: join(repo, ".state"), PARAX_ROOT: runtime};
+            delete env.PARAX_PROJECT_SLUG;
             const initialized = Bun.spawnSync(["git", "init", "-q", "-b", "main"], {cwd: repo, env});
             expect(initialized.exitCode, initialized.stderr.toString()).toBe(0);
             const written = Bun.spawnSync(["bun", `${root}/bin/parax-decision.ts`, "write"], {

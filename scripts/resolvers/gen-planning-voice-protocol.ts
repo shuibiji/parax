@@ -35,16 +35,10 @@ export function reviewParticipants(host = "claude") {
 }
 
 // 规划独立复核支持的阶段
-export const PLANNING_VOICE_PHASES = [
-    "plan-review",
-    "plan-eng-review",
-    "plan-case-review",
-] as const;
-// 规划独立复核阶段类型
-export type PlanningVoicePhase = (typeof PLANNING_VOICE_PHASES)[number];
+type PlanningVoicePhase = "plan-review" | "plan-eng-review" | "plan-case-review";
 
 // 独立复核结果来源
-export const PLANNING_VOICE_SOURCE = {
+const PLANNING_VOICE_SOURCE = {
     SUBAGENT: "subagent-only",
     UNAVAILABLE: "unavailable",
 } as const;
@@ -64,7 +58,7 @@ interface PhaseSpec {
 const PHASES: Record<PlanningVoicePhase, PhaseSpec> = {
     "plan-review": {
         label: "plan review",
-        baseInputs: `the complete latest strict Plan revision, its exact absolute path, and the repository root`,
+        baseInputs: `the complete latest strict Plan revision, the exact absolute path of its \`PLAN_TEMP\` working copy, and the repository root`,
         contextualInputs: `the actual premise, alternatives and scope investigation, prior planning summaries available
 to this phase, and explicit tensions; do not invent conclusions from the eleven checks that have not run yet`,
         challenge: `Premises stated or assumed? Right problem? Alternatives dismissed too fast?
@@ -74,7 +68,7 @@ Alternatives sufficiently explored? · 6-month trajectory sound?`,
     },
     "plan-eng-review": {
         label: "engineering plan review",
-        baseInputs: `the complete latest strict Plan revision, its exact absolute path, and the repository root`,
+        baseInputs: `the complete latest strict Plan revision, the exact absolute path of its \`PLAN_TEMP\` working copy, and the repository root`,
         contextualInputs: `the actual Scope Challenge findings, available summaries from earlier planning and Case reviews,
 and explicit tensions; do not invent findings from the four engineering sections that have not run yet`,
         challenge: `Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
@@ -84,7 +78,7 @@ Security threats covered? · Error paths handled? · Deployment risk manageable?
     },
     "plan-case-review": {
         label: "plan case review",
-        baseInputs: `the complete latest strict Plan revision, its absolute path, the repository root and the same saved independent CASE body in full; never obtain CASE from an embedded Plan node. Only if a CASE file is needed, include the same absolute path to one temporary copy in both prompts`,
+        baseInputs: `the complete latest strict Plan revision, the absolute path of its \`PLAN_TEMP\` working copy, the repository root and the same saved independent CASE body in full; never obtain CASE from an embedded Plan node. Only if a CASE file is needed, include the same absolute path to one temporary copy in both prompts`,
         contextualInputs: `only preparation observations, actual decisions, and open questions already available after CASE preparation, save checks, and counter-evidence;
 do not invent conclusions from the complete behavioral primary review that follows this pass`,
         challenge: `Does every Then make a testable claim? Does every scenario faithfully express
@@ -134,7 +128,7 @@ its absolute path, and the repository root`,
 };
 
 // 受管主步交出待审提示，由父控另派只读复核
-const MANAGED_REVIEW = `Managed single-stage: when external review is available, skip the direct call below.
+const MANAGED_REVIEW = `Managed single-stage: when external review is available and the prompt was saved, skip the direct call below.
    Save the prompt's absolute path as \`reviewPath\` with current events in \`receiptPath\`, keep the prompt
    and exit to release the slot. On resume read the parent's \`reviewLog\` for the actual answer instead
    of adapter JSON. Omit \`reviewPath\` and report only new events. Never repeat the call.`;
@@ -236,7 +230,7 @@ ${voice.intro}
    either reviewer or request a third attempt.
 5. Show the complete usable answer and name the reviewer who supplied it. If ${local} supplied it and
    the fallback has not already been explained, give the reason from the original external probe or call.
-   Retain the actual source and distinct findings. Include \`host: ${host}\` and \`agent: <agent>\` in the record. Do not drop substantive findings. There is at most one usable Outside Voice;
+   Retain the actual source and distinct findings. Include \`host: ${host}\` and \`agent: <agent>\` in the record. Omit \`agent\` if there is no preflight receipt or the receipt has no \`agent\`. Do not drop substantive findings. There is at most one usable Outside Voice;
    both consensus counts are zero. If neither attempt is usable, report the concrete failures and
    \`source: unavailable\`, continue with the primary review's outputs, and write no Outside Voice
    record. Do not invent evidence.
@@ -256,12 +250,12 @@ export function genPlanningVoicePass(
     ctx: BuildContext,
     phase: PlanningVoicePhase,
 ): string {
-    const {host, local, dispatch} = reviewParticipants(ctx.hostName);
-    const spec = PHASES[phase];
     if ((phase === "plan-review" || phase === "plan-eng-review") && ctx.skillName === phase) {
         return genSingleVoicePass(ctx, phase);
     }
 
+    const {host, local, dispatch} = reviewParticipants(ctx.hostName);
+    const spec = PHASES[phase];
     // 两路复核都要回答本阶段汇总时比较的问题
     const challenge = phase === "plan-case-review" ? spec.challenge
         : `Give a judgment on each dimension: ${spec.consensusDimensions} ${spec.challenge}`;
@@ -275,7 +269,7 @@ ${phase === "plan-case-review"
 Both still receive one byte-identical complete common-base block.
 
 1. Before writing either prompt, run
-   \`mkdir -p "\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"\` in Bash. Use ${host === "claude" ? "the Write tool" : "the native file writer"}, NOT an
+   \`mkdir -p "\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"\` in the shell. Use ${host === "claude" ? "the Write tool" : "the native file writer"}, NOT an
    inline heredoc, so the shell never interpolates plan content. If directory creation fails, report
    the error and use the result for two unavailable voices below; neither prompt can be saved.
 2. Assemble the complete common-base block once. Delimit it exactly with
@@ -301,7 +295,7 @@ Both still receive one byte-identical complete common-base block.
    \`## Contextual Review Context\` section containing ${spec.contextualInputs}.
    Do not include the blind reviewer's output in the contextual prompt.
 6. If saving or opening this prompt for input fails, report the error and keep any usable blind result.
-   ${ctx.skillName === "plan-case-review" ? `${MANAGED_REVIEW}\n   Outside managed single-stage: ` : ""}When the external reviewer is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
+   ${ctx.skillName === "plan-case-review" ? `${MANAGED_REVIEW}\n   Outside managed single-stage: ` : ""}When the external reviewer is available and the prompt was saved, feed stdin from the contextual prompt; in that same shell call,
    set \`REVIEW_AGENT\` from preflight and \`CONTEXTUAL_PROMPT_FILE\` to that exact path:
    \`CODEX_TIMEOUT_MS=600000 bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} run review --agent "$REVIEW_AGENT" < "$CONTEXTUAL_PROMPT_FILE"\`.
    If the host supports a 720000ms foreground timeout, use it. Otherwise start this command in the
@@ -310,7 +304,7 @@ Both still receive one byte-identical complete common-base block.
 7. After the calls finish and their evidence has been recorded, remove only the prompt files created
    for this pass. Report any cleanup error and keep the evidence.
 
-Retain \`host: ${host}\` and \`agent: <agent>\` with the source. Use exactly these result states:
+Retain \`host: ${host}\` and \`agent: <agent>\` with the source. Omit \`agent\` if there is no preflight receipt or the receipt has no \`agent\`. Use exactly these result states:
 
 - Both usable: \`source: <agent>+subagent\`. Only now perform dual-voice synthesis.
 - External review disabled, with a usable blind ${local} result: \`[external-disabled]\`,

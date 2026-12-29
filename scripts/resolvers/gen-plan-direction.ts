@@ -3,6 +3,7 @@
  */
 
 import type {BuildContext} from ".";
+import {reviewParticipants} from "./gen-planning-voice-protocol.ts";
 
 /**
  * 生成三家宿主共用规则的 Plan Direction 规格复核流程
@@ -32,7 +33,7 @@ Run at most three review rounds. After each usable response:
 
 1. Fix wording, missing detail, or internal contradiction only when doing so preserves every Proposal,
    Effort, Decision, Accepted, Deferred, Skipped, and Vision decision already made by the user.
-2. Ask the user about each new scope or direction change through one AskUserQuestion per issue.
+2. Ask the user about each new scope or direction change through one ${reviewParticipants(hostName).ask} per issue.
    Honor decisions already made, including decisions to defer or skip a proposal.
 3. End the loop if the reviewer reports no issues, no accepted correction changes the document,
    two consecutive rounds report the same unresolved issue, or this is the third round. Apply accepted corrections to the
@@ -53,7 +54,7 @@ Show the reviewer's full output only when the user asks for it.
 
 If any required metric is unknown, skip the statistic without asking for another review. Otherwise,
 after one or more usable rounds, stage one metrics object with the host's file editor in the ParaX temporary
-directory. Supply only these fields in this order:
+directory. Supply exactly these five fields in any order:
 
 \`\`\`json
 {"iterations":2,"issues_found":4,"issues_fixed":3,"remaining":1,"quality_score":8}
@@ -104,7 +105,7 @@ bun "\${PARAX_ROOT}/bin/parax-plan-direction.ts" archive-candidates || exit $?
 
 A candidate is eligible only when it is older than 30 days or its recorded branch is merged or deleted.
 The command only lists candidates. Present each candidate and its reasons through a separate
-AskUserQuestion. Run \`parax-plan-direction.ts archive "<direction-id>"\` only after the user explicitly
+${reviewParticipants(ctx.hostName).ask}. Run \`parax-plan-direction.ts archive "<direction-id>"\` only after the user explicitly
 approves that direction ID. Never archive automatically, delete a direction, or overwrite an archived direction.
 
 Derive \`featureSlug\` from the feature in the Plan under review. Reuse that slug when updating the same feature.

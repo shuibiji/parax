@@ -78,9 +78,9 @@ describe("next-step recommendation chain", () => {
 });
 
 describe("Ship chain endpoint", () => {
-    test("delivery ends the chain", () => {
+    test("delivery of the review and PR/MR URL ends the chain", () => {
         const body = readFileSync(join(SKILLS, "ship/SKILL.md"), "utf8");
-        expect(body).toContain("When the user requests Ship, deliver the review and PR URL.");
+        expect(body).toContain("When the user requests Ship, deliver the review and PR/MR URL.");
         expect(body).not.toContain("\n## Next Steps");
     });
 });

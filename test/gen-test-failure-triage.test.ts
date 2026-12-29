@@ -16,12 +16,10 @@ const OUTPUT = genTestFailureTriage();
  * 在临时仓库里运行 git 并要求成功
  * @param cwd 临时仓库目录
  * @param args git 参数
- * @returns 标准输出
  */
-function git(cwd: string, args: string[]): string {
+function git(cwd: string, args: string[]): void {
     const result = spawnSync("git", args, {cwd, encoding: "utf8"});
     expect(result.status, result.stderr).toBe(0);
-    return result.stdout;
 }
 
 /**
@@ -59,7 +57,7 @@ describe("genTestFailureTriage", () => {
     test("lists pre-existing failures before three scored options and recommends fixing now", () => {
         expect(OUTPUT).toContain("Group failures only when the available evidence points to the same pre-existing problem.");
         expect(OUTPUT).toContain("Reuse an explicit decision already made for the same failure group in this run.");
-        expect(OUTPUT).toContain("one question per undecided failure group");
+        expect(OUTPUT).toContain("ask using the preamble's AskUserQuestion Format, one question per undecided failure group");
         const list = OUTPUT.indexOf("List each failure with file:line and a brief error description.");
         const options = OUTPUT.indexOf("- Options:");
         expect(list).toBeGreaterThan(-1);

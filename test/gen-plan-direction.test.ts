@@ -87,7 +87,7 @@ describe("gen-plan-direction", () => {
         } finally {
             rmSync(dir, {recursive: true, force: true});
         }
-        expect(output).toContain("Supply only these fields in this order:");
+        expect(output).toContain("Supply exactly these five fields in any order:");
         expect(output).toContain("This statistic never includes `via`.");
         expect(output).toContain("Accepted and Deferred lists are derived from `scopeDecisions`");
         expect(output.replace(/\s+/g, " ")).toContain("`featureName`, `featureSlug`, every `proposal` and `reasoning`, and every reviewer concern are each one non-empty line; `tenXCheck` and a non-null `platonicIdeal` are non-empty and contain no Markdown headings.");
@@ -206,12 +206,13 @@ process.stdout.write("recorded");
         expect(agy).toContain("terminal result");
         expect(agy).toContain("wait timeout");
         expect(agy).not.toMatch(/Agent tool|spawn_agent|wait_agent/);
-        for (const output of [claude, codex, agy]) {
+        for (const [output, ask] of [[claude, "AskUserQuestion"], [codex, "request_user_input or the preamble fallback"], [agy, "ask_question"]] as const) {
             expect(output).toContain("the host's file editor");
             expect(output).toContain("This write is best-effort");
             expect(output).toContain("check completeness, consistency, clarity, scope, and implementability");
             expect(output).toContain("For each dimension, ask for `PASS` or numbered issues with a specific correction.");
-            expect(output).toContain("Ask the user about each new scope or direction change through one AskUserQuestion per issue.");
+            expect(output).toContain(`Ask the user about each new scope or direction change through one ${ask} per issue.`);
+            expect(output).toContain(`Present each candidate and its reasons through a separate ${ask}.`);
             expect(output).toContain("A failed, timed-out, unavailable, or empty reviewer response does not block Plan Review: show `Spec Review unavailable`");
             expect(output).toMatch(/no accepted correction changes the document.*two consecutive rounds report the same unresolved issue.*third round.*remaining issues in `reviewerConcerns`.*strictly read the returned direction ID.*Dispatch another reviewer only if the loop continues/);
             expect(output).toContain("keep the last strictly read Plan Direction and the results of the usable rounds so far");

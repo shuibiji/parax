@@ -96,13 +96,13 @@ describe("gen-design-review-policy", () => {
         `viewport ${size.replace("x", " ")}`, `screenshot --full-page <report-dir>/screenshots/home-${size}.png`,
     ]);
     test.each([
-        ["", [0, 0, 0], ["viewport", ...captures, "viewport 390 844"]],
-        ["viewport", [1, 0, 0], ["viewport", "viewport 375 812"]],
-        ["screenshot", [1, 0, 0], ["viewport", ...captures.slice(0, 2), "viewport 390 844"]],
-        ["console", [0, 1, 0], ["viewport", ...captures, "viewport 390 844"]],
-        ["read-viewport", [0, 0, 0], ["viewport", ...captures]],
-        ["default-size", [0, 0, 0], ["viewport", ...captures]],
-    ] as const)("capture and diagnostics keep independent results when %s fails", (failAt, statuses, calls) => {
+        ["captures all sizes and restores the original viewport", "", [0, 0, 0], ["viewport", ...captures, "viewport 390 844"]],
+        ["stops on a viewport change failure", "viewport", [1, 0, 0], ["viewport", "viewport 375 812"]],
+        ["restores the viewport after a screenshot failure", "screenshot", [1, 0, 0], ["viewport", ...captures.slice(0, 2), "viewport 390 844"]],
+        ["keeps screenshots after a console failure", "console", [0, 1, 0], ["viewport", ...captures, "viewport 390 844"]],
+        ["reports an unreadable original viewport", "read-viewport", [0, 0, 0], ["viewport", ...captures]],
+        ["skips restoration when the final size matches the original", "default-size", [0, 0, 0], ["viewport", ...captures]],
+    ] as const)("%s", (_, failAt, statuses, calls) => {
         const root = mkdtempSync(join(tmpdir(), "gen design review capture "));
         try {
             const log = join(root, "calls.txt");
@@ -156,7 +156,10 @@ if (command === "viewport" && rest.length === 0) {
 
     test("publishes once and hands the verified report and index to the existing TODO step", () => {
         const output = genDesignReviewPolicy("claude");
-        const publication = output.slice(output.indexOf('audit report-finalize "<report-path>"'));
+        expect(output.match(/audit report-finalize/g)).toHaveLength(1);
+        const start = output.indexOf('audit report-finalize "<report-path>"');
+        expect(start).toBeGreaterThanOrEqual(0);
+        const publication = output.slice(start);
         const [success, uncertain] = publication.split(/if publication is uncertain/i);
         expect(success).toContain("`indexPath`");
         expect(success).toContain("`content`");

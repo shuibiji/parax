@@ -18,7 +18,7 @@ const INPUT_PATH = "Use the host's file editor for the temporary JSON; assign it
 // 只在写入结果未明时核实，保留已确认的结果
 const WRITE_FAILURE = `Keep the input, original diagnostic, decisions, and confirmed receipts when a TODO write fails. If the command was rejected before writing (for example, an invalid input path or JSON), report the failed attempt without another check and follow the caller's failure rule.
 
-If the write result is unclear and a dependent step or retry needs it, pass \`check\` as the only argument to the same \`parax-todos.ts\` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, \`sourceKey\` is absent from the snapshot; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.`;
+If the write result is unclear and a dependent step or retry needs it, pass \`check\` as the only argument to the same \`parax-todos.ts\` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, structured \`open\` and \`completed\` items omit \`sourceKey\`, though \`content\` may include an encoded \`parax-todo-source\` comment; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.`;
 
 // 已批准待办的单项新增规则
 const ADD = `Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For the same proposal and input, reuse any successful \`add\` receipt from this run (including \`false/completed\`) without writing again. For an undecided item, explain the work, why it is worth tracking, and any known cost or dependency that affects the choice. Then ask once for Add or Skip. Skip writes nothing.
@@ -138,7 +138,7 @@ export function genTodosPolicy(mode: string | undefined): string {
 export function genTodosFormat(): string {
     return `# TODOS Format
 
-ParaX and the user share one formal backlog at \`<repository-root>/TODOS.md\`. The path and filename are fixed. Skills choose the operation. Only \`add\`, \`annotate-fixed\`, \`complete\`, and \`reorganize\` take the path to a temporary JSON file prepared by the model. \`bin/parax-todos.ts\` performs every formal read or write. Consumers continue from the CLI's strictly parsed JSON response and never read the formal Markdown file directly.
+ParaX and the user share one formal backlog at \`<repository-root>/TODOS.md\`. The path and filename are fixed. Skills choose the operation. Only \`add\`, \`annotate-fixed\`, \`complete\`, and \`reorganize\` take the path to a temporary JSON file prepared by the model. Skills use \`bin/parax-todos.ts\` for every formal TODO read or write. Consumers continue from the CLI's strictly parsed JSON response and never read the formal Markdown file directly.
 
 ## Canonical structure
 
@@ -285,7 +285,7 @@ Use the \`add\` fields with exactly one of \`id\` or \`sourceKey\`. Keep an exis
 - \`reorganize <input-json-path>\`: for a malformed existing file only. Rewrite the whole file in the canonical structure from the input. Items with \`id\` keep it; the others derive their ID from \`component\` and \`sourceKey\`. Only the listed items are written. Use the returned original text, including notes outside items: if the input cannot preserve it without inventing missing facts, leave the file untouched. A file that is already canonical is left unchanged, and a missing file is rejected.
 - \`stats\`: strictly parse the canonical file and return open, completed, and open-priority counts. Missing or malformed input is rejected.
 
-\`reorganize\` is the only whole-file rewrite and takes semantic JSON. Only Ship may invoke \`complete\` and \`reorganize\`; other Skills may propose an item and run \`add\` after the user approves it, and a workflow with proven implementation evidence can invoke \`annotate-fixed\`.
+\`reorganize\` is the only whole-file rewrite and takes semantic JSON. Only Ship may invoke \`complete\` and \`reorganize\`. Each Skill follows its own workflow and authorization for \`add\` and \`annotate-fixed\`, including the required approval or implementation evidence.
 
 ## Failures
 

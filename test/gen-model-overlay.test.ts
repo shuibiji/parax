@@ -34,7 +34,7 @@ const RULES: Record<string, string[]> = {
         "mark each task complete individually as you finish it. Do not batch-complete at the end.",
         "mark it skipped with a one-line reason.",
         "For complex operations (refactors, migrations, non-trivial new features), briefly state your approach before executing.",
-        "Prefer Read, Edit, Write, Glob, Grep over shell equivalents (cat, sed, find, grep).",
+        "Prefer the host's dedicated file and search tools over shell equivalents.",
     ],
     "opus-4-7": OPUS_4_7_RULES,
     "opus-4-8": OPUS_4_7_RULES,
@@ -100,7 +100,7 @@ const RULES: Record<string, string[]> = {
         "**Conclusion plus evidence.**",
         "Do not expose chain-of-thought in outputs unless the user asks to see your reasoning. Surface the conclusion and its evidence",
         "Present analysis, options, and comparisons as tables or bullet points",
-        "Do not stop with a partial solution when the full one is reachable, but STOP points, AskUserQuestion gates, and review gates always win.",
+        "Do not stop with a partial solution when the full one is reachable, but STOP points, question gates, and review gates always win.",
     ],
 };
 // 被测的隔离输入：补充规则文件、模型类别和期望正文
@@ -160,8 +160,10 @@ describe("genModelOverlay", () => {
 
     test("ordinary categories subordinate the rules to the skill", () => {
         const output = genModelOverlay("claude");
-        expect(flat(output)).toContain("**subordinate** to skill workflow, STOP points, AskUserQuestion gates, plan-mode safety, and review gates.");
-        expect(flat(output)).toContain(ORDINARY_NOTE);
+        expect(flat(output)).toContain("**subordinate** to skill workflow, STOP points, question gates, plan-mode safety, and review gates.");
+        for (const model of ["gemini", "gpt"]) {
+            expect(genModelOverlay(model).replace("AskUserQuestion Format section", "")).not.toContain("AskUserQuestion");
+        }
         expect(output).toContain(readFileSync(join(ROOT, "model-overlays", "claude.md"), "utf8").trim());
     });
 
@@ -177,12 +179,12 @@ describe("genModelOverlay", () => {
         const claude = readFileSync(join(ROOT, "model-overlays", "claude.md"), "utf8").trim();
         const gpt = readFileSync(join(ROOT, "model-overlays", "gpt.md"), "utf8").trim();
         for (const model of ["opus-4-7", "opus-4-8", "fable-5", "sonnet-5"]) {
-            expect(genModelOverlay(model)).toContain(`\n\n${claude}\n\n`);
+            expect(genModelOverlay(model).split(`${ORDINARY_NOTE}\n\n`)[1]).toStartWith(`${claude}\n\n`);
         }
-        expect(readFileSync(join(ROOT, "model-overlays", "opus-4-8.md"), "utf8")).toBe("{{INHERIT:opus-4-7}}\n");
+        expect(readFileSync(join(ROOT, "model-overlays", "opus-4-8.md"), "utf8")).toMatch(/^\s*\{\{INHERIT:opus-4-7\}\}\s*\n\s*$/);
         expect(genModelOverlay("opus-4-7").split(claude)).toHaveLength(2);
         expect(genModelOverlay("opus-4-8")).toBe(genModelOverlay("opus-4-7").replaceAll("opus-4-7", "opus-4-8"));
-        expect(genModelOverlay("gpt-5.4")).toContain(`\n\n${gpt}\n\n`);
+        expect(genModelOverlay("gpt-5.4").split(`${ORDINARY_NOTE}\n\n`)[1]).toStartWith(`${gpt}\n\n`);
         expect(genModelOverlay("gpt-6-astra")).toContain(`\n\n${gpt}\n\n${RULES["gpt-6-astra"]![0]}`);
         expect(genModelOverlay("gpt-5.6-sol")).not.toContain(gpt);
     });

@@ -4,21 +4,29 @@
 
 import type {BuildContext} from ".";
 
+// 两项审计都须先确认能在当前工作区派发
+const DISPATCH_GATE = `Inspect the host tool schema before dispatch. Use the current workspace only.
+Do not use worktree or remote isolation or create a worktree. If same-workspace dispatch is unavailable,
+use the inline fallback without calling the tool. Otherwise dispatch before starting the audit in the parent.`;
+
 // Claude 宿主使用的协议片段
 const CLAUDE_FRAGMENTS: Record<string, string> = {
-    "coverage-dispatch": `**Dispatch this step as a subagent** when the Agent tool supports foreground,
-current-workspace execution using \`subagent_type: "general-purpose"\`. Do not use worktree or remote
-isolation: generated tests must stay in the current workspace for the parent to commit. If the Agent tool
-schema requires isolation, same-workspace dispatch is unavailable; follow the inline fallback below.
+    "coverage-dispatch": `${DISPATCH_GATE}
+
+**Dispatch this step as a subagent** when the Agent tool supports foreground,
+current-workspace execution using \`subagent_type: "general-purpose"\`. Generated tests must stay
+in the current workspace for the parent to commit. If the Agent tool schema requires isolation,
+same-workspace dispatch is unavailable.
 When dispatch is available, the audit runs in a fresh context window and the parent sees only the
 conclusion, not intermediate file reads.`,
     "coverage-collect": "",
     "completion-standalone": "do **not** call an Agent for Step 8",
-    "completion-dispatch": `**Dispatch the pipeline audit as a subagent** when the Agent tool supports
-foreground, current-workspace execution using \`subagent_type: "general-purpose"\`. Do not use
-worktree or remote isolation: the audit must read the current business branch. If the Agent tool
-schema requires isolation, same-workspace dispatch is unavailable; follow the inline fallback below.
-When dispatch is available, the subagent reads the plan and referenced code in a fresh context and
+    "completion-dispatch": `${DISPATCH_GATE}
+
+**Dispatch the pipeline audit as a subagent** when the Agent tool supports
+foreground, current-workspace execution using \`subagent_type: "general-purpose"\`. The audit must read
+the current business branch. If the Agent tool schema requires isolation, same-workspace dispatch is unavailable.
+When dispatch is available, the subagent uses the supplied Plan snapshot and reads the referenced code in a fresh context and
 the parent receives only the conclusion.`,
     "completion-collect": "",
 };
@@ -46,13 +54,17 @@ answer, report what happened and use its inline fallback only if the audit is st
 
 // Codex 宿主使用的协议片段
 const CODEX_FRAGMENTS: Record<string, string> = {
-    "coverage-dispatch": `**Dispatch this step with \`spawn_agent\`.** Pass the complete prompt below as
+    "coverage-dispatch": `${DISPATCH_GATE}
+
+**Dispatch this step with \`spawn_agent\`.** Pass the complete prompt below as
 \`message\` and set \`fork_turns: "none"\` so the audit starts without the parent's prior
 conclusions. Use \`task_name: "coverage_audit"\`. Save the returned canonical \`task_name\` as
 \`COVERAGE_AGENT_TASK\`.`,
     "coverage-collect": codexCollect("COVERAGE_AGENT_TASK"),
     "completion-standalone": "do **not** call `spawn_agent` for Step 8",
-    "completion-dispatch": `**Dispatch the pipeline audit with \`spawn_agent\`.** Pass the complete prompt
+    "completion-dispatch": `${DISPATCH_GATE}
+
+**Dispatch the pipeline audit with \`spawn_agent\`.** Pass the complete prompt
 below as \`message\` and set \`fork_turns: "none"\` so the audit starts without the parent's
 prior conclusions. Use \`task_name: "plan_completion_audit"\`. Save the returned canonical \`task_name\`
 as \`PLAN_AUDIT_AGENT_TASK\`.`,
@@ -71,10 +83,14 @@ report the cause and use the inline fallback only if the audit is still requeste
 
 // AGY 在当前工作区派发审计，按各自的子代理标识收集结果
 const AGY_FRAGMENTS: Record<string, string> = {
-    "coverage-dispatch": `**Dispatch the coverage audit with \`invoke_subagent\`.** Pass the complete prompt below in a fresh context without prior findings. Use the current workspace so generated tests stay with the parent for commit. Save the returned subagent ID. If same-workspace dispatch is unavailable, use the inline fallback.`,
+    "coverage-dispatch": `${DISPATCH_GATE}
+
+**Dispatch the coverage audit with \`invoke_subagent\`.** Pass the complete prompt below in a fresh context without prior findings. Use the current workspace so generated tests stay with the parent for commit. Save the returned subagent ID.`,
     "coverage-collect": AGY_COLLECT,
     "completion-standalone": "do **not** call `invoke_subagent` for Step 8",
-    "completion-dispatch": `**Dispatch the pipeline audit with \`invoke_subagent\`.** Pass the complete prompt below in a fresh context without prior findings. Use the supplied Plan snapshot and read the referenced code in the current workspace. Save the returned subagent ID. If same-workspace dispatch is unavailable, use the inline fallback.`,
+    "completion-dispatch": `${DISPATCH_GATE}
+
+**Dispatch the pipeline audit with \`invoke_subagent\`.** Pass the complete prompt below in a fresh context without prior findings. Use the supplied Plan snapshot and read the referenced code in the current workspace. Save the returned subagent ID.`,
     "completion-collect": AGY_COLLECT,
 };
 

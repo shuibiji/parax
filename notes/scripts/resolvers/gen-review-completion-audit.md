@@ -7,7 +7,7 @@
 计划完成度审计，四个占位：
 
 - `{{REVIEW_COMPLETION_AUDIT}}`：review 用，`genCompletionAudit("review")`；
-- `{{SHIP_COMPLETION_AUDIT}}`：`genCompletionAudit("ship")` 生成子任务只读题面，注册表逐行加引用标记。题面中的 Bash 示例使用波浪线围栏，按引用正文提取后检查语法；
+- `{{SHIP_COMPLETION_AUDIT}}`：`genCompletionAudit("ship")` 生成子任务只读题面，注册表逐行加引用标记。父流程传入 Step 3 已合入的完整 `<comparison-ref>` 作为 `DIFF_BASE`；
 - `{{SHIP_COMPLETION_GATE}}`：`SHIP_GATE` 供 Ship 父流程在派发或内联审计成功后处理门禁和待办；
 - `{{SHIP_PLAN_VERIFICATION}}`：ship 用，`genShipPlanVerification`，用只读 QA 实际执行 Plan 里的验证内容。
 
@@ -33,7 +33,7 @@
   CONTENT-SHAPE（在别的仓库）─▶ 先用该文件的当前内容或已有的适用结果判断约定；还判不出时，才按目标仓库 package.json 找获准运行且确实检查这个文件和约定的只读校验器
     多目标检查只跑一次，逐项取结果。条目只要求格式时，确认符合约定为 DONE，确认违反为 NOT DONE，证据仍无定论为 UNVERIFIABLE。同一条还有其他要求时，格式检查只回答这部分，结合其余证据判整条。格式仍待核实时写明文件和约定；读取或校验出错时报告原错
 对照差异：沿用同一目标已有的基点（包括空值）、补丁和分支日志，已报告的读取失败不重试。Review 第 0 步已标 N/A 的项不再进入此分支，保留父流程的 BLOCKED
-  确需基点且尚未查过 ─▶ 将已知基线分支作为当前 shell 的 BASE_BRANCH，先查 refs/remotes/origin/$BASE_BRANCH，再查 refs/heads/$BASE_BRANCH；两处都失败时保留末次诊断和退出码，打印 DIFF_BASE（可为空）供后续 shell 使用
+  Review 保留父流程给出的 DIFF_BASE，Ship 用 Step 3 合入的 refs/remotes/origin/<base>，每次调用都沿用原值，不另查基点
   有基点 ─▶ 仅在需要且尚未读过时读取 git diff "$DIFF_BASE" -p 或 git log "$DIFF_BASE"..HEAD --oneline；读取失败报告原错、弃用该次部分输出，保留独立证据
   基点为空 ─▶ 差异未知，不用 git diff HEAD 顶替；仍依赖该差异的条目标 UNVERIFIABLE（Review 已为 N/A 的维持原处置），独立条目照常核实
   结果：按整条要求给出一个状态。若已核实有一部分交付、还有一部分未完成，记 PARTIAL；有证据确认所要求的工作没有交付，才记 NOT DONE。其余状态是 DONE、CHANGED（换了做法但目标达成）、UNVERIFIABLE；DONE 要严，CHANGED 可以宽，UNVERIFIABLE 要诚实
@@ -142,7 +142,7 @@ Plan 读不了 ─▶ 不输出计数，报告原因，由父流程走 audit_fai
 
 ## Tests
 
-`test/gen-review-completion-audit.test.ts` 核对两个入口的顺序、来源、分类、门禁、四处注册和三家宿主文件名；实跑基点命令、经验写入和端口探针（含 curl 缺少执行权限时的退出码 126）。`test/completion-audit-gaps.test.ts` 核对分组、截断及生成物。`test/gen-resolvers-index.test.ts`、`test/todos-skill-matrix.test.ts` 和 `test/learning-application-contract.test.ts` 覆盖相邻接口。
+`test/gen-review-completion-audit.test.ts` 核对两个入口的顺序、来源、分类、门禁和三家宿主文件名；实跑经验写入和端口探针（含 curl 缺少执行权限时的退出码 126）。`test/completion-audit-gaps.test.ts` 核对分组、截断及生成物。`test/resolver-render-matrix.test.ts` 核对三家宿主的基线交接与差异命令。`test/gen-resolvers-index.test.ts`、`test/todos-skill-matrix.test.ts` 和 `test/learning-application-contract.test.ts` 覆盖相邻接口。
 
 `test/skill-e2e-dynamic-generators.test.ts` 用 Review 和 Ship 的两道既有题分别核对存在性、格式符合或违规、证据缺失、文件缺失、仓库不可达，以及格式符合但另一项交付缺失时的 PARTIAL。两题都只读情境，不执行命令。
 

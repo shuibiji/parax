@@ -70,9 +70,9 @@ ${rows}
 
 **Review-time dispatch economics — review only, NEVER applied at write time:**
 
-- Small diff (< 50 changed lines): the subagent round is skipped; the main
-  critical pass covers it inline. Force flags (\`--<name>\`,
-  \`--all-checklists\`) override this — they exist on the review side only.
+- Small diff (< 50 changed lines): the main critical pass covers it inline. Run forced domain
+  checklists (\`--<name>\`, \`--all-checklists\`) sequentially, not in parallel. A CRITICAL finding
+  can still trigger the gap sweep. Force flags apply only at review time.
 - Adaptive gate (conditional checklists only — the always-on three never gate):
   a checklist with 0 findings in 10+ dispatches across the project's whole review
   history is skipped. EXCEPTION: security and data-migration are insurance — never gated.
@@ -178,6 +178,8 @@ For a repository-wide target: ${agy ? "Use `run_command` for this read-only chec
 set -o pipefail
 if [ -z "$REPO_ROOT" ] || [ -z "$DIFF_BASE" ]; then
   echo "REVIEW_DIFF_UNRESOLVABLE"
+  echo "REPO_ROOT and DIFF_BASE must both be nonempty" >&2
+  exit 1
 else
   cd -- "$REPO_ROOT" &&
     git diff --no-color --no-ext-diff "$DIFF_BASE" -- &&
@@ -189,7 +191,7 @@ else
 fi
 \`\`\`
 ${readFiles} For an untracked symlink, read its link text, not the target.
-If the command prints \`REVIEW_DIFF_UNRESOLVABLE\` or a listed file cannot be read in full, return exactly one CRITICAL JSON finding and stop this check. Use confidence 10, category \`review-integrity\`, and this checklist's name. Put the failing file or repository in \`path\`, what failed in \`summary\`, and the actual diagnostic and any known exit status in \`evidence\`. If the base is empty, report that fact and include any diagnostic supplied with the review state. Do not report NO FINDINGS for an unreadable target.`;
+If the command prints \`REVIEW_DIFF_UNRESOLVABLE\` or a listed file cannot be read in full, return exactly one CRITICAL JSON finding and stop this check. Use confidence 10, category \`review-integrity\`, and this checklist's name. Put the failing file or repository in \`path\`, what failed in \`summary\`, and the actual diagnostic and any known exit status in \`evidence\`. If REPO_ROOT or DIFF_BASE is empty, report the missing input and include any diagnostic supplied with the review state. Do not report NO FINDINGS for an unreadable target.`;
     return `### Selection (rules, no script)
 
 **Detect stack and scope.** Run this block only for a repository-wide target. For a restricted review, reuse the parent's base and authorized tracked and untracked evidence for scope and size. Leave unavailable signals unknown, apply the failed-count rule if needed, and identify excluded paths as unreviewed. Pass the exact limits and scoped evidence to every reviewer, including the gap sweep. All references to the full diff below mean the full authorized target.
@@ -310,7 +312,7 @@ branch diff.
 pass (${steps.inlinePass}) covers a small diff inline. Print: "Small diff — running inline; checklists skipped (except any force-flagged on)."
 Ledger record for this branch:
 - **No checklist runs** (nothing force-flagged) → OMIT the \`checklists\` object entirely
-  (${steps.ledger} "omit if none ran"): no per-checklist round happened.
+  in ${steps.ledger} only if no checklist was attempted and no error occurred.
 - If any checklists are forced on, include \`checklists\`. Record each forced check that completed successfully as \`dispatched:true\`, each failed check as \`{dispatched:false, reason:"error"}\`, and checks skipped for the small diff as \`{dispatched:false, reason:"small-diff"}\`. Use the actual counts for completed checks as described under **Record hit rates**.
 
 **Conditional (dispatch if the matching scope signal is true):**
@@ -319,7 +321,7 @@ ${conditionalList}
 **Simplification (review only, advisory):**
 ${CHECKLIST_SELECTION.length + 1}. **Simplification** — if the scale is known (\`baseState\` is \`resolved\` or \`worktree-only\`)
 and \`diffLines > 100\`. Read \`\${PARAX_ROOT}/skills/checklists/references/simplification.md\`. It looks only for
-structure the request did not need; see Simplification advice below. Write-time selection never loads it.
+structure the request did not need; follow that file and the simplification output, display and ASK rules below. Write-time selection never loads it.
 
 ### Adaptive gating
 
@@ -410,8 +412,6 @@ ${parallelDispatch}
   If no findings, output \`NO FINDINGS\` on a single line and nothing else.
   Output NOTHING else — no preamble, no summary.
 
-  Subagent fails/times out → log and continue; partial results beat none. Record it
-  \`{dispatched:false, reason:"error"}\` (see Record hit rates) — never \`dispatched:true, findings:0\`.
   A checklist that returned the one-line review-integrity failure also did not complete: keep that
   CRITICAL finding in the report and record the checklist as \`{dispatched:false, reason:"error"}\`.
 

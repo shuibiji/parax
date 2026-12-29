@@ -1,7 +1,7 @@
 /**
  * @fileoverview 构建设计原型的来源选择、生成和交付规则
  */
-import {PRETEXT_VERSION} from "../../lib/design/design-pretext.ts";
+import {PRETEXT_HTML_SENTINEL, PRETEXT_VERSION} from "../../lib/design/design-pretext.ts";
 import {genBrowserCapabilityProbe} from "./gen-browser-capability-probe.ts";
 
 /**
@@ -12,7 +12,7 @@ import {genBrowserCapabilityProbe} from "./gen-browser-capability-probe.ts";
  * @param stage 当前原型阶段
  * @returns 单页原型规则
  */
-export function genDesignHtmlPolicy(hostName: string, stage = "source"): string {
+export function genDesignHtmlPolicy(hostName: string, stage: string | undefined): string {
     if (stage === "source") {
         return `## HTML Prototype Policy
 
@@ -66,7 +66,7 @@ and to return here afterward. End this invocation before asking for a screen nam
 
 If you plan to combine sources from different screens or tasks and the user hasn't said which to use,
 show their exact paths, explain each source's purpose, and ask which belong on this page. A Plan's Approved Mockups row
-uses its recorded \`screen\`, \`path\`, \`direction\` and \`notes\`; Read the recorded PNG,
+uses its recorded \`screen\`, \`path\`, \`direction\` and \`notes\`; read the recorded PNG,
 not today's approval in its directory. A user-supplied PNG requires reading its pixels
 but not manufacturing an approval. If chosen for a new page, record its path in approved-mockup mode.
 
@@ -115,7 +115,7 @@ from the selected source. Use the staged file on Iterate more; only the writer p
 \`finalized.html\`, \`finalized.tsx\`, \`finalized.jsx\`, \`finalized.svelte\` or \`finalized.vue\` after page approval.
 Svelte/Vue language choice is expressed in the component.
 
-For standalone HTML, write a staged template with exactly \`<!-- PARAX_PRETEXT_BUNDLE -->\` and inline
+For standalone HTML, write a staged template with exactly \`${PRETEXT_HTML_SENTINEL}\` and inline
 the committed \`assets/pretext/pretext.js\` from the runtime directory (its LICENSE sits beside it):
 
 \`\`\`bash

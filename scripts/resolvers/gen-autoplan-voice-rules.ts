@@ -12,8 +12,9 @@ import {
 const DIRECTION_CHANGE = `A change to the user's stated direction is only a recommendation until the user
 accepts it at the final gate; retain the original requirement meanwhile`;
 
-// 各宿主共用的决策分类开头
-const CLASSIFICATION_HEAD = `## Decision Classification
+// 各宿主共用的 Autoplan 决策和复核片段
+const FRAGMENTS: Record<string, string> = {
+    classification: `## Decision Classification
 
 Every decision is classified:
 
@@ -23,63 +24,7 @@ Examples: keep required evidence, reduce scope on a complete plan (always no).
 **Taste** — reasonable people could disagree. When the user's stated direction stays unchanged,
 auto-decide with a recommendation and surface it at the final gate. ${DIRECTION_CHANGE}. Three natural sources:
 1. **Close approaches** — top two are both viable with different tradeoffs.
-2. **Borderline scope** — in blast radius but 3-5 files, or ambiguous radius.`;
-
-// 各宿主共用的最终业务批准关口
-const IMPORTANT_GATES = `- **One final business approval gate:** retain disputed premises and every User Challenge
-  for the final gate. Do not add a premise-confirmation stop mid-run. Every other business question raised by
-  a loaded Skill follows the three-way classification. If adopting a design image preserves the user's stated
-  direction, auto-decide its approval as Taste and show it at the final gate. If it would change that direction,
-  apply the user-challenge trigger and keep the original requirement until the user accepts the change at the final gate. Privacy and authorization for actual external actions
-  follow their owning public permission rules, not this automatic business classification.`;
-
-/**
- * 拼出各宿主共用的阶段产物检查清单
- * @param planReviewTable Plan Review 结果表的检查项
- * @param designReviewTable 设计复核结果表的检查项
- * @param engReviewTable 工程评审结果表的检查项
- * @returns 完整检查清单
- */
-function verificationChecklist(planReviewTable: string, designReviewTable: string, engReviewTable: string): string {
-    return `- [ ] plan-review: verify the premise assessment and findings from the eleven checks. For each applicable check with no findings, verify that the review explains what it examined and why it flagged nothing.
-- [ ] plan-review: NOT-in-scope + What-already-exists written
-${planReviewTable}
-- [ ] plan-design-review: if there is UI scope, verify the seven applicable checks and the actual visual status. Check the references and notes for adopted images. An image that would change the user's stated direction stays a proposal until the user accepts it at the final gate. If the result is text-only or unavailable, state the limitation. For no UI scope, record the skip.
-${designReviewTable}
-- [ ] plan-case-review: verify the complete saved and reviewed CASE at its exact \`CASE_FILE\` reference, its coverage of the current Plan and any applicable visual associations
-${engReviewTable}
-- [ ] plan-eng-review: NOT-in-scope + What-already-exists written; actual Tests checklist path retained
-- [ ] final Plan, CASE, any approved images, applicable phase tasks and checklist agree`;
-}
-
-/**
- * 拼出各宿主共用的最终汇总骨架
- * @param planReviewScore Plan Review 的评分行
- * @param designReviewScore 设计复核的结果行
- * @param engReviewScore 工程评审的评分行
- * @returns 完整最终汇总骨架
- */
-function finalSummary(planReviewScore: string, designReviewScore: string, engReviewScore: string): string {
-    return `### Decisions: N total (M mechanical · K taste · J user challenges)
-
-### User Challenges  (proposed changes to your stated direction)
-<per challenge: You said … / Recommendation and actual sources … / Why … / Might be missing … / Cost if wrong …>
-
-### Your Choices  (taste decisions)
-<per taste: Give the recommendation and reason. If another viable option was found, describe its downstream impact. Otherwise, mention any known limitation of the original approach.>
-
-### Auto-Decided: A decisions
-
-### Review Scores
-${planReviewScore}
-- plan-design-review: If there was no UI scope, report only that the design phase was skipped. Otherwise: <summary> · visual status <actual outcome> · ${designReviewScore}
-- plan-case-review: <summary> · CASE <exact reference of the saved and reviewed CASE> · actual review source and limits
-${engReviewScore}`;
-}
-
-// 各宿主共用的 Autoplan 决策和复核片段
-const FRAGMENTS: Record<string, string> = {
-    classification: `${CLASSIFICATION_HEAD}
+2. **Borderline scope** — in blast radius but 3-5 files, or ambiguous radius.
 3. **External disagreements** — the external reviewer recommends differently and has a valid point.
 
 **User Challenge** — a proposed change to the user's stated direction (merge, split, add,
@@ -106,17 +51,36 @@ believe this is a security/feasibility risk, not just a preference."`,
     "outside-skip": `Skip \`## Phase 5: Outside Voice\` in standalone plan-review and \`## Outside Voice — Independent Challenge\` in standalone plan-eng-review.
 Autoplan runs its own outside review in each phase — use only the results available in that phase.
 For plan-design-review, use the existing Design Runtime entry's Autoplan branch with the parent preflight and preceding requirement findings instead of the standalone parallel review. Keep plan-case-review on its own review path.`,
-    verification: verificationChecklist(
-        "- [ ] plan-review: verify the actual outside-review source, any usable feedback and any limitations; verify the consensus table only if both voices were usable",
-        "- [ ] plan-design-review when applicable: seven-check scorecard with actual source and degradation",
-        "- [ ] plan-eng-review: verify the architecture findings, test-gap decisions, actual outside-review source, any usable feedback and any limitations; verify the consensus table only if both voices were usable",
-    ),
-    "final-summary": finalSummary(
-        "- plan-review: <summary> · Outside review: <actual source and any limitation; summarize only usable opinions> · consensus <X/5 confirmed with both voices, otherwise N/A>",
-        "design scorecard <actual results> · source <actual source> · limits <actual limits>",
-        "- plan-eng-review: <summary> · Outside review: <actual source and any limitation; summarize only usable opinions> · consensus <X/6 confirmed with both voices, otherwise N/A>",
-    ),
-    "important-gates": IMPORTANT_GATES,
+    verification: `- [ ] plan-review: verify the premise assessment and findings from the eleven checks. For each applicable check with no findings, verify that the review explains what it examined and why it flagged nothing.
+- [ ] plan-review: NOT-in-scope + What-already-exists written
+- [ ] plan-review: verify the actual outside-review source, any usable feedback and any limitations; verify the consensus table only if both voices were usable
+- [ ] plan-design-review: if there is UI scope, verify the seven applicable checks and the actual visual status. Check the references and notes for adopted images. An image that would change the user's stated direction stays a proposal until the user accepts it at the final gate. If the result is text-only or unavailable, state the limitation. For no UI scope, record the skip.
+- [ ] plan-design-review when applicable: seven-check scorecard with actual source and degradation
+- [ ] plan-case-review: verify the complete saved and reviewed CASE at its exact \`CASE_FILE\` reference, its coverage of the current Plan and any applicable visual associations
+- [ ] plan-eng-review: verify the architecture findings, test-gap decisions, actual outside-review source, any usable feedback and any limitations; verify the consensus table only if both voices were usable
+- [ ] plan-eng-review: NOT-in-scope + What-already-exists written; actual Tests checklist ID (\`TEST_PLAN_FILE\`) retained
+- [ ] final Plan, CASE, any approved images, applicable phase tasks and checklist agree`,
+    "final-summary": `### Decisions: N total (M mechanical · K taste · J user challenges)
+
+### User Challenges  (proposed changes to your stated direction)
+<per challenge: You said … / Recommendation and actual sources … / Why … / Might be missing … / Cost if wrong …>
+
+### Your Choices  (taste decisions)
+<per taste: Give the recommendation and reason. If another viable option was found, describe its downstream impact. Otherwise, mention any known limitation of the original approach.>
+
+### Auto-Decided: A decisions
+
+### Review Scores
+- plan-review: <summary> · Outside review: <actual source and any limitation; summarize only usable opinions> · consensus <X/5 confirmed with both voices, otherwise N/A>
+- plan-design-review: If there was no UI scope, report only that the design phase was skipped. Otherwise: <summary> · visual status <actual outcome> · design scorecard <actual results> · source <actual source> · limits <actual limits>
+- plan-case-review: <summary> · CASE <exact reference of the saved and reviewed CASE> · actual review source and limits
+- plan-eng-review: <summary> · Outside review: <actual source and any limitation; summarize only usable opinions> · consensus <X/6 confirmed with both voices, otherwise N/A>`,
+    "important-gates": `- **One final business approval gate:** retain disputed premises and every User Challenge
+  for the final gate. Do not add a premise-confirmation stop mid-run. Every other business question raised by
+  a loaded Skill follows the three-way classification. If adopting a design image preserves the user's stated
+  direction, auto-decide its approval as Taste and show it at the final gate. If it would change that direction,
+  apply the user-challenge trigger and keep the original requirement until the user accepts the change at the final gate. Privacy and authorization for actual external actions
+  follow their owning public permission rules, not this automatic business classification.`,
 };
 
 /**

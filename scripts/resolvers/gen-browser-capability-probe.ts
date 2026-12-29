@@ -9,7 +9,6 @@
  * @returns 浏览器可用性检查一节
  */
 export function genBrowserCapabilityProbe(caller: "browse" | "design-html" | "design-review", hostName: string): string {
-    const host = hostName === "codex" || hostName === "agy" ? hostName : "claude";
     let introduction: string;
     if (caller === "browse") {
         introduction = `Before the first page action, check browser availability:
@@ -45,7 +44,7 @@ Only when the initial check returns \`false\`, report its \`reason\` and ask: "R
 integration and prepare the browser dependencies now (recommended)?"${caller === "browse" ? " While approval is pending, stop without running setup or a page action." : ""} If the user agrees, run:
 
 \`\`\`bash
-parax setup --host ${host} --quiet
+parax setup --host ${hostName} --quiet
 \`\`\`
 
 If setup fails, report its exit code and diagnostic. After setup returns, even on failure,

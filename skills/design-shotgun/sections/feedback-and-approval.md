@@ -20,7 +20,7 @@ loop. The entry determines its count and direction differences. Keep the formal 
 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/`. Only images use `variant-<LABEL>.png`. The Board is `design-board.html`.
 The project database stores feedback and approval by design directory and Taste once per project.
 
-If no capability result was retained at entry, check the Codex image backend with `command -v codex`. Pass each complete brief as one single-quoted Bash argument. Write any apostrophe in the brief as `'\''`:
+If no capability result was retained at entry, check the Codex image backend with `command -v codex`. Pass each complete brief as one single-quoted shell argument. Write any apostrophe in the brief as `'\''`:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-design.ts" imagegen \
@@ -84,7 +84,7 @@ this Board, opens its URL, and returns. Stdout has two separate JSON objects: th
 Successful publication replaces older Boards for this directory only after full validation. Other
 directories remain available. Capacity, active-version conflicts, invalid discovery, and HTML or
 publication errors stop at their actual failure. An old URL is not evidence of new publication.
-If the Board server cannot start, Read the actual images and collect a chat choice and feedback with
+If the Board server cannot start, read the actual images and collect a chat choice and feedback with
 AskUserQuestion, then follow the same confirmation and approval below.
 
 ### Wait and Read Feedback
@@ -123,7 +123,7 @@ than asking again. This may happen before any final choice, including before reg
 bun "${PARAX_ROOT}/bin/parax-design.ts" taste rejected "<exact rejected image path>" --reason '<confirmed reason>' || exit $?
 ```
 
-For either Taste command, pass the confirmed reason as one single-quoted Bash argument. Write an
+For either Taste command, pass the confirmed reason as one single-quoted shell argument. Write an
 apostrophe as `'\''`. Omit `--reason` when no reason was confirmed. Only actual `fonts: ...; colors: ...; layouts: ...;
 aesthetics: ...` clauses supply dimensions; ordinary text or no reason records only the session.
 Use the returned Taste result. Non-selection, low ratings, failed images, and regeneration do not by
@@ -198,13 +198,13 @@ Check that it matches the confirmed label, feedback, and screen, and locate `var
 in `$_DESIGN_DIR`. Only then remove `DESIGN_APPROVAL_INPUT`.
 
 After verifying this round's approval write result, handle Taste before returning to the entry.
-Read the current preferences for conflicts with the confirmed reason. Omit `--reason` when none was confirmed:
+Only with a confirmed reason, check the current preferences for conflicts:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-design.ts" taste show --reason '<confirmed reason>' || exit $?
 ```
 
-With a reason, use the returned `conflicts` from the complete preference history. Without one, plain `taste show` displays the top three and the choice has no dimensions to check.
+Use the returned `conflicts` from the complete preference history. Without a confirmed reason, skip the conflict check and run `taste approved` directly without `--reason`.
 If there are conflicts, explain them and ask
 the user whether to update the long-term preference or use this choice only this time. Only this
 time: keep the saved approval and write no Taste. Update, or no conflict: record the approval with the
@@ -217,7 +217,7 @@ bun "${PARAX_ROOT}/bin/parax-design.ts" taste approved "<exact approved image pa
 The same optional-reason and actual-dimension rules apply. Reading an existing approval as input does
 not record another approval session. If the conflict check or Taste write fails, report
 its error, skip the remaining Taste operation and return the approved image. Do not update preferences
-without the conflict check.
+without checking the confirmed reason for conflicts.
 
 Return the strict approval, exact selected PNG, confirmed direction and still-valid constraints to
 the entry. If required approval fails, report the error and keep the images; do not hand off an
@@ -249,7 +249,7 @@ only the exact authorized path or the candidate the user selects; skip default s
 
 Use formal Plan references of the form `parax-plan://<slug>/<plan_key>` for `PLAN_FILE` and `PLAN_PUBLISHED`. Never open a reference as a file.
 
-Use the exact target explicitly authorized for writeback. If none was named, list the candidates below and ask which Plan to use. Never use a carried path without authorization.
+Use the exact target explicitly authorized for writeback. If none was named, list the candidates below and ask which Plan to use. Never use a carried reference without authorization.
 
 `NO_PLAN` → keep the approved images and skip Plan writeback.
 
@@ -268,7 +268,7 @@ For a successful, nonempty list, show each exact reference with its parsed `plan
 and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 
-For the authorized path or the chosen candidate, strictly read that path with the block below.
+For the authorized reference or the chosen candidate, strictly read that reference with the block below.
 
 ```bash
 PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" \
@@ -281,18 +281,18 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
 **Handle query and read failures by the current task's dependency on the Plan.**
-A non-zero exit ends that query or read. Report the actual diagnostic and failing path; preserve
-the non-zero result. Discard partial paths from a failed project query and malformed content. Do not relabel errors
+A non-zero exit ends that query or read. Report the actual diagnostic and failing reference; preserve
+the non-zero result. Discard partial references from a failed project query and malformed content. Do not relabel errors
 as `NO_PLAN` or automatically select another Plan.
 - If the Plan is optional material, skip it and continue the consumer's existing independent work.
   Ask only for missing information needed to carry out the direct request.
 - If the Plan is required for the current work, stop only the steps that depend on it and continue
   independent work. Preserve the confirmed requirement and exact target. A read failure does not
   release an already adopted primary Plan's requirement.
-Apply this rule to explicit paths, upstream handoffs and default discovery alike.
+Apply this rule to explicit references, upstream handoffs and default discovery alike.
 
-For independent work that has not adopted a Plan, use the consumer's existing empty path, null or
-none fields and skip Plan-dependent checks, reports and writebacks. Keep the failing path in the
+For independent work that has not adopted a Plan, use the consumer's existing empty reference, null or
+none fields and skip Plan-dependent checks, reports and writebacks. Keep the failing reference in the
 diagnostic only; it is not a usable Plan binding.
 
 Only retain a snapshot for the Plan this task adopts.

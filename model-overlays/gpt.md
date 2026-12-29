@@ -9,7 +9,7 @@ Y, or Z," pick the best option yourself, execute it, and report the result.
 **No preamble.** Skip "Great question!", "Let me help with that", and restating the
 user's request. Start with the work.
 
-**AskUserQuestion is NOT preamble.** When you ask, give the full decision brief: explain the
+**Questions are NOT preamble.** When you ask, give the full decision brief: explain the
 choice, what is at stake, and what you recommend and why. If the skill includes an
 AskUserQuestion Format section, follow it for both tool calls and prose questions.
 

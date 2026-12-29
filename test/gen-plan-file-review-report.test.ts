@@ -49,7 +49,6 @@ describe("gen-plan-file-review-report", () => {
         expect(output).toContain("Include the link even with zero reviews; keep Runs at 0 and Status at not run in that case.");
         expect(output).toContain("Read an existing CASE before including its link. Report a mismatched reference, a missing referenced CASE, or an actual read failure. Leave the Plan unchanged rather than dropping the reference or choosing another CASE.");
         expect(output).toContain("Use the selected `PLAN_SNAPSHOT.body` to check the existing report reference");
-        expect(output).toContain("Use the returned `parax-case://<slug>/<plan_key>` reference verbatim");
         expect(output).toContain("the Plan key as the link label.");
     });
     test("generic verdict selects clean ledger records", () => {
@@ -90,7 +89,6 @@ describe("gen-plan-file-review-report", () => {
         expect(autoplan).toContain('"{issues_found} issues, {unresolved} unresolved"');
         expect(autoplan).toContain("Do not invent scores or decision counts for Autoplan records");
         expect(output).toContain("use the matching standalone or Autoplan field set above");
-        expect(output).toContain("parax-case://<slug>/<plan_key>");
         expect(output).toContain("with the selected Plan key, complete body and project slug");
         expect(output).toContain("Use the returned `parax-case://<slug>/<plan_key>` reference verbatim");
         expect(output).not.toContain("cases/<plan-stem>/CASE.md");
@@ -120,7 +118,9 @@ rm() {
 }
 ${block}`], {
             encoding: "utf8",
-            env: {...process.env, PARAX_ROOT: "/fixture", PLAN_FILE: "/plan", PLAN_TEMP: "/stage", REPORT_TEMP: "/body", REPORT_PLAN_TEMP: "/stage", REVIEW_REPORT_TEMP: "/body"},
+            env: {PATH: process.env.PATH, PARAX_ROOT: "/fixture", PLAN_FILE: "/plan", ...(skill === "plan-review"
+                ? {REPORT_PLAN_TEMP: "/stage", REVIEW_REPORT_TEMP: "/body"}
+                : {PLAN_TEMP: "/stage", REPORT_TEMP: "/body"})},
         });
         expect(child.status, child.stderr).toBe(0);
         expect(child.stdout).toContain("snapshot");

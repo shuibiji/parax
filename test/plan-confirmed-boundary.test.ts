@@ -219,7 +219,7 @@ describe("confirmed Plan workflow", () => {
         expect(output).toContain("`timeout` means the call timed out");
         expect(output).toContain("`no_content` means it returned no review text");
         expect(output).toContain("Use `reason` and `stderr_tail` for diagnostics");
-        expect(output).toContain("If there is no adapter JSON, report the original prompt or Bash error");
+        expect(output).toContain("If there is no adapter JSON, report the original prompt or shell error");
         expect(output).toContain(`SECOND OPINION (${local} subagent):`);
         expect(output).toContain("Keep at most one usable result");
         expect(output).toContain("never treat the reviewer's opinion as the user's decision");

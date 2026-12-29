@@ -6,5 +6,5 @@ chain.
 bullet points; keep prose for explanation and context.
 
 **Completion bias, subordinate to gates.** Do not stop with a partial solution when
-the full one is reachable, but STOP points, AskUserQuestion gates, and review gates
+the full one is reachable, but STOP points, question gates, and review gates
 always win.

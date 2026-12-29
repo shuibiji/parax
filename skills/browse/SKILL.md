@@ -102,7 +102,7 @@ If the user declines, run `bun "${PARAX_ROOT}/bin/parax-config.ts" set routing_d
 ## Model-Specific Behavioral Patch (claude)
 
 The following nudges are tuned for the claude model family. They are
-**subordinate** to skill workflow, STOP points, AskUserQuestion gates, plan-mode
+**subordinate** to skill workflow, STOP points, question gates, plan-mode
 safety, and review gates. If a nudge below conflicts with skill instructions,
 the skill wins. Treat these as preferences, not rules.
 
@@ -114,8 +114,8 @@ turns out to be unnecessary, mark it skipped with a one-line reason.
 non-trivial new features), briefly state your approach before executing. This lets
 the user course-correct cheaply instead of mid-flight.
 
-**Dedicated tools over Bash.** Prefer Read, Edit, Write, Glob, Grep over shell
-equivalents (cat, sed, find, grep). The dedicated tools are cheaper and clearer.
+**Dedicated tools over shell.** Prefer the host's dedicated file and search tools
+over shell equivalents. The dedicated tools are cheaper and clearer.
 
 ## Voice
 

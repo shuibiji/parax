@@ -3,12 +3,40 @@
  */
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {RESOLVERS} from "../scripts/resolvers";
 import {genReviewDashboard} from "../scripts/resolvers/gen-review-dashboard.ts";
 
 describe("gen-review-dashboard", () => {
+    test("discovers the five dashboard consumers", () => {
+        const root = join(import.meta.dir, "..");
+        const templates = new Bun.Glob("skills/**/*.md.tmpl").scanSync({cwd: root});
+        const artifacts = [...templates].filter(rel => readFileSync(join(root, rel), "utf8").includes("{{REVIEW_DASHBOARD}}"))
+            .map(rel => rel.replace(/\.tmpl$/, "")).sort();
+        expect(artifacts).toEqual([
+            "skills/plan-case-review/sections/review-sections.md",
+            "skills/plan-design-review/sections/review-sections.md",
+            "skills/plan-eng-review/sections/review-sections.md",
+            "skills/plan-review/sections/review-sections.md",
+            "skills/ship/SKILL.md",
+        ]);
+    });
+
+    test("the resolver registry returns the unwrapped dashboard", () => {
+        const viaRegistry = RESOLVERS["REVIEW_DASHBOARD"]!({
+            skillName: "ship",
+            tier: 2,
+            runtimeRootVar: "${PARAX_ROOT}",
+            binDir: "${PARAX_ROOT}/bin/",
+            model: "claude",
+            hostName: "claude",
+        });
+        expect(viaRegistry, "Resolver registry changed the dashboard output")
+            .toBe(genReviewDashboard("ship"));
+    });
+
     test("generic CASE checks use the actual independent body and current visual targets", () => {
         const output = genReviewDashboard("ship");
         expect(output).toContain("parax-case://<slug>/<plan_key>");
@@ -52,22 +80,24 @@ describe("gen-review-dashboard", () => {
         const output = genReviewDashboard("design-review").replace(/\s+/g, " ");
         expect(output).toContain("None grants ship clearance");
         expect(output).toContain("Design, Case, external review and Outside Voice records are displayed only; none of them grants or blocks clearance.");
-        expect(output).toContain("returns a validated empty array when the optional ledger family is absent");
-        expect(output).toContain("A non-zero exit means an existing ledger is malformed, ambiguous, or unreadable: STOP and report the concrete error.");
+        expect(output).toContain("returns a validated empty array when there are no records for this project");
+        expect(output).toContain("On any non-zero exit, STOP and report the original command error.");
     });
 
     test("reads existing history scoped to the current Plan or this branch's unbound rows", () => {
         const output = genReviewDashboard("ship").replace(/\s+/g, " ");
         expect(output).toContain('For a standalone `review`, `plan: "none"` means the record is not bound to a Plan.');
         expect(output).toContain("with a current Plan, keep only records whose `plan` matches its basename");
+        expect(output).toContain("these carry NO `plan` field; they are branch-scoped by nature");
         expect(output).toContain("Without a current Plan, keep only this branch's records without a Plan binding.");
         expect(output).toContain("If the most recent record for a type has a `via` field, append it to the status label in parentheses.");
     });
 
     test("generic table merges same-kind reviews and marks only Eng Review required", () => {
         const output = genReviewDashboard("ship").replace(/\s+/g, " ");
-        const rows = [...genReviewDashboard("ship").matchAll(/^\| ([^|]+?)\s*\|\s*\d+\s*\|[^|]+\|[^|]+\|\s*(YES|no)\s*\|$/gm)];
-        expect(rows.map((row) => [row[1]!.trim(), row[2]])).toEqual([
+        const rows = genReviewDashboard("ship").split(/^\|[-|]+\|$/m)[1]!.split("\n+")[0]!.trim().split("\n")
+            .map(line => line.match(/^\| ([^|]+?)\s*\|\s*\d+\s*\|[^|]+\|[^|]+\|\s*(YES|no)\s*\|$/)?.slice(1));
+        expect(rows).toEqual([
             ["Eng Review", "YES"], ["Plan Review", "no"], ["Design Review", "no"], ["Plan Case Review", "no"],
             ["Adversarial", "no"], ["Outside Voice", "no"],
         ]);

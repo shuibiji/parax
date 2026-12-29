@@ -84,6 +84,7 @@ ${block}`], {env: {...process.env, PARAX_STATE_ROOT: root}, encoding: "utf8"});
     test("leaves batch publication to TypeScript", () => {
         expect(publication).toContain("one ordered batch in `parax_phase_tasks`");
         expect(publication).toContain("strictly reads the supplied complete Plan task source");
+        expect(publication).toContain("Publication returns only the run ID; `read` returns `metadata.kind=phase-complete` and `task_count:0`.");
     });
 
     test("stages standalone design tasks through the shared Plan writer", () => {
@@ -103,7 +104,7 @@ ${block}`], {env: {...process.env, PARAX_STATE_ROOT: root}, encoding: "utf8"});
     test.each(["plan-design-review", "plan-case-review", "plan-eng-review"])("matches the %s delivery read to its publication and retained tasks", (phase) => {
         const text = genPhaseTasksPublish(phase).replace(/\s+/g, " ");
         expect(text).toContain(`publish '${phase}' "$PLAN_FILE" "$PLAN_FILE"`);
-        expect(text).toContain('read "$PHASE_TASKS_FILE"');
+        expect(text).toContain('read "$PHASE_TASKS_RUN_ID"');
         expect(text).toMatch(/`path` \(run ID\) to the publish receipt/i);
         expect(text).toContain("`source_finding`");
         expect(text).toContain("evidence from the time of publication");
@@ -147,7 +148,7 @@ ${block}`], {env: {...process.env, PARAX_STATE_ROOT: root}, encoding: "utf8"});
         expect(genPhaseTasksPublish("plan-review")).toContain("publish 'plan-review'");
         expect(genPhaseTasksPublish("plan-design-review")).toContain("publish 'plan-design-review'");
         expect(genPhaseTasksPublish("plan-case-review")).toContain("publish 'plan-case-review'");
-        expect(genPhaseTasksPublish("plan-case-review")).toContain('read "$PHASE_TASKS_FILE"');
+        expect(genPhaseTasksPublish("plan-case-review")).toContain('read "$PHASE_TASKS_RUN_ID"');
         expect(genTasksSectionEmit("plan-case-review")).toContain("No new tasks from plan-case-review.");
         expect(() => genTasksSectionEmit()).toThrow();
         expect(() => genTasksSectionEmit("unknown-phase")).toThrow();
@@ -177,6 +178,8 @@ describe("TASKS_SECTION_AGGREGATE generator", () => {
     const output = genTasksSectionAggregate();
 
     test("previews only the retained inputs without publishing phase artifacts", () => {
+        expect(output).toContain("Run the following in one shell call:");
+        expect(output).not.toContain("Bash call");
         expect(output).toContain('aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "${PHASE_INPUTS[@]}"');
         expect(output).not.toMatch(/parax-phase-tasks\.ts" publish/);
         expect(output).toContain("implementationTasks");

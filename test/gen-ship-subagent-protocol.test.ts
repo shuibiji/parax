@@ -24,6 +24,15 @@ describe("genShipSubagentProtocol", () => {
         }
     });
 
+    test.each(["claude", "codex", "agy"])("%s checks current-workspace dispatch before either audit", (host) => {
+        for (const kind of ["coverage", "completion"]) {
+            const text = genShipSubagentProtocol(context(host), `${kind}-dispatch`).replace(/\s+/g, " ");
+            expect(text).toContain("Use the current workspace only. Do not use worktree or remote isolation or create a worktree.");
+            expect(text).toContain("If same-workspace dispatch is unavailable, use the inline fallback without calling the tool.");
+            expect(text.includes("foreground")).toBe(host === "claude");
+        }
+    });
+
     test("defaults to Claude for all five fragments when the host is omitted", () => {
         const claude = context("claude");
         const defaultContext = {...claude};
@@ -37,15 +46,16 @@ describe("genShipSubagentProtocol", () => {
         const ctx = context("claude");
         for (const fragment of ["coverage-dispatch", "completion-dispatch"]) {
             const output = genShipSubagentProtocol(ctx, fragment).replace(/\s+/g, " ");
-            expect(output).toContain("foreground, current-workspace execution using `subagent_type: \"general-purpose\"`. Do not use worktree or remote isolation");
-            expect(output).toContain("If the Agent tool schema requires isolation, same-workspace dispatch is unavailable; follow the inline fallback below.");
+            expect(output).toContain("foreground, current-workspace execution using `subagent_type: \"general-purpose\"`.");
+            expect(output.match(/Do not use worktree or remote isolation/g)).toHaveLength(1);
+            expect(output).toContain("If the Agent tool schema requires isolation, same-workspace dispatch is unavailable.");
         }
         const coverage = genShipSubagentProtocol(ctx, "coverage-dispatch").replace(/\s+/g, " ");
         expect(coverage).not.toContain("generated tests and commits must land on the current business branch");
-        expect(coverage).toContain("generated tests must stay in the current workspace for the parent to commit.");
+        expect(coverage).toContain("Generated tests must stay in the current workspace for the parent to commit.");
         expect(coverage).toContain("the audit runs in a fresh context window and the parent sees only the conclusion, not intermediate file reads.");
         expect(genShipSubagentProtocol(ctx, "completion-dispatch").replace(/\s+/g, " "))
-            .toContain("the subagent reads the plan and referenced code in a fresh context and the parent receives only the conclusion.");
+            .toContain("the subagent uses the supplied Plan snapshot and reads the referenced code in a fresh context and the parent receives only the conclusion.");
         expect(genShipSubagentProtocol(ctx, "coverage-collect")).toBe("");
         expect(genShipSubagentProtocol(ctx, "completion-collect")).toBe("");
         expect(genShipSubagentProtocol(ctx, "completion-standalone")).toBe("do **not** call an Agent for Step 8");

@@ -52,15 +52,15 @@ describe("shared project Plan selection prose", () => {
 
     test("handles query and read failures according to the task's Plan dependency", () => {
         expect(prose).toContain("A non-zero exit ends that query or read");
-        expect(prose).toContain("Report the actual diagnostic and failing path");
+        expect(prose).toContain("Report the actual diagnostic and failing reference");
         expect(prose).toContain("preserve the non-zero result");
-        expect(prose).toContain("Discard partial paths from a failed project query and malformed content");
+        expect(prose).toContain("Discard partial references from a failed project query and malformed content");
         expect(prose).toContain("Do not relabel errors as `NO_PLAN` or automatically select another Plan");
         expect(prose).toContain("If the Plan is optional material, skip it and continue the consumer's existing independent work");
         expect(prose).toContain("Ask only for missing information needed to carry out the direct request");
         expect(prose).toContain("If the Plan is required for the current work, stop only the steps that depend on it and continue independent work");
         expect(prose).toContain("A read failure does not release an already adopted primary Plan's requirement");
-        expect(prose).toContain("Apply this rule to explicit paths, upstream handoffs and default discovery alike");
+        expect(prose).toContain("Apply this rule to explicit references, upstream handoffs and default discovery alike");
         expect(prose).not.toContain("STOP and report the parser error");
         expect(prose).not.toContain("An explicit or carried path that cannot be read is an error. STOP");
     });
@@ -70,14 +70,14 @@ describe("shared project Plan selection prose", () => {
         expect(prose).toContain("The standalone and skip exits apply only when this task may proceed without a Plan");
         expect(prose).toContain("If this task explicitly requires a Plan and none is available, stop only its Plan-dependent steps");
         expect(prose).toContain("For independent work that has not adopted a Plan");
-        expect(prose).toContain("use the consumer's existing empty path, null or none fields");
+        expect(prose).toContain("use the consumer's existing empty reference, null or none fields");
         expect(prose).toContain("skip Plan-dependent checks, reports and writebacks");
-        expect(prose).toContain("Keep the failing path in the diagnostic only");
+        expect(prose).toContain("Keep the failing reference in the diagnostic only");
     });
 
     test("asks for a choice only when the listing succeeds and returns candidates", () => {
         expect(prose).toContain("It lists only project references, titles and Problem Statements in descending key timestamp order");
-        expect(prose).toContain("Discard partial paths from a failed project query and malformed content.");
+        expect(prose).toContain("Discard partial references from a failed project query and malformed content.");
         expect(prose).toContain("If the block returns `NO_PLAN`, follow this mode's no-plan action above. A list is not a selected snapshot.");
         expect(prose).toContain("For a successful, nonempty list, show each exact reference");
     });

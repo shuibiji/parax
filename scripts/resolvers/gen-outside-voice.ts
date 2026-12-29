@@ -57,7 +57,7 @@ findings do not change formal state.
 Set \`outsideVoice\` to \`null\` when the pass is disabled or neither permitted attempt is usable. Otherwise retain host, agent, the actual
 \`source\` (\`<agent>-only\` or \`subagent-only\`), distinct \`findings\` count, and
 \`consensus_confirmed: 0\` and \`consensus_disagree: 0\` for the Phase 6 strict transaction. \`unavailable\` is display-only and must
-not be persisted as an Outside Voice record.
+not be persisted as an Outside Voice record. Omit \`agent\` if there is no preflight receipt or the receipt has no \`agent\`.
 
 ---`;
     }
@@ -66,7 +66,7 @@ not be persisted as an Outside Voice record.
 
 **Ledger record.** After handling the usable result, append one Plan-bound machine record.
 If no outside result is usable, do not write this record. Substitute the preflight agent, actual single source and
-the number of distinct substantive findings shown to the user; both consensus counts are zero.
+the number of distinct substantive findings shown to the user; both consensus counts are zero. Omit \`agent\` if there is no preflight receipt or the receipt has no \`agent\`.
 
 \`\`\`bash
 echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>","phase":"${ctx.skillName}","host":"${host}","agent":"<agent>","source":"<agent>-only|subagent-only","findings":N,"consensus_confirmed":0,"consensus_disagree":0}' | bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write

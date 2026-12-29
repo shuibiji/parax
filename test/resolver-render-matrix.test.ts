@@ -100,11 +100,13 @@ describe("template and host render matrix", () => {
             const quote = prompt.match(/^> You are[\s\S]*?^> a count object:.*$/m)![0];
             expect(quote).toContain("> ### Output");
             expect(quote.split("\n").every(line => line.startsWith(">"))).toBe(true);
-            const script = quote.replace(/^> ?/gm, "").match(/~~~bash\n([\s\S]*?)\n~~~/)?.[1];
+            expect(quote).toContain("`<comparison-ref>`");
             const review = renderTemplate("{{REVIEW_COMPLETION_AUDIT}}", "review", getHostConfig(hostName));
-            expect(script).toBe(review.match(/```bash\n(DIFF_BASE=[\s\S]*?)\n```/)![1]);
-            const syntax = Bun.spawnSync(["bash", "-n", "-c", script!]);
-            expect(syntax.exitCode, syntax.stderr.toString()).toBe(0);
+            for (const audit of [quote, review]) {
+                expect(audit).toContain('`git diff "$DIFF_BASE" -p`');
+                expect(audit).toContain('`git log "$DIFF_BASE"..HEAD --oneline`');
+                expect(audit).not.toContain("DIFF_BASE=$(");
+            }
             expect(prompt).not.toMatch(/Gate Logic|parax-todos\.ts|AskUserQuestion/);
             const start = section.indexOf("**On success, including inline success:**");
             const failure = section.indexOf("**If the inline fallback ALSO fails**");

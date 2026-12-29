@@ -179,7 +179,7 @@ examples, read `${PARAX_ROOT}/docs/askuserquestion-cjk.md`.
 ## Model-Specific Behavioral Patch (claude)
 
 The following nudges are tuned for the claude model family. They are
-**subordinate** to skill workflow, STOP points, AskUserQuestion gates, plan-mode
+**subordinate** to skill workflow, STOP points, question gates, plan-mode
 safety, and review gates. If a nudge below conflicts with skill instructions,
 the skill wins. Treat these as preferences, not rules.
 
@@ -191,8 +191,8 @@ turns out to be unnecessary, mark it skipped with a one-line reason.
 non-trivial new features), briefly state your approach before executing. This lets
 the user course-correct cheaply instead of mid-flight.
 
-**Dedicated tools over Bash.** Prefer Read, Edit, Write, Glob, Grep over shell
-equivalents (cat, sed, find, grep). The dedicated tools are cheaper and clearer.
+**Dedicated tools over shell.** Prefer the host's dedicated file and search tools
+over shell equivalents. The dedicated tools are cheaper and clearer.
 
 ## Voice
 
@@ -263,7 +263,7 @@ For each durable decision, send one JSON object to the writer on stdin. Set `sou
 {"decision":"...","rationale":"...","alternatives_considered":"...","scope":"repo","source":"<user|agent>","confidence":8}
 ```
 
-Use `scope:"branch"` for a decision that applies only to the current branch, or `scope:"issue"` with an explicit `issue` value for an issue-only decision. In the same Bash call, assign the exact serialized string to `DECISION_JSON`, then run:
+Use `scope:"branch"` for a decision that applies only to the current branch, or `scope:"issue"` with an explicit `issue` value for an issue-only decision. In the same shell call, assign the exact serialized string to `DECISION_JSON`, then run:
 
 ```bash
 printf '%s' "$DECISION_JSON" | bun "${PARAX_ROOT}/bin/parax-decision.ts" write
@@ -391,7 +391,7 @@ The readable key keeps the form
 `{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`. Use the recorded branch, not a substring of the key.
 Keep `PLAN_FILE` as this exact reference. It is not a filesystem path. A working `PLAN_TEMP` is a local file.
 
-An explicit or carried path that cannot be read is an error. Follow the failure handling below;
+An explicit or carried reference that cannot be read is an error. Follow the failure handling below;
 silently replacing it would act on a different requirement.
 
 ```bash
@@ -413,8 +413,8 @@ available, stop only its Plan-dependent steps. Continue other independent work.
 `NO_PLAN` → continue in standalone mode; no plan-scoped checks apply.
 
 When the default selects a Plan, check it before telling the user about it.
-Confirm that the parsed Problem Statement and goal match the current request or work. A filename,
-branch, timestamp, or mtime is not proof of relevance. If they match, tell the user the exact reference
+Confirm that the parsed Problem Statement and goal match the current request or work. A Plan key,
+branch, or update time is not proof of relevance. If they match, tell the user the exact reference
 and its parsed `planBase.sections.problemStatement` before continuing. This is a notice, not another
 approval gate. If they do not match, treat the result as `NO_PLAN` and follow the no-plan action
 above; do not open the candidate list.
@@ -434,7 +434,7 @@ For a successful, nonempty list, show each exact reference with its parsed `plan
 and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 
-For an explicit path, a carried path, or a path chosen from the candidate list, strictly read that path
+For an explicit reference, a carried reference, or a reference chosen from the candidate list, strictly read that reference
 with the block below. The default-selection block already returned its strict snapshot; retain it
 instead of running this block again.
 
@@ -449,18 +449,18 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
 **Handle query and read failures by the current task's dependency on the Plan.**
-A non-zero exit ends that query or read. Report the actual diagnostic and failing path; preserve
-the non-zero result. Discard partial paths from a failed project query and malformed content. Do not relabel errors
+A non-zero exit ends that query or read. Report the actual diagnostic and failing reference; preserve
+the non-zero result. Discard partial references from a failed project query and malformed content. Do not relabel errors
 as `NO_PLAN` or automatically select another Plan.
 - If the Plan is optional material, skip it and continue the consumer's existing independent work.
   Ask only for missing information needed to carry out the direct request.
 - If the Plan is required for the current work, stop only the steps that depend on it and continue
   independent work. Preserve the confirmed requirement and exact target. A read failure does not
   release an already adopted primary Plan's requirement.
-Apply this rule to explicit paths, upstream handoffs and default discovery alike.
+Apply this rule to explicit references, upstream handoffs and default discovery alike.
 
-For independent work that has not adopted a Plan, use the consumer's existing empty path, null or
-none fields and skip Plan-dependent checks, reports and writebacks. Keep the failing path in the
+For independent work that has not adopted a Plan, use the consumer's existing empty reference, null or
+none fields and skip Plan-dependent checks, reports and writebacks. Keep the failing reference in the
 diagnostic only; it is not a usable Plan binding.
 
 Only retain a snapshot for the Plan this task adopts.
@@ -579,9 +579,8 @@ Read the existing ledger and print a status table:
 bun "${PARAX_ROOT}/bin/parax-review-log.ts" read || exit $?
 ```
 
-The command returns a validated empty array when the optional ledger family is absent. A non-zero
-exit means an existing ledger is malformed, ambiguous, or unreadable: STOP and report the concrete
-error. Never turn that failure into an empty history or continue from partial records.
+The command returns a validated empty array when there are no records for this project. On any non-zero
+exit, STOP and report the original command error. Never turn that failure into an empty history or continue from partial records.
 
 The output is JSON records followed by a `---HEAD---` marker and the current HEAD
 commit hash. Parse the records BEFORE the marker as the ledger; take the line AFTER
@@ -1056,9 +1055,9 @@ Use `parax-version-bump` for deterministic version writes.
 - Apply Step 16 to the final content and disclose each unverified suite and its reason.
 - **Step 7 generates coverage tests.** They must pass before committing. Never commit
   failing tests.
-- **When the user requests Ship, deliver the review and PR URL.**
+- **When the user requests Ship, deliver the review and PR/MR URL.**
 
-_Capture learnings_: if you found something this session that will save time in a future session, record it. Choose the source and confidence that fit the evidence; the values below are examples. Pass the completed record to the command as one line of JSON:
+_Capture learnings_: follow the preamble's Operational Self-Improvement rules and record each reusable finding that would save at least five minutes in a future session. Choose the source and confidence that fit the evidence; the values below are examples. Pass the completed record to the command as one line of JSON:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-learning.ts" log <<'JSON'
@@ -1076,4 +1075,4 @@ skip this optional record, and continue independent work with the results alread
 **skill:** Keep the prefilled Skill name. It identifies where the learning came from; search does not match on it.
 **files:** Include the repository paths this learning refers to, or omit this field if there are none. Pruning flags references to files that no longer exist.
 **The bar:** log only real discoveries, not obvious facts or things the user already knows; the test is
-whether a future session would save time by knowing it. One real insight beats ten generic notes.
+whether it meets the same five-minute threshold. One real insight beats ten generic notes.
