@@ -4,36 +4,29 @@
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CONSUMERS = [
-    ["plan-case-review", "latest **complete** `read-revision` result", "Absent optional sources contribute nothing"],
-    ["implement", "Read all of `PLAN_SNAPSHOT.body`", "Optional nodes are not presence gates"],
-    ["review", "use `PLAN_SNAPSHOT.body` in full", "Optional nodes can be absent"],
+    ["plan-case-review", "## Read the sources and actual CASE", "latest **complete** `read-revision` result",
+        "`failureModes`, `engFailureModes`, `implementationTasks`", "Absent optional sources contribute nothing"],
+    ["implement", "**Formal Plan and task scope**", "Read all of `PLAN_SNAPSHOT.body`",
+        "`PLAN_SNAPSHOT.failureModes` describes requirement failures", "`PLAN_SNAPSHOT.engFailureModes` is the engineering evidence",
+        "Use `PLAN_SNAPSHOT.implementationTasks` with the full Plan", "Optional nodes are not presence gates"],
+    ["review", "### Current implementation and planning inputs", "use `PLAN_SNAPSHOT.body` in full",
+        "`failureModes` for requirement failures", "`engFailureModes` for engineering failures",
+        "`implementationTasks` for implementation", "Optional nodes can be absent"],
 ] as const;
 
 describe("typed Plan consumer contract", () => {
-    test("shared selection retains one complete typed durable Plan snapshot", () => {
-        const rules = genPlanSelectionPolicy("required").replace(/\s+/g, " ");
-        expect(rules).toContain('read-published "$PLAN_FILE"');
-        expect(rules).toContain("Retain that complete object as `PLAN_SNAPSHOT`");
-        expect(rules).toContain("use only its `body` and typed fields for this run");
-        expect(rules).toContain("Do not reopen the durable Plan, call a second node parser, rescan after selection");
-    });
-
-    for (const [skill, read, optional] of CONSUMERS) {
+    for (const [skill, heading, ...requirements] of CONSUMERS) {
         test(`${skill} consumes the full snapshot and distinguishes absent nodes from read failures`, () => {
             const product = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
-            expect(product).toContain(read);
-            for (const field of ["failureModes", "engFailureModes", "implementationTasks"]) {
-                expect(product).toMatch(new RegExp("`(?:PLAN_SNAPSHOT\\.)?" + field + "`"));
+            const section = product.split(heading)[1]!.split(/\n#{2,3} |\n2\. \*\*/)[0]!;
+            for (const requirement of requirements) {
+                expect(section).toContain(requirement);
             }
-            expect(product).toContain(optional);
             expect(product.replace(/\s+/g, " ")).toContain("Discard partial references from a failed project query and malformed content. Do not relabel errors as `NO_PLAN`");
             expect(product).not.toMatch(/\b(?:grep|awk|sed)\b[^\n]*(?:Failure Modes|Implementation Tasks)/);
-            expect(product).not.toContain("NO_FAILURE_MODES");
-            expect(product).not.toContain("NO_IMPLEMENTATION_TASKS");
         });
     }
 });

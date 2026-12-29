@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 归档安装产物可安全卸载并保留外部内容
+ * @fileoverview 验证归档安装产物可安全卸载并保留外部内容
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -14,7 +14,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 import {BROWSER_EXECUTABLE} from "./helpers/install-browser-locator.ts";
 import {inspectCodexHooks} from "../lib/platform/codex-hooks.ts";
 import {PACK_INSTALL_TIMEOUT_MS, packFixture} from "./helpers/fixture-dirs.ts";
@@ -57,6 +57,7 @@ let bothHome = "";
 let roundTripHome = "";
 let roundTripState = "";
 let previewPreservedRuntime = false;
+let previewSkills: string[] = [];
 let ownedHooksAfterRepeat = -1;
 let pluginHooksAfterRepeat = -1;
 let beforeHead = "";
@@ -128,7 +129,7 @@ function git(...args: string[]): string {
  * @returns 隔离环境变量
  */
 function isolatedEnv(targetHome = home, targetState = stateRoot): LifecycleEnvironment {
-    return lifecycleEnvironment(sandbox, {
+    const env = lifecycleEnvironment(sandbox, {
         HOME: targetHome,
         USERPROFILE: targetHome,
         LOCALAPPDATA: join(targetHome, "AppData", "Local"),
@@ -140,6 +141,8 @@ function isolatedEnv(targetHome = home, targetState = stateRoot): LifecycleEnvir
         PARAX_STATE_ROOT: targetState,
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
     });
+    env.PATH = [join(sandbox, "bin"), env.PATH].join(delimiter);
+    return env;
 }
 
 /**
@@ -153,6 +156,8 @@ type InstallState = {
     ownedHooks: number;
     codexHooks: {owned: number; expected: number};
     state: boolean;
+    claudeMcp: string;
+    codexMcp: string;
 };
 
 // 任何正常运行都不会产生的未测量状态
@@ -164,6 +169,8 @@ const UNMEASURED: InstallState = {
     ownedHooks: -1,
     codexHooks: {owned: -1, expected: -1},
     state: false,
+    claudeMcp: "",
+    codexMcp: "",
 };
 
 let afterFirstSetup = UNMEASURED;
@@ -222,6 +229,8 @@ function readInstallState(
         ownedHooks: ownedHookCount(join(targetHome, ".claude", "settings.json")),
         codexHooks: {owned, expected},
         state: existsSync(targetState),
+        claudeMcp: readFileSync(join(targetHome, ".claude.json"), "utf8"),
+        codexMcp: readFileSync(join(targetHome, ".codex/config.toml"), "utf8"),
     };
 }
 
@@ -249,6 +258,11 @@ beforeAll(() => {
         configDir, stateRoot, roundTripState, installRoot, packDir, cwd,
     ]) {
         mkdirSync(dir, {recursive: true});
+    }
+    const bin = join(sandbox, "bin");
+    mkdirSync(bin);
+    for (const host of ["claude", "agy"]) {
+        writeFileSync(join(bin, host), "#!/bin/sh\nexit 1\n", {mode: 0o755});
     }
     mkdirSync(join(roundTripHome, ".codex"), {recursive: true});
     writeFileSync(join(roundTripHome, ".claude.json"), EXTERNAL_CLAUDE_MCP);
@@ -422,6 +436,7 @@ beforeAll(() => {
         pluginHooksAfterRepeat = Object.values(pluginHooks.hooks ?? {}).flat().length;
         previewResult = run([cli, "uninstall", "--keep-state"], cwd, isolatedEnv(), "n\n");
         previewPreservedRuntime = existsSync(join(home, ".parax", "runtimes", "claude"));
+        previewSkills = registeredSkills(join(configDir, "skills"), true);
         uninstallResult = run([cli, "uninstall", "--force", "--keep-state"], cwd, isolatedEnv());
     }
 
@@ -445,6 +460,7 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
         expect(previewResult.stdout).toContain(join(home, ".parax", "runtimes", "claude"));
         expect(previewResult.stdout).toContain("Uninstall cancelled");
         expect(previewPreservedRuntime).toBe(true);
+        expect(previewSkills).toContain("parax");
         expect(uninstallResult.exitCode, `${uninstallResult.stdout}\n${uninstallResult.stderr}`).toBe(0);
         expect(existsSync(join(installedPackage, "package.json"))).toBe(true);
     });
@@ -460,13 +476,13 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
 
     test("uninstall removes runtime, owned skills, and owned hooks", () => {
         expect(existsSync(join(home, ".parax", "runtimes", "claude"))).toBe(false);
-        expect(existsSync(join(configDir, "skills", "parax"))).toBe(false);
+        expect(registeredSkills(join(configDir, "skills"), true)).not.toContain("parax");
         const settings = JSON.parse(readFileSync(join(configDir, "settings.json"), "utf8")) as {
             theme?: string;
-            hooks?: Record<string, Array<{hooks?: Array<{command?: string}>}>>;
+            hooks?: Record<string, Array<{hooks?: Array<{type?: string; command?: string}>}>>;
         };
         expect(settings.theme).toBe("dark");
-        expect(settings.hooks?.Stop).toHaveLength(1);
+        expect(settings.hooks?.Stop).toEqual([{hooks: [{type: "command", command: "/company/stop"}]}]);
         expect(Object.values(settings.hooks ?? {}).flat().some((entry) => entry.hooks?.some(hook => hook.command?.match(/\/(?:hosts\/claude\/hooks|hooks\/claude)\//))))
             .toBe(false);
     });
@@ -485,8 +501,8 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
     });
 
     test("setup refuses to claim a foreign runtime at the selected host path", () => {
-        expect(foreignSetupResult.exitCode).not.toBe(0);
-        expect(foreignSetupResult.stderr).toContain("foreign");
+        expect(foreignSetupResult.exitCode).toBe(1);
+        expect(foreignSetupResult.stderr).toContain("refusing to replace foreign codex runtime");
         expect(readFileSync(
             join(foreignHome, ".parax", "runtimes", "codex", "foreign-sentinel"),
             "utf8",
@@ -497,7 +513,7 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
     });
 
     test("setup refuses an exact-name foreign Claude skill before creating a runtime", () => {
-        expect(foreignClaudeSkillResult.exitCode).not.toBe(0);
+        expect(foreignClaudeSkillResult.exitCode).toBe(1);
         expect(foreignClaudeSkillResult.stderr).toContain("foreign legacy Claude skill");
         expect(readFileSync(
             join(foreignClaudeSkillHome, ".claude", "skills", "parax-plan", "SKILL.md"),
@@ -520,7 +536,7 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
     });
 
     test("setup refuses an exact-name foreign Codex skill before creating a runtime", () => {
-        expect(foreignCodexSkillResult.exitCode).not.toBe(0);
+        expect(foreignCodexSkillResult.exitCode).toBe(1);
         expect(foreignCodexSkillResult.stderr).toContain("foreign Codex skill");
         expect(readFileSync(
             join(foreignCodexSkillHome, ".codex", "skills", "parax-plan", "SKILL.md"),
@@ -533,7 +549,7 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
         expect(failedSettingsUninstall.exitCode).not.toBe(0);
         expect(`${failedSettingsUninstall.stdout}\n${failedSettingsUninstall.stderr}`)
             .toContain("incomplete");
-        expect(failedSettingsUninstall.stdout).not.toContain("parax uninstalled");
+        expect(failedSettingsUninstall.stdout).not.toContain("ParaX runtime integration uninstalled.");
         expect(existsSync(join(failedSettingsHome, ".parax", "runtimes", "claude"))).toBe(false);
         expect(readFileSync(
             join(failedSettingsHome, ".claude", "settings.json"),
@@ -546,7 +562,7 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
         const plugin = join(failedRemovalHome, ".claude", "skills", "parax");
         expect(failedRemovalUninstall.stderr).toContain(`could not remove ${plugin}`);
         expect(failedRemovalUninstall.stderr).toContain("incomplete: 1 operation(s) failed");
-        expect(failedRemovalUninstall.stdout).not.toContain("parax uninstalled");
+        expect(failedRemovalUninstall.stdout).not.toContain("ParaX runtime integration uninstalled.");
         expect(lstatSync(plugin).isSymbolicLink()).toBe(true);
         expect(existsSync(join(failedRemovalHome, ".parax", "runtimes", "claude"))).toBe(false);
     });
@@ -576,7 +592,6 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
         expect(afterFirstSetup.claudeSkills).toEqual(["parax"]);
         expect(afterFirstSetup.codexSkills).toHaveLength(29);
         expect(afterFirstSetup.codexSkills).toContain("parax-codex");
-        expect(afterFirstSetup.codexSkills.every((name) => name.startsWith("parax-"))).toBe(true);
         expect(afterFirstSetup.codexSkills).toContain("parax-plan");
         expect(afterFirstSetup.codexSkills).toContain("parax-review");
         expect(afterFirstSetup.codexSkills).toContain("parax-ship");
@@ -597,10 +612,10 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
         expect(roundTripFirstSetup.exitCode).toBe(0);
         expect(roundTripUninstall.exitCode).toBe(0);
         expect(roundTripReinstall.exitCode).toBe(0);
-        expect(readFileSync(join(roundTripHome, ".claude.json"), "utf8"))
-            .toBe(EXTERNAL_CLAUDE_MCP);
-        expect(readFileSync(join(roundTripHome, ".codex", "config.toml"), "utf8"))
-            .toBe(EXTERNAL_CODEX_MCP);
+        for (const installed of [afterFirstSetup, afterFullUninstall, afterReinstall]) {
+            expect(installed.claudeMcp).toBe(EXTERNAL_CLAUDE_MCP);
+            expect(installed.codexMcp).toBe(EXTERNAL_CODEX_MCP);
+        }
     });
 
     test("setup after a full uninstall restores every host artifact", () => {

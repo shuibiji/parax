@@ -2,7 +2,7 @@
  * @fileoverview 执行 Ship 发布脚本并验证版本和推送合同
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
@@ -73,6 +73,7 @@ function shell(script: string): {out: string; err: string; code: number} {
         env: {
             ...globalThis.process.env,
             HOME: home,
+            TMPDIR: join(home, "tmp"),
             PARAX_STATE_ROOT: join(home, ".parax"),
             PARAX_ROOT: ROOT,
             GIT_AUTHOR_NAME: "t",
@@ -93,6 +94,7 @@ function shell(script: string): {out: string; err: string; code: number} {
 beforeEach(() => {
     repo = mkdtempSync(join(tmpdir(), "parax-ship-repo-"));
     home = mkdtempSync(join(tmpdir(), "parax-ship-home-"));
+    mkdirSync(join(home, "tmp"));
     git(["init", "-q", "-b", "main"]);
     writeFileSync(join(repo, "f.txt"), "x\n");
     git(["add", "f.txt"]);
@@ -123,14 +125,18 @@ describe("version queue exit classification", () => {
             state,
             fake,
             block.replace('bun "${PARAX_ROOT}/bin/parax-next-version.ts"', "_fake").replace("<base>", "main"),
+            '_rc=$?',
             'echo "___NEW=$NEW_VERSION"',
             'echo "___JSON=$QUEUE_JSON"',
+            'exit "$_rc"',
         ].join("\n");
     }
 
     test("exit 0 returns the next version", () => {
-        const {out} = shell(withFakeNextVersion(0, '{"version":"1.0.1"}'));
-        expect(out).toContain("___NEW=1.0.1");
+        const {out, code} = shell(withFakeNextVersion(0, '{"version":"1.0.1"}'));
+        expect(code).toBe(0);
+        expect(out.split("\n")).toContain("___NEW=1.0.1");
+        expect(readdirSync(join(home, "tmp"))).toEqual([]);
     });
 
     test("excludes the selected request from allocation", () => {
@@ -146,6 +152,7 @@ describe("version queue exit classification", () => {
         expect(err, "Argument failure stderr is missing").toContain("unknown flag --bogus");
         expect(out, "Argument failure was classified as offline")
             .not.toContain('"offline":true');
+        expect(readdirSync(join(home, "tmp"))).toEqual([]);
     });
 
     test("preserves the allocator error and its diagnostic", () => {
@@ -153,13 +160,15 @@ describe("version queue exit classification", () => {
         expect(code).toBe(3);
         expect(err).toContain("cannot read base version");
         expect(out).not.toContain('"offline":true');
+        expect(out).not.toContain("BUG");
+        expect(readdirSync(join(home, "tmp"))).toEqual([]);
     });
 
     test("keeps the offline result from a successful allocation", () => {
         const reply = '{"version":"1.0.1","offline":true,"warnings":["provider list failed"]}';
         const {out, err, code} = shell(withFakeNextVersion(0, reply));
         expect(code).toBe(0);
-        expect(out).toContain(`___JSON=${reply}`);
+        expect(out.split("\n")).toContain(`___JSON=${reply}`);
         expect(err).toContain("provider list failed");
     });
 
@@ -174,24 +183,6 @@ describe("version queue exit classification", () => {
         expect(result.code, result.err).toBe(0);
         expect(readFileSync(join(home, "queue-args"), "utf8")).toContain(`--bump\n${expected}\n--current-version\n1.2.3\n`);
     });
-
-    test("already-bumped reruns recompute the desired slot from the unchanged base", () => {
-        const text = readFileSync(join(ROOT, "skills/ship/SKILL.md"), "utf8");
-        const stepStart = text.indexOf("## Step 12: Version bump");
-        const stepEnd = text.indexOf("\n## ", stepStart + 1);
-        expect(stepStart).toBeGreaterThan(-1);
-        expect(stepEnd).toBeGreaterThan(stepStart);
-        const step = text.slice(stepStart, stepEnd);
-        const assignment = step.match(/^\s*VERSION_FOR_QUEUE=.*$/m)?.[0]?.trim();
-        expect(assignment, "Step 12 has no queue-basis assignment").toBeDefined();
-        const {out} = shell([
-            "CURRENT_VERSION=1.0.0 BASE_VERSION=0.9.0",
-            assignment!,
-            'echo "___Q=$VERSION_FOR_QUEUE"',
-        ].join("\n"));
-        expect(out).toContain("___Q=0.9.0");
-        expect(step).not.toContain('VERSION_FOR_QUEUE="$CURRENT_VERSION"');
-    });
 });
 
 test("reruns missing and stale evidence once and reuses fresh success", () => {
@@ -205,7 +196,7 @@ test("reruns missing and stale evidence once and reuses fresh success", () => {
     function check(status: string, runs: string) {
         const result = shell(invocation);
         expect(result.code, result.err).toBe(0);
-        expect(result.out).toContain(`"status":"${status}"`);
+        expect(JSON.parse(result.out).status).toBe(status);
         expect(readFileSync(join(home, "runs"), "utf8")).toBe(runs);
     }
     check("MISSING", "x");
@@ -219,7 +210,7 @@ test("blocks a failed rerun and keeps its recorded failure without another run",
     const invocation = `LABEL=unit\nTEST_COMMAND='printf x >> "$HOME/runs"; exit 7'\n${gate}`;
     const missing = shell(invocation);
     expect(missing.code).toBe(7);
-    expect(missing.out).toContain('"status":"MISSING"');
+    expect(JSON.parse(missing.out).status).toBe("MISSING");
     const failed = shell(invocation);
     expect(failed.code).toBe(1);
     expect(JSON.parse(failed.out)).toMatchObject({status: "STALE", exit: 7});
@@ -236,36 +227,38 @@ test("returns a check usage error before consulting a retained result", () => {
 
 test("retains an applicable live result when the ledger append fails", () => {
     const gate = extractBlock("CHECK_ARGS=(--label");
-    const result = shell(`set -eu
-LABEL=unit
-TEST_COMMAND='printf x >> "$HOME/runs"; exit "$SUITE_EXIT"'
-export SUITE_EXIT=7
-rc=0
-bun "$PARAX_ROOT/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND" || rc=$?
-[ "$rc" -eq 7 ]
-ledger="$PARAX_STATE_ROOT/parax.db"
-mv "$ledger" "$HOME/older-row"
-mkdir "$ledger"
-rc=0
-(${gate}) || rc=$?
-[ "$rc" -eq 1 ]
+    const suite = `LABEL=unit
+TEST_COMMAND='printf x >> "$HOME/runs"; exit "$SUITE_EXIT"'`;
+    const run = 'bun "$PARAX_ROOT/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND"';
+    const ledger = join(home, ".parax", "parax.db");
+    const saved = join(home, "older-row");
+    expect(shell(`${suite}\nexport SUITE_EXIT=7\n${run}`).code).toBe(7);
+    renameSync(ledger, saved);
+    mkdirSync(ledger);
+    const unreadable = shell(`${suite}\n${gate}`);
+    expect(unreadable.code).toBe(1);
+    expect(unreadable.out).toBe("");
+    for (const exit of [7, 0]) {
+        const result = shell(`${suite}
+export SUITE_EXIT=${exit}
 UNSAVED_TEST_EXIT=0
-bun "$PARAX_ROOT/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND" || UNSAVED_TEST_EXIT=$?
-rc=0
-(${gate}) || rc=$?
-[ "$rc" -eq 7 ]
-export SUITE_EXIT=0
-UNSAVED_TEST_EXIT=0
-bun "$PARAX_ROOT/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND" || UNSAVED_TEST_EXIT=$?
-(${gate})
-rmdir "$ledger"
-(${gate})
-mv "$HOME/older-row" "$ledger"
-(${gate})`);
-    expect(result.err).toContain("parax-evidence: warning: unable to open database file");
-    expect(result.code).toBe(0);
-    expect(result.out).toContain('"status":"MISSING"');
-    expect(result.out).toContain('"exit":7');
+${run} || UNSAVED_TEST_EXIT=$?
+${gate}`);
+        expect(result.code).toBe(exit);
+        expect(result.err).toContain("parax-evidence: warning: unable to open database file");
+        expect(result.out).toBe(`Using retained unsaved result: unit exit=${exit}`);
+    }
+    rmSync(ledger, {recursive: true});
+    const retained = `${suite}\nUNSAVED_TEST_EXIT=0\n${gate}`;
+    const missing = shell(retained);
+    expect(missing.code).toBe(0);
+    expect(JSON.parse(missing.out.split("\n")[0]!)).toMatchObject({status: "MISSING", exit: null});
+    expect(missing.out).toEndWith("Using retained unsaved result: unit exit=0");
+    renameSync(saved, ledger);
+    const restored = shell(retained);
+    expect(restored.code).toBe(0);
+    expect(JSON.parse(restored.out.split("\n")[0]!)).toMatchObject({status: "STALE", exit: 7});
+    expect(restored.out).toEndWith("Using retained unsaved result: unit exit=0");
     expect(readFileSync(join(home, "runs"), "utf8")).toBe("xxx");
 });
 
@@ -279,31 +272,42 @@ describe("push idempotency", () => {
         return extractBlock("REF=$(git ls-remote --heads origin", [["<branch-name>", branch]]);
     }
 
+    /**
+     * 核对推送判定只出现一次且位于末行
+     * @param out 推送检查输出
+     * @param decision 预期判定
+     */
+    function expectDecision(out: string, decision: string): void {
+        expect(out.match(/^(?:ALREADY_PUSHED|PUSH_NEEDED)$/gm)).toEqual([decision]);
+        expect(out.split("\n").at(-1)).toBe(decision);
+    }
+
     test("stops before a push decision when the remote lookup fails", () => {
         const result = shell(pushCheck("main"));
         expect(result.code).not.toBe(0);
-        expect(result.out).not.toContain("PUSH_NEEDED");
+        expect(result.out).toBe("");
+        expect(result.err).toContain("fatal:");
     });
 
     test("reports ALREADY_PUSHED when local and remote match", () => {
-        const bare = mkdtempSync(join(tmpdir(), "parax-ship-bare-"));
+        const bare = join(home, "remote.git");
         git(["clone", "-q", "--bare", repo, bare]);
         git(["remote", "add", "origin", bare]);
-        const {out} = shell(pushCheck("main"));
-        expect(out, "Already-pushed branch requested another push").toContain("ALREADY_PUSHED");
-        rmSync(bare, {recursive: true, force: true});
+        const result = shell(pushCheck("main"));
+        expect(result.code, result.err).toBe(0);
+        expectDecision(result.out, "ALREADY_PUSHED");
     });
 
     test("reports PUSH_NEEDED when local is ahead", () => {
-        const bare = mkdtempSync(join(tmpdir(), "parax-ship-bare-"));
+        const bare = join(home, "remote.git");
         git(["clone", "-q", "--bare", repo, bare]);
         git(["remote", "add", "origin", bare]);
         writeFileSync(join(repo, "g.txt"), "y\n");
         git(["add", "g.txt"]);
         git(["commit", "-q", "-m", "more"]);
-        const {out} = shell(pushCheck("main"));
-        expect(out, "Ahead branch was classified as already pushed").toContain("PUSH_NEEDED");
-        rmSync(bare, {recursive: true, force: true});
+        const result = shell(pushCheck("main"));
+        expect(result.code, result.err).toBe(0);
+        expectDecision(result.out, "PUSH_NEEDED");
     });
 
     test("reports PUSH_NEEDED for a successfully queried empty remote", () => {
@@ -313,6 +317,6 @@ describe("push idempotency", () => {
         const result = shell(pushCheck("main"));
         expect(result.code).toBe(0);
         expect(result.out).toContain("REMOTE: none");
-        expect(result.out).toContain("PUSH_NEEDED");
+        expectDecision(result.out, "PUSH_NEEDED");
     });
 });

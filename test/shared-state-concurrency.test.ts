@@ -14,8 +14,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
+import {skillDirectories} from "../scripts/gen-llms-txt.ts";
 import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
+import {BROWSER_EXECUTABLE} from "./helpers/install-browser-locator.ts";
 import {lifecyclePath} from "./helpers/lifecycle-isolation.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
@@ -40,15 +42,16 @@ interface RunResult {
  */
 function childEnv(): Record<string, string> {
   return {
-    PATH: lifecyclePath(sandbox),
+    PATH: lifecyclePath(sandbox).split(delimiter)
+      .filter(dir => !Bun.which("claude", {PATH: dir}) && !Bun.which("codex", {PATH: dir})).join(delimiter),
     CODEX_HOME: join(home, ".codex"),
     GEMINI_HOME: join(home, ".gemini"),
-    PARAX_BROWSER_EXECUTABLE_PATH: process.env.PARAX_BROWSER_EXECUTABLE_PATH,
+    PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
     HOME: home,
     TMPDIR: sandbox,
     PARAX_STATE_ROOT: stateRoot,
     CLAUDE_CONFIG_DIR: configDir,
-  } as Record<string, string>;
+  };
 }
 
 /**
@@ -58,7 +61,19 @@ function childEnv(): Record<string, string> {
  * @returns 子进程
  */
 function spawnCli(source: string, args: readonly string[]): ReturnType<typeof Bun.spawn> {
-  return Bun.spawn([process.execPath, source, ...args], {
+  // 子进程实际读取设置锁的持有者时通知测试
+  const probe = join(sandbox, "observe-lock.ts");
+  writeFileSync(probe, `import {mock} from "bun:test";
+    import * as fs from "node:fs";
+    const original = {...fs};
+    mock.module("node:fs", () => ({...original, readFileSync(path, ...args) {
+      const result = original.readFileSync(path, ...args);
+      if (path === ${JSON.stringify(join(configDir, "settings.json.lock", "owner.json"))}) {
+        original.writeFileSync(${JSON.stringify(join(sandbox, "waiting"))}, "ready");
+      }
+      return result;
+    }}));`);
+  return Bun.spawn([process.execPath, "--preload", probe, source, ...args], {
     cwd: sandbox,
     env: childEnv(),
     stdout: "pipe",
@@ -233,23 +248,22 @@ describe("Claude settings", () => {
     const release = holdLiveLock(settingsFile);
     const setup = spawnCli(SETUP_SOURCE, ["--host", "claude", "--quiet"]);
     const isDone = watchExit(setup);
-    const expectedSkills = readdirSync(join(ROOT, "skills"))
-      .filter((name) => existsSync(join(ROOT, "skills", name, "SKILL.md"))).length;
-
+    const expectedSkills = skillDirectories(join(ROOT, "skills")).map(entry => entry.name)
+      .filter(name => existsSync(join(ROOT, "skills", name, "SKILL.md"))).sort();
     const pluginSkills = join(configDir, "skills", "parax", "skills");
-    await waitFor(() => existsSync(join(home, ".parax", "setup.lock", "owner.json")));
-    await Bun.sleep(500);
-    const finishedWhileLocked = isDone();
-    const changedWhileLocked = readFileSync(settingsFile, "utf8") !== before;
-    const skillsCreatedWhileLocked = existsSync(pluginSkills);
-    release();
-    const result = await finish(setup);
-
-    expect(finishedWhileLocked, "setup ignored the live settings lock").toBe(false);
-    expect(changedWhileLocked, "setup rewrote settings before lock release").toBe(false);
-    expect(skillsCreatedWhileLocked, "setup installed skills before lock release").toBe(false);
+    let result: RunResult;
+    try {
+      await waitFor(() => existsSync(join(sandbox, "waiting")));
+      expect(existsSync(join(home, ".parax/setup.lock/owner.json"))).toBe(true);
+      expect(isDone(), "setup ignored the live settings lock").toBe(false);
+      expect(readFileSync(settingsFile, "utf8")).toBe(before);
+      expect(existsSync(pluginSkills)).toBe(false);
+    } finally {
+      release();
+      result = await finish(setup);
+    }
     expect(result.exitCode, result.stderr).toBe(0);
-    expect(readdirSync(pluginSkills).length).toBe(expectedSkills);
+    expect(readdirSync(pluginSkills).sort()).toEqual(expectedSkills);
     expect(statSync(settingsFile).ino).not.toBe(inodeBefore);
     expect(readFileSync(foreignTemp, "utf8")).toBe("foreign writer\n");
     const settings = JSON.parse(readFileSync(settingsFile, "utf8")) as typeof original;
@@ -284,16 +298,16 @@ describe("Claude settings", () => {
     const uninstall = spawnCli(UNINSTALL_SOURCE, ["--force", "--keep-state"]);
     const isDone = watchExit(uninstall);
 
-    await Bun.sleep(500);
-    const finishedWhileLocked = isDone();
-    const changedWhileLocked = readFileSync(settingsFile, "utf8") !== before;
-    const runtimeRemovedWhileLocked = !existsSync(runtime);
-    release();
-    const result = await finish(uninstall);
-
-    expect(finishedWhileLocked, "uninstall ignored the live settings lock").toBe(false);
-    expect(changedWhileLocked, "uninstall rewrote settings before lock release").toBe(false);
-    expect(runtimeRemovedWhileLocked, "uninstall removed targets before its settings transaction").toBe(false);
+    let result: RunResult;
+    try {
+      await waitFor(() => existsSync(join(sandbox, "waiting")));
+      expect(isDone(), "uninstall ignored the live settings lock").toBe(false);
+      expect(readFileSync(settingsFile, "utf8")).toBe(before);
+      expect(existsSync(runtime)).toBe(true);
+    } finally {
+      release();
+      result = await finish(uninstall);
+    }
     expect(result.exitCode, result.stderr).toBe(0);
     expect(existsSync(runtime)).toBe(false);
     expect(statSync(settingsFile).ino).not.toBe(inodeBefore);

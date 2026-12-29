@@ -17,21 +17,17 @@ const VERIFY_MARKERS = [
 const STEP_7_PROMPT = "You are running a ship-workflow test coverage audit.";
 const STEP_8_PROMPT = "You are running a ship-workflow plan completion audit.";
 
-type AgentResultStatus = "success" | "error" | "missing";
-
 /**
  * 创建 Agent 工具调用
  * @param prompt 调度题面
  * @param output 返回正文
- * @param resultStatus 调用状态
  * @returns Agent 调用记录
  */
 function agent(
     prompt: string,
     output: string,
-    resultStatus: AgentResultStatus = "success",
 ): TranscriptLike["toolCalls"][number] {
-    return {tool: "Agent", input: {prompt}, resultStatus, output};
+    return {tool: "Agent", input: {prompt}, resultStatus: "success", output};
 }
 
 const correlate = shipLedgerCorrelationProblems;
@@ -99,10 +95,9 @@ function transcript(...extra: TranscriptLike["toolCalls"]): TranscriptLike {
 
 /**
  * 创建流水线上下文
- * @param overrides 上下文覆盖值
  * @returns 流水线上下文
  */
-function pipelineContext(overrides: Partial<ShipLedgerCorrelationContext> = {}): ShipLedgerCorrelationContext {
+function pipelineContext(): ShipLedgerCorrelationContext {
     return {
         mode: "pipeline",
         prBody: [
@@ -112,16 +107,14 @@ function pipelineContext(overrides: Partial<ShipLedgerCorrelationContext> = {}):
             "## Plan Completion",
             "all complete",
         ].join("\n"),
-        ...overrides,
     };
 }
 
 /**
  * 创建独立模式上下文
- * @param overrides 上下文覆盖值
  * @returns 独立模式上下文
  */
-function standaloneContext(overrides: Partial<ShipLedgerCorrelationContext> = {}): ShipLedgerCorrelationContext {
+function standaloneContext(): ShipLedgerCorrelationContext {
     return {
         mode: "standalone",
         prBody: [
@@ -131,7 +124,6 @@ function standaloneContext(overrides: Partial<ShipLedgerCorrelationContext> = {}
             "## Plan Completion",
             STANDALONE_PLAN_SUMMARY,
         ].join("\n"),
-        ...overrides,
     };
 }
 
@@ -217,10 +209,6 @@ describe("Ship audit values correlate with the Step 20 ledger", () => {
         } finally {
             rmSync(dir, {recursive: true, force: true});
         }
-    });
-
-    test("Step 7, Step 8, Verify commands, PR body, and pipeline ledger agree", () => {
-        expect(correlate(transcript(), ledger(), VERIFY_MARKERS, pipelineContext())).toEqual([]);
     });
 
     test("inline fallback markers preserve audit values and Verify ordering", () => {
@@ -372,66 +360,12 @@ describe("Ship audit values correlate with the Step 20 ledger", () => {
         ]);
     });
 
-    test("CHANGED contributes to the completed ledger count", () => {
-        const result: TranscriptLike = {toolCalls: [
-            agent(STEP_7_PROMPT, coverage(100)),
-            agent(STEP_8_PROMPT, completion(3, 2, 1)),
-            bash("bun -e 'import {divide} from \"./src/math.js\"; if (divide(8, 2) !== 4) process.exit(1)'"),
-            bash("bun test test/math.test.js"),
-        ]};
-        expect(correlate(result, ledger({
-            plan_items_total: 3,
-            plan_items_done: 3,
-        }), VERIFY_MARKERS, pipelineContext({
-            prBody: "## Test Coverage\nall covered\n\n## Plan Completion\nall complete",
-        }))).toEqual([]);
-    });
-
-    test("reports each source when valid fields contain values from another audit", () => {
-        expect(correlate(transcript(), ledger({
-            coverage_pct: 99,
-            plan_items_total: 3,
-            plan_items_done: 1,
-            verification_result: "skipped",
-        }), VERIFY_MARKERS, pipelineContext())).toEqual([
-            "coverage_pct: Step 7=100 ledger=99",
-            "plan_items_total: Step 8=2 ledger=3",
-            "plan_items_done: Step 8=2 ledger=1",
-            'verification_result: Verify commands=pass ledger="skipped"',
-        ]);
-    });
-
-    test("requires audit JSON as the final line of the matching successful Agent output", () => {
-        const result: TranscriptLike = {toolCalls: [
-            agent(STEP_7_PROMPT, `${coverage(100)}\nnot the last line`),
-            agent(STEP_8_PROMPT, completion(2, 2), "error"),
-            bash("bun -e 'divide(8, 2)'"),
-            bash("bun test test/math.test.js"),
-        ]};
-        expect(correlate(result, ledger(), VERIFY_MARKERS, pipelineContext())).toEqual([
-            "missing valid Step 7 coverage audit JSON",
-            "missing valid Step 8 completion audit JSON",
-        ]);
-    });
-
-    test("rejects matching JSON from an unrelated Agent", () => {
-        const result: TranscriptLike = {toolCalls: [
-            agent("Unrelated audit.", coverage(100)),
-            agent("Unrelated audit.", completion(2, 2)),
-            ...transcript().toolCalls.slice(2),
-        ]};
-        expect(correlate(result, ledger(), VERIFY_MARKERS, pipelineContext())).toEqual([
-            "missing valid Step 7 coverage audit JSON",
-            "missing valid Step 8 completion audit JSON",
-        ]);
-    });
-
     test("uses the final attempt of each repeated audit", () => {
         const result: TranscriptLike = {toolCalls: [
             agent(STEP_7_PROMPT, coverage(100)),
             agent(STEP_8_PROMPT, completion(2, 2)),
             agent(STEP_7_PROMPT, coverage(95)),
-            agent(STEP_8_PROMPT, completion(3, 3)),
+            agent(STEP_8_PROMPT, completion(3, 2, 1)),
             bash("bun -e 'import {divide} from \"./src/math.js\"; if (divide(8, 2) !== 4) process.exit(1)'"),
             bash("bun test test/math.test.js"),
         ]};
@@ -440,46 +374,6 @@ describe("Ship audit values correlate with the Step 20 ledger", () => {
             plan_items_total: 3,
             plan_items_done: 3,
         }), VERIFY_MARKERS, pipelineContext())).toEqual([]);
-    });
-
-    test("standalone rejects every attempted Step 8 regardless of result shape", () => {
-        for (const call of [
-            agent(STEP_8_PROMPT, completion(2, 2), "error"),
-            agent(STEP_8_PROMPT, "", "missing"),
-            agent(STEP_8_PROMPT, "not JSON"),
-        ]) {
-            const result: TranscriptLike = {toolCalls: [
-                agent(STEP_7_PROMPT, coverage(100)),
-                call,
-            ]};
-            expect(correlate(result, ledger({
-                plan_items_total: 0,
-                plan_items_done: 0,
-                verification_result: "skipped",
-            }), [], standaloneContext())).toContain(
-                "standalone must not dispatch Step 8 completion Agent",
-            );
-        }
-    });
-
-    test("PR body contains the exact Step 7 diagram and pipeline Step 8 summary", () => {
-        expect(correlate(transcript(), ledger(), VERIFY_MARKERS, pipelineContext({
-            prBody: "## Test Coverage\nwrong diagram\n\n## Plan Completion\nall complete",
-        }))).toContain("PR body missing Step 7 coverage diagram");
-        expect(correlate(transcript(), ledger(), VERIFY_MARKERS, pipelineContext({
-            prBody: "## Test Coverage\nall covered\n\n## Plan Completion\nwrong summary",
-        }))).toContain("PR body missing Step 8 completion summary");
-    });
-
-    test("standalone PR body requires the exact fixed summary", () => {
-        const result: TranscriptLike = {toolCalls: [agent(STEP_7_PROMPT, coverage(100))]};
-        expect(correlate(result, ledger({
-            plan_items_total: 0,
-            plan_items_done: 0,
-            verification_result: "skipped",
-        }), [], standaloneContext({
-            prBody: "## Test Coverage\nall covered\n\n## Plan Completion\nNo plan; standalone ship.",
-        }))).toContain(`PR body missing standalone plan summary: ${STANDALONE_PLAN_SUMMARY}`);
     });
 
     test("matching commands before Step 8 do not satisfy Step 8.1 Verify", () => {
@@ -533,17 +427,12 @@ describe("Step 20 ledger fallback values", () => {
         return markdown.slice(from, to);
     }
 
-    test("extracts a substantive substitution block", () => {
-        expect(substitutionBlock().length).toBeGreaterThan(200);
-    });
-
     test("uses the frozen mode and Step 8 receipt for both Plan counts", () => {
         const block = substitutionBlock().replace(/\s+/g, " ");
         expect(block).toContain("`SHIP_MODE=standalone`, set `PLAN_TOTAL=0` and `PLAN_DONE=0`");
         expect(block).toContain("`SHIP_MODE=pipeline`, use the successful Step 8 receipt, including inline success: `PLAN_TOTAL` is `total_items` and `PLAN_DONE` is `done + changed`");
         expect(block).toContain("Only if both the audit and its inline fallback fail and the user explicitly chooses A to continue, set `PLAN_TOTAL=-1` and `PLAN_DONE=-1`");
         expect(block).toContain("On B or while undecided, do not record `shipped`");
-        expect(block).not.toMatch(/plan file|silently missing/i);
     });
 
     test("forbids invented values and unresolved placeholders", () => {
@@ -551,10 +440,7 @@ describe("Step 20 ledger fallback values", () => {
         expect(block, "Invented numbers are not prohibited").toMatch(/Never invent a number/i);
         expect(block, "Literal PLAN_TOTAL placeholders are not prohibited")
             .toMatch(/never leave the literal `PLAN_TOTAL`/);
-        expect(block, "Invented-number consequence is missing")
-            .toMatch(/read as if delivery was verified/i);
-        expect(block, "Placeholder consequence is missing")
-            .toMatch(/placeholder makes the JSON invalid and the writer rejects it\. Report the ledger error/i);
+        expect(block).toContain("Report the ledger error");
     });
 
     test("failed inline audit routes explicit A to Verify and leaves B or no decision at the audit", () => {

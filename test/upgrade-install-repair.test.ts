@@ -34,7 +34,8 @@ let bothSetup: Result = {exitCode: -1, stdout: "", stderr: "both-host setup did 
 let chain: Result = {exitCode: -1, stdout: "", stderr: "upgrade chain did not run"};
 let noInstallRepair: Result = {exitCode: -1, stdout: "", stderr: "empty repair did not run"};
 let claudeOnlyRepair: Result = {exitCode: -1, stdout: "", stderr: "Claude-only repair did not run"};
-let claudeOnlyRepairCreatedCodex = false;
+let unexpectedInstalls: string[] = [];
+let previousVersion: string;
 let upgradedCodexSkills: string[] = [];
 let beforeHead = "";
 let afterHead = "";
@@ -51,14 +52,12 @@ let afterStatus = "";
  * @returns 进程结果
  */
 function run(command: string[], cwd: string, childEnv: Record<string, string> = {}): Result {
-    process.stderr.write(`[fixture] start ${command.join(" ")}\n`);
     const p = Bun.spawnSync(command, {
         cwd,
         env: childEnv,
         stdout: "pipe",
         stderr: "pipe",
     });
-    process.stderr.write(`[fixture] exit ${p.exitCode} ${command[0]}\n`);
     return {exitCode: p.exitCode, stdout: p.stdout.toString(), stderr: p.stderr.toString()};
 }
 
@@ -92,6 +91,8 @@ function env(
     targetHome = home,
     targetState = join(sandbox, "state"),
 ): LifecycleEnvironment {
+    const path = lifecyclePath(sandbox).split(delimiter)
+        .filter(dir => !Bun.which("claude", {PATH: dir}) && !Bun.which("codex", {PATH: dir}));
     return lifecycleEnvironment(sandbox, {
         HOME: targetHome,
         USERPROFILE: targetHome,
@@ -100,7 +101,7 @@ function env(
         CLAUDE_CONFIG_DIR: join(targetHome, ".claude"),
         PARAX_STATE_ROOT: targetState,
         PARAX_INSTALL_ROOT: join(targetHome, ".parax", "install"),
-        PATH: `${fakeBin}${delimiter}${lifecyclePath(sandbox)}`,
+        PATH: [fakeBin, join(sandbox, "tools"), ...path].join(delimiter),
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
     });
 }
@@ -117,6 +118,10 @@ beforeAll(() => {
     for (const dir of [home, bothHome, configDir, prefix, packDir, cwd, fakeBin]) {
         mkdirSync(dir, {recursive: true});
     }
+
+    const tools = join(sandbox, "tools");
+    mkdirSync(tools);
+    symlinkSync(process.execPath, join(tools, process.platform === "win32" ? "bun.exe" : "bun"), "file");
 
     beforeHead = git("rev-parse", "HEAD");
     beforeRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
@@ -145,7 +150,7 @@ beforeAll(() => {
 
     const cli = join(packageRoot, "bin", "parax.ts");
 
-    bothSetup = run([cli, "setup", "--host", "both", "--quiet"], cwd, env(fakeBin, bothHome));
+    bothSetup = run([cli, "setup", "--host", "both", "--quiet"], cwd, env(fakeBin, bothHome, join(sandbox, "both-state")));
     if (bothSetup.exitCode !== 0) {
         chain = bothSetup;
         return;
@@ -157,8 +162,18 @@ beforeAll(() => {
         chain = claudeSetup;
         return;
     }
-    claudeOnlyRepair = run([cli, "setup", "--repair", "--quiet"], cwd, env(fakeBin));
-    claudeOnlyRepairCreatedCodex = existsSync(join(home, ".parax", "runtimes", "codex"));
+    const repairFakeBin = join(sandbox, "repair-bin");
+    mkdirSync(repairFakeBin);
+    for (const name of ["codex", "agy"]) {
+        if (process.platform === "win32") {
+            writeFileSync(join(repairFakeBin, `${name}.cmd`), "@exit /b 0\r\n");
+        } else {
+            writeFileSync(join(repairFakeBin, name), "#!/bin/sh\nexit 0\n", {mode: 0o755});
+        }
+    }
+    claudeOnlyRepair = run([cli, "setup", "--repair", "--quiet"], cwd, env(repairFakeBin));
+    unexpectedInstalls = [".parax/runtimes/codex", ".parax/runtimes/agy", ".gemini/config/plugins/parax"]
+        .filter(path => existsSync(join(home, path)));
 
     const codexSetup = run([cli, "setup", "--host", "codex", "--quiet"], cwd, env(fakeBin));
     if (codexSetup.exitCode !== 0) {
@@ -170,6 +185,9 @@ beforeAll(() => {
         chain = agySetup;
         return;
     }
+    const pointer = join(home, ".parax/install/current-version");
+    previousVersion = existsSync(pointer) ? readFileSync(pointer, "ascii").trim()
+        : JSON.parse(readFileSync(join(home, ".parax/runtimes/claude/package.json"), "utf8")).version;
     const nextRoot = join(home, ".parax", "install", "releases", REMOTE_VERSION);
     cpSync(packageRoot, nextRoot, {recursive: true});
     copyFileSync(newSkill, join(nextRoot, "skills", "plan", "SKILL.md"));
@@ -309,18 +327,17 @@ describe("release upgrade repairs every installed host", () => {
 
     test("repair preserves host selection instead of installing whichever CLI is on PATH", () => {
         expect(claudeOnlyRepair.exitCode, `${claudeOnlyRepair.stdout}\n${claudeOnlyRepair.stderr}`).toBe(0);
-        expect(claudeOnlyRepairCreatedCodex).toBe(false);
+        expect(unexpectedInstalls).toEqual([]);
     });
 
     test("the extracted production chain installs, locates the new package, and repairs successfully", () => {
         expect(chain.exitCode, `${chain.stdout}\n${chain.stderr}`).toBe(0);
-        expect(chain.stdout).toContain("PARAX_UPGRADE_OK");
+        expect(chain.stdout.split("\n")).toContain(`PARAX_UPGRADE_OK release ${previousVersion} ${REMOTE_VERSION}`);
         expect(upgradedCodexSkills).toHaveLength(29);
         expect(upgradedCodexSkills).toContain("parax-plan");
         expect(upgradedCodexSkills).toContain("parax-careful");
         expect(upgradedCodexSkills.every((name) => name.startsWith("parax-"))).toBe(true);
         expect(codexSafetyCount(home)).toBe(2);
-        expect(existsSync(packageRoot)).toBe(true);
         expect(realpathSync(packageRoot).startsWith(realpathSync(sandbox))).toBe(true);
         expect(readFileSync(join(home, ".parax", "install", "current-version"), "ascii")).toBe(`${REMOTE_VERSION}\n`);
     });
@@ -406,21 +423,18 @@ describe("release upgrade repairs every installed host", () => {
         const changelog = readFileSync(join(packageRoot, "CHANGELOG.md"), "utf8");
         expect(changelog).toContain(`## ${REMOTE_VERSION}\n\n- ${NEW}`);
         for (const runtime of [join(home, ".parax", "runtimes", "claude"), join(home, ".parax", "runtimes", "codex"), join(home, ".parax/runtimes/agy")]) {
-            expect(existsSync(join(runtime, "CHANGELOG.md"))).toBe(true);
             expect(readFileSync(join(runtime, "CHANGELOG.md"), "utf8")).toBe(changelog);
         }
     });
 
     test("Codex runtime contains the shared skill assets named by installed skills", () => {
         const runtime = join(home, ".parax", "runtimes", "codex");
-        const installed = [codexSkill("implement"), codexSkill("review"), codexSkill("ship")].join("\n");
-
-        expect(installed).toContain(
-            "${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/skills/checklists/references/<name>.md",
-        );
-        expect(installed).toContain(
-            "${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/skills/review/checklist.md",
-        );
+        const implement = codexSkill("implement");
+        expect(implement).toContain(`\${PARAX_SKILLS_ROOT:-${join(home, ".codex", "skills")}}/parax-checklists/SKILL.md`);
+        expect(implement).toContain("${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/skills/checklists/references/<name>.md");
+        for (const name of ["review", "ship"]) {
+            expect(codexSkill(name), name).toContain("${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/skills/review/checklist.md");
+        }
         expect(existsSync(join(runtime, "skills", "checklists", "SKILL.md"))).toBe(true);
         expect(existsSync(join(runtime, "skills", "review", "checklist.md"))).toBe(true);
         expect(
@@ -526,7 +540,11 @@ describe("release upgrade repairs every installed host", () => {
         expect(readdirSync(codexSkills)).not.toContain("parax-plan-tune");
         const repaired = JSON.parse(readFileSync(hooksPath, "utf8")).hooks as Groups;
         expect(repaired.PreToolUse).toBeUndefined();
-        expect(repaired.PostToolUse![0]!.hooks.map(({command}) => command)).not.toContain(logger.command);
+        const commands = repaired.PostToolUse![0]!.hooks.map(({command}) => command);
+        expect(commands).not.toContain(logger.command);
+        expect(commands).toContain(process.platform === "win32"
+            ? `"${claude.replaceAll("\\", "/")}/hooks/claude/auq-error-fallback-hook.cmd"`
+            : `"${claude}"/hooks/claude/auq-error-fallback-hook`);
         expect(JSON.parse(readFileSync(settings, "utf8")).hooks.PreToolUse).toEqual([foreign]);
         for (const [file, content] of history) {
             expect(readFileSync(file, "utf8"), file).toBe(content);

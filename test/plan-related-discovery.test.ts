@@ -50,7 +50,7 @@ function fixture(): Fixture {
 }
 
 /**
- * 发布供搜索的正式计划并取回快照
+ * 发布正式计划并返回完整快照
  * @param fx 搜索夹具
  * @param fields 本份计划的标题和待匹配正文
  */
@@ -123,8 +123,8 @@ describe("related published Plan discovery", () => {
         const other = publish(fx, {title: "Control layout", reviewerConcerns: "Check contrast in sunlight."});
         const planDir = join(fx.state, "projects", "repo");
         mkdirSync(planDir, {recursive: true});
-        writeFileSync(join(planDir, "tester-main-eng-review-test-plan-20260830-120002.md"), "# Engineering checklist\n");
-        writeFileSync(join(planDir, "tester-main-plan-20260830-120003.md"), "# Ambiguous filename\n");
+        writeFileSync(join(planDir, "tester-main-eng-review-test-plan-20260830-120002.md"), "# Engineering checklist: button\n");
+        writeFileSync(join(planDir, "tester-main-plan-20260830-120003.md"), "# Ambiguous filename: sunlight\n");
         for (const [keywords, expected] of [
             [["BUTTON"], [current]],
             [["keyboard"], [current]],
@@ -150,7 +150,7 @@ describe("related published Plan discovery", () => {
         expect(result.stdout).toBe("");
     });
 
-    test("rejects invalid keyword arguments before reading candidates", () => {
+    test("rejects invalid keyword arguments", () => {
         for (const args of [
             ["find-related"],
             ["find-related", "button", "BUTTON"],

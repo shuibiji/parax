@@ -8,7 +8,7 @@ import {join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill, renderTemplate, SKILL_PREAMBLE_TIERS} from "../scripts/gen-skill-docs.ts";
 import {claudeRuntimePaths} from "../scripts/host-docs.ts";
-import {genUpgradeCheck} from "../scripts/resolvers/preamble/gen-upgrade-check.ts";
+import {expectOrder} from "./helpers/test-contract-patterns.ts";
 import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -17,13 +17,34 @@ const SOURCE = readFileSync(TEMPLATE, "utf8");
 const PRODUCT = readFileSync(join(ROOT, "skills/upgrade/SKILL.md"), "utf8");
 const roots: string[] = [];
 
+const STANDALONE = "## Standalone invocation";
+const INLINE = "## Inline upgrade flow";
+const CHOICES = "### Step 1: Choose whether to upgrade";
+const RUN = "## Run the upgrade";
+const UNPINNED = "For an unpinned direct upgrade request";
+const PINNED = "For an explicit target, set REQUESTED_VERSION";
+
 /**
- * 提取包含指定命令的完整 Bash 块
+ * 按正文标记截取升级步骤
  * @param text 入口正文
- * @param needle 命令的末尾文本
+ * @param start 起始标记
+ * @param end 下一段标记
  */
-function block(text: string, needle: string): string {
-    const matches = [...text.matchAll(/```bash\n([\s\S]*?)\n```/g)].filter((match) => match[1]!.endsWith(needle));
+function section(text: string, start: string, end: string): string {
+    const from = text.indexOf(start);
+    const to = text.indexOf(end);
+    expect(from, start).toBeGreaterThanOrEqual(0);
+    expect(to, end).toBeGreaterThan(from);
+    return text.slice(from, to);
+}
+
+/**
+ * 提取指定步骤内唯一的 Bash 命令块
+ * @param start 起始标记
+ * @param end 下一段标记
+ */
+function block(start: string, end: string): string {
+    const matches = [...section(PRODUCT, start, end).matchAll(/```bash\n([\s\S]*?)\n```/g)];
     expect(matches).toHaveLength(1);
     return matches[0]![1]!;
 }
@@ -65,24 +86,37 @@ afterEach(() => {
 describe("Upgrade entry contract", () => {
     test("uses no placeholders or preamble", () => {
         expect(SKILL_PREAMBLE_TIERS.upgrade).toBeNull();
+        expect(SOURCE).not.toContain("preamble-tier:");
         expect(SOURCE.match(/\{\{[A-Z_]+\}\}/g)).toBeNull();
         expect(PRODUCT).not.toContain("## Preamble");
+        const env: NodeJS.ProcessEnv = {...process.env, PARAX_HOST: "claude"};
+        delete env.PARAX_GENERATED_ROOT;
+        const check = Bun.spawnSync([process.execPath, join(ROOT, "scripts/gen-skill-docs.ts"), "--dry-run"], {
+            cwd: ROOT,
+            env,
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        expect(check.exitCode, check.stderr.toString()).toBe(0);
+        expect(check.stderr.toString()).not.toContain("preamble-contract");
     });
 
     test.each([SOURCE, PRODUCT])("keeps direct authorization separate from inline choices", (text) => {
-        const prose = text.replace(/\s+/g, " ");
-        expect(prose).toContain("## Standalone invocation");
-        expect(prose).toContain("The user's direct request already authorizes this upgrade.");
-        expect(prose).toContain("Do not ask the inline question again.");
-        expect(prose).toContain("No output or a failed check means the latest release was not confirmed");
-        expect(prose).toContain("The preamble has already handled JUST_UPGRADED.");
-        expect(prose).toContain("Both lines may appear together");
-        expect(prose).toContain("No reply, cancellation, or inability to interact");
-        expect(prose).toContain("the user's explicit **Upgrade now** choice for this notification");
-        expect(prose).toContain("SNOOZED <version> <level> <duration-seconds>");
-        expect(prose).toContain("Do not write the state file yourself");
-        expect(prose).toContain("claim upgrade success or show **Show what's new**");
-        expect(prose).toContain("Notification failures warn and continue");
+        expectOrder(text, STANDALONE, "Handle every output line separately.", INLINE, CHOICES,
+            "**Upgrade now:**", "**Not now:**", "**Never ask again:**", RUN, UNPINNED, PINNED, "## Show what's new");
+        const direct = section(text, STANDALONE, INLINE).replace(/\s+/g, " ");
+        expect(direct).toContain("The user's direct request already authorizes this upgrade.");
+        expect(direct).toContain("Do not ask the inline question again.");
+        expect(direct).toContain("No output or a failed check means the latest release was not confirmed");
+        expect(direct).toContain("Both lines may appear together");
+        const choices = section(text, CHOICES, RUN).replace(/\s+/g, " ");
+        expect(choices).toContain("No reply, cancellation, or inability to interact means no installation and no saved preference.");
+        expect(choices).toContain("SNOOZED <version> <level> <duration-seconds>");
+        expect(choices).toContain("Do not write the state file yourself");
+        const run = section(text, RUN, "## Show what's new").replace(/\s+/g, " ");
+        expect(run).toContain("the user's explicit **Upgrade now** choice for this notification");
+        expect(run).toContain("claim upgrade success or show **Show what's new**");
+        expect(run).toContain("Notification failures warn and continue");
     });
 
     test.each([SOURCE, PRODUCT])("distinguishes pinned release switches from forward-only notifications and Git updates", (text) => {
@@ -108,7 +142,11 @@ describe("Upgrade entry contract", () => {
         expect(prose).toContain("Only the three current Runtime locations are checked");
         expect(prose).toContain('append `--base-url "$REQUESTED_BASE_URL"` to the applicable upgrade command below');
         expect(prose).toContain("Backup-cleanup warnings do not roll back");
-        expect(prose).toContain("PARAX_UPGRADE_OK <source> <old> <new>");
+        expectOrder(prose, "When stdin and stdout are both terminals", "ParaX <local> is already current (verified target: <remote>)",
+            "ParaX repaired at <version> using <source>", "ParaX upgraded from <old> to <new> using <source>",
+            "ParaX downgraded from <old> to <new> using <source>",
+            "Use that final message instead of expecting a machine receipt. Otherwise use the receipts below:",
+            "PARAX_ALREADY_CURRENT <local> <remote>", "PARAX_UPGRADE_OK <source> <old> <new>");
         expect(prose).toContain("CHANGELOG.md from the verified new installed Runtime, not an old package or Git checkout");
         for (const host of ["claude", "codex", "agy"]) {
             expect(prose).toContain(`$HOME/.parax/runtimes/${host}`);
@@ -123,14 +161,12 @@ describe("Upgrade entry contract", () => {
     });
 
     test.each([SOURCE, PRODUCT])("leaves the completed-change notice with the preamble", (text) => {
-        const inline = text.split("## Inline upgrade flow")[1]!.split("### Step 1:")[0]!;
-        expect(genUpgradeCheck("${PARAX_ROOT}")).toContain("JUST_UPGRADED");
+        const inline = section(text, INLINE, CHOICES);
         expect(inline).toContain("inspection only or installation writes are prohibited");
         expect(inline).toContain("without installing or changing preferences");
         expect(inline).toContain("The preamble has already handled JUST_UPGRADED.");
         expect(inline).not.toContain("first report that completed change");
         expect(inline).not.toContain("explain the actual version change");
-        expect(text.indexOf("Handle every output line separately.")).toBeLessThan(text.indexOf("## Inline upgrade flow"));
     });
 
     test("all hosts retain the exact inline entry used by the shared generator", () => {
@@ -142,10 +178,10 @@ describe("Upgrade entry contract", () => {
         expect(agy).toContain("backs up the owned plugin directory");
         expect(agy).toContain("directories and the AGY plugin, not cached releases");
         for (const text of [PRODUCT, generated.files[0]!.content, agy]) {
-            const prose = text.replace(/\s+/g, " ");
+            const inline = text.slice(text.indexOf(INLINE));
+            const prose = section(inline, CHOICES, RUN).replace(/\s+/g, " ");
             expect(prose).toContain("ask once with the host's native question tool");
-            expect(text.split("## Inline upgrade flow")[1]).not.toContain("AskUserQuestion");
-            expect(prose).toContain("## Inline upgrade flow");
+            expect(inline).not.toContain("AskUserQuestion");
             expect(prose).toContain("Do not mark any choice as recommended.");
             expect(prose).toContain("No reply, cancellation, or inability to interact means no installation and no saved preference. Do not repeatedly ask.");
             expect(prose).toContain("Offer **Upgrade now**, **Not now**, **Never ask again**.");
@@ -153,24 +189,27 @@ describe("Upgrade entry contract", () => {
         const review = join(ROOT, "skills/review/SKILL.md.tmpl");
         const claude = claudeRuntimePaths(renderTemplate(readFileSync(review, "utf8"), "review"), "/fixture/runtime");
         const codex = buildExternalSkill(getHostConfig("codex"), "review", review, ROOT).files[0]!.content;
+        const agyReview = buildExternalSkill(getHostConfig("agy"), "review", review, ROOT).files
+            .map(file => file.content).join("\n");
         const pointer = '`UPGRADE_AVAILABLE <old> <new>`: read and follow the "Inline upgrade flow" section in ';
         expect(claude).toContain(pointer + "`/fixture/runtime/skills/upgrade/SKILL.md`.");
         expect(codex).toContain(pointer + "`${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-upgrade/SKILL.md`.");
+        expect(agyReview).toContain(pointer + "`${PARAX_SKILLS_ROOT:-$HOME/.gemini/config/plugins/parax/skills}/parax-upgrade/SKILL.md`.");
     });
 
     test("direct force check preserves its real exit and uses one quoted runtime path", () => {
-        const result = execute(block(PRODUCT, "--force"), 7);
+        const result = execute(block(STANDALONE, INLINE), 7);
         expect(result.exitCode).toBe(7);
         expect(result.events).toEqual([{name: "parax-upgrade-check", args: ["--force"]}]);
     });
 
     test.each([
-        ["set update_check false", "parax-config", ["set", "update_check", "false"]],
-        ['--snooze "$NEW_VERSION"', "parax-upgrade-check", ["--snooze", "2.0.0"]],
-        ['"${PARAX_ROOT}/bin/parax-upgrade.ts"', "parax-upgrade", []],
-        ['--version "$REQUESTED_VERSION"', "parax-upgrade", ["--version", "1.0.0"]],
-    ] as const)("executes the selected fixed command %s without masking failure", (needle, name, args) => {
-        const result = execute(block(PRODUCT, needle), 3);
+        ["**Not now:**", "**Never ask again:**", "parax-upgrade-check", ["--snooze", "2.0.0"]],
+        ["**Never ask again:**", RUN, "parax-config", ["set", "update_check", "false"]],
+        [UNPINNED, PINNED, "parax-upgrade", []],
+        [PINNED, "## Show what's new", "parax-upgrade", ["--version", "1.0.0"]],
+    ] as const)("executes the fixed command for %s without masking failure", (start, end, name, args) => {
+        const result = execute(block(start, end), 3);
         expect(result.exitCode).toBe(3);
         expect(result.events).toEqual([{name, args: [...args]}]);
     });

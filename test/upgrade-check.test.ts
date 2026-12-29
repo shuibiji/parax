@@ -34,8 +34,6 @@ beforeEach(() => {
   requestLog = join(sandbox, "requests");
   bunLog = join(sandbox, "bun.log");
   mkdirSync(join(fixtureRoot, "bin"), {recursive: true});
-  mkdirSync(home, {recursive: true});
-  mkdirSync(stateRoot, {recursive: true});
   mkdirSync(binDir, {recursive: true});
   env = lifecycleEnvironment(sandbox, {
     HOME: home,
@@ -128,14 +126,13 @@ function homeState(file: string): string {
  * @param content 文件正文
  */
 function writeHomeState(file: string, content: string): void {
-  mkdirSync(stateRoot, {recursive: true});
   writeFileSync(homeState(file), content);
 }
 
 /**
- * 读取假命令调用记录
+ * 读取发布服务请求或本地命令的调用记录
  * @param file 调用日志路径
- * @returns 每次调用的参数行
+ * @returns 按调用顺序排列的请求路径或命令参数
  */
 function invocations(file: string): string[] {
   return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean) : [];
@@ -147,7 +144,7 @@ function invocations(file: string): string[] {
  * @returns 带唯一末尾换行的 JSON
  */
 function cacheContent(entry: Record<string, unknown>): string {
-  return `${JSON.stringify({token: entry.token, baseUrl: server.baseUrl, ...entry})}\n`;
+  return `${JSON.stringify({baseUrl: server.baseUrl, ...entry})}\n`;
 }
 
 describe("parax-upgrade-check with local release source and local fixture", () => {
@@ -155,8 +152,7 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     const set = Bun.spawnSync([process.execPath, join(fixtureRoot, "bin/parax-config.ts"), "set", "update_check", "false"], {env});
     expect(set.exitCode, set.stderr.toString()).toBe(0);
     const r = run([], {RELEASE_VERSION: "9.9.9"});
-    expect(r.exitCode).toBe(0);
-    expect(r.stdout).toBe("");
+    expect(r).toEqual({exitCode: 0, stdout: "", stderr: ""});
     expect(invocations(bunLog)).toEqual([]);
     expect(invocations(requestLog)).toEqual([]);
     expect(existsSync(join(home, ".parax"))).toBe(false);
@@ -250,7 +246,6 @@ describe("parax-upgrade-check with local release source and local fixture", () =
   });
 
   test("--force overrides update_check=false as an explicit user request", () => {
-    // 显式强制检查不受自动检查偏好限制
     const set = Bun.spawnSync([process.execPath, join(fixtureRoot, "bin/parax-config.ts"), "set", "update_check", "false"], {env});
     expect(set.exitCode, set.stderr.toString()).toBe(0);
     const r = run(["--force"], {RELEASE_VERSION: "9.9.9"});
@@ -258,9 +253,11 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     expect(r.stdout, "Manual --force was blocked by update_check=false").toBe(
       "UPGRADE_AVAILABLE 1.2.3 9.9.9\n",
     );
+    expect(run()).toEqual({exitCode: 0, stdout: "", stderr: ""});
   });
 
   test("reports a newer release version and caches it under the state root", () => {
+    const started = Date.now();
     const r = run([], {RELEASE_VERSION: "1.3.0"});
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
@@ -271,11 +268,13 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     const cached = JSON.parse(cacheBytes) as Record<string, unknown>;
     expect(Object.keys(cached).sort()).toEqual(["baseUrl", "local", "remote", "token", "ts"]);
     expect(cached).toMatchObject({
+      baseUrl: server.baseUrl,
       token: "UPGRADE_AVAILABLE",
       local: "1.2.3",
       remote: "1.3.0",
     });
-    // 缓存只写入显式状态根
+    expect(cached.ts as number).toBeGreaterThanOrEqual(started);
+    expect(cached.ts as number).toBeLessThanOrEqual(Date.now());
     expect(existsSync(join(home, ".parax", "last-update-check"))).toBe(false);
   });
 
@@ -312,7 +311,7 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     expect(run([], {RELEASE_VERSION: "9.9.9"}).stdout).toBe("");
     expect(invocations(requestLog)).toEqual([]);
 
-    writeHomeState("last-update-check", "{malformed");
+    writeHomeState("last-update-check", "{malformed\n");
     expect(run([], {RELEASE_VERSION: "1.4.0"}).stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");
     expect(invocations(requestLog)).toEqual(["/latest/download/VERSION"]);
   });
@@ -359,6 +358,8 @@ describe("parax-upgrade-check with local release source and local fixture", () =
 
   test.each([[1, 86400], [2, 172800], [3, 604800]] as const)("snooze level %s expires at its recorded duration", (level, duration) => {
     writeHomeState("last-update-check", cacheContent({token: "UPGRADE_AVAILABLE", local: "1.2.3", remote: "1.3.0", ts: Date.now()}));
+    writeHomeState("update-snoozed", `1.3.0 ${level} ${Math.floor(Date.now() / 1000) - (duration - 60)}\n`);
+    expect(run()).toEqual({exitCode: 0, stdout: "", stderr: ""});
     writeHomeState("update-snoozed", `1.3.0 ${level} ${Math.floor(Date.now() / 1000) - duration - 1}\n`);
     expect(run().stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
     expect(invocations(requestLog)).toEqual([]);
@@ -373,10 +374,10 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     }));
     writeHomeState("update-snoozed", `1.3.0 1 ${Math.floor(Date.now() / 1000)}\n`);
     expect(run().stdout).toBe("");
-    expect(invocations(requestLog)).toEqual([]);
 
     writeHomeState("update-snoozed", `1.2.9 1 ${Math.floor(Date.now() / 1000)}\n`);
     expect(run().stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
+    expect(invocations(requestLog)).toEqual([]);
   });
 
   test("writes and increments canonical snooze state through the production CLI", () => {
@@ -423,8 +424,13 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     }));
 
     expect(results.every((result) => result.exitCode === 0), JSON.stringify(results)).toBe(true);
-    const levels = results.map((result) => Number(result.stdout.split(" ")[2])).sort();
-    expect(levels).toEqual([1, 2, 3, 3, 3]);
+    expect(results.map(result => result.stdout).sort()).toEqual([
+      "SNOOZED 1.3.0 1 86400\n",
+      "SNOOZED 1.3.0 2 172800\n",
+      "SNOOZED 1.3.0 3 604800\n",
+      "SNOOZED 1.3.0 3 604800\n",
+      "SNOOZED 1.3.0 3 604800\n",
+    ]);
     expect(readFileSync(homeState("update-snoozed"), "utf8"))
       .toMatch(/^1\.3\.0 3 (0|[1-9]\d*)\n$/);
     expect(readdirSync(stateRoot).some((name) => name.includes(".tmp") || name.endsWith(".lock")))
@@ -508,7 +514,6 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     const r = run(["--bogus"], {RELEASE_VERSION: "9.9.9"});
     expect(r.exitCode).toBe(2);
     expect(r.stderr).toContain('unknown argument "--bogus"');
-    // 拒绝之后什么都不该动:既没清缓存/snooze,也没去问远端
     expect(readFileSync(homeState("last-update-check"), "utf8")).toBe(cache);
     expect(readFileSync(homeState("update-snoozed"), "utf8")).toBe("sentinel\n");
     expect(invocations(requestLog)).toEqual([]);
@@ -521,26 +526,20 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     expect(invocations(requestLog)).toEqual([]);
   });
 
-  test("state honours PARAX_STATE_ROOT and stays out of HOME/.parax", () => {
-    const r = run([], {RELEASE_VERSION: "1.3.0"});
-    expect(r.exitCode).toBe(0);
-    expect(existsSync(join(stateRoot, "last-update-check"))).toBe(true);
-    expect(existsSync(join(home, ".parax", "last-update-check"))).toBe(false);
-  });
-
   test("records silent release source failures separately from up-to-date results", () => {
-    // 网络失败保持静默但使用独立缓存状态
     const failed = run([], {RELEASE_FAILURE: "1"});
-    expect(failed.exitCode).toBe(0);
-    expect(failed.stdout).toBe("");
+    expect(failed).toEqual({exitCode: 0, stdout: "", stderr: ""});
     expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8"))).toMatchObject({
       token: "CHECK_FAILED",
       local: "1.2.3",
     });
 
+    expect(run(["--force"], {RELEASE_FAILURE: "1"})).toEqual({
+      exitCode: 0, stdout: "", stderr: "parax-upgrade-check: HTTP 404\n",
+    });
     rmSync(homeState("last-update-check"), {force: true});
     const malformed = run([], {RELEASE_VERSION: "latest"});
-    expect(malformed.stdout).toBe("");
+    expect(malformed).toEqual({exitCode: 0, stdout: "", stderr: ""});
     expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8")).token).toBe("CHECK_FAILED");
   });
 
@@ -561,9 +560,8 @@ describe("parax-upgrade-check with local release source and local fixture", () =
   });
 
   test("reuses failed-check caches for ten minutes", () => {
-    // 缓存有效时不重复查询仍不可用的网络
     writeHomeState("last-update-check", cacheContent({
-      token: "CHECK_FAILED", local: "1.2.3", ts: Date.now() - 60_000,
+      token: "CHECK_FAILED", local: "1.2.3", ts: Date.now() - 9 * 60_000,
     }));
     const r = run([], {RELEASE_VERSION: "1.3.0"});
     expect(r.stdout).toBe("");
@@ -583,7 +581,10 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     const result = run([], {RELEASE_VERSION: "1.4.0"});
     expect(result.stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");
     expect(result.stderr).toBe("");
-    expect(run(["--force"], {RELEASE_VERSION: "1.4.0"}).stderr).toContain("cache was not saved");
+    const forced = run(["--force"], {RELEASE_VERSION: "1.4.0"});
+    expect(forced.exitCode).toBe(0);
+    expect(forced.stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");
+    expect(forced.stderr).toContain("cache was not saved");
   });
 
   test("force bypasses residual cache and snooze after cleanup fails", () => {
@@ -608,7 +609,7 @@ mock.module("node:fs", () => ({...original, rmSync: (...args) => {
     });
     expect(existsSync(applied)).toBe(true);
     expect(result.stdout.toString()).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");
-    expect(result.stderr.toString()).toContain("cleanup failed");
+    expect(result.stderr.toString()).toContain("cleanup failed: fixture cleanup failure");
     expect(invocations(requestLog)).toEqual(["/latest/download/VERSION"]);
   });
 
@@ -618,6 +619,7 @@ mock.module("node:fs", () => ({...original, rmSync: (...args) => {
     const result = run(["--force"], {RELEASE_VERSION: "1.4.0"});
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toBe("JUST_UPGRADED 1.1.0 1.2.3\nUPGRADE_AVAILABLE 1.2.3 1.4.0\n");
+    expect(result.stderr).toContain("upgrade notice cleanup failed");
     expect(result.stderr).toContain("update-snoozed");
     expect(existsSync(homeState("just-upgraded-from"))).toBe(false);
   });

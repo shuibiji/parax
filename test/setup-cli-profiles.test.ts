@@ -38,7 +38,7 @@ type Result = {exitCode: number; stdout: string; stderr: string};
 
 /**
  * 创建带伪造 Claude CLI 的隔离安装目录
- * @returns HOME 和 PATH
+ * @returns 隔离目录、HOME 和 PATH
  */
 function fixture(): {sandbox: string; home: string; path: string} {
     const sandbox = mkdtempSync(join(tmpdir(), "parax-setup-profile-"));
@@ -304,6 +304,7 @@ describe("non-interactive Setup", () => {
         const result = runSetup(["--host", "claude"], BROWSER_EXECUTABLE, {CLAUDE_CONFIG_DIR: relative(ROOT, dir)});
         expect(result.exitCode).toBe(1);
         expect(result.stderr).toContain("absolute path");
+        expect(result.stdout).not.toContain("Playwright Chromium");
         expect(existsSync(join(dir, "skills"))).toBe(false);
     });
 
@@ -355,6 +356,7 @@ describe("non-interactive Setup", () => {
         expect(result.exitCode).toBe(1);
         expect(result.stderr).toContain("Playwright Chromium install failed: fixture Chromium download failed");
         expect(existsSync(join(fx.home, ".claude", "skills"))).toBe(false);
+        expect(existsSync(join(fx.home, ".parax", "runtimes", "claude"))).toBe(false);
     });
 
     test("waits for the setup transaction before changing host files", async () => {
@@ -388,12 +390,14 @@ describe("non-interactive Setup", () => {
         const runtimeFile = join(fx.home, ".parax", "runtimes", "claude", "bin", "parax.ts");
         let exited = false;
         void child.exited.then(() => { exited = true; });
+        let exitedWhileLocked: boolean;
+        let changedWhileLocked: boolean;
         try {
             for (let attempt = 0; attempt < 300 && !exited && !existsSync(runtimeFile); attempt++) {
                 await Bun.sleep(10);
             }
-            expect(exited, "setup completed while another process held its transaction lock").toBe(false);
-            expect(existsSync(runtimeFile), "setup changed host files before lock release").toBe(false);
+            exitedWhileLocked = exited;
+            changedWhileLocked = existsSync(runtimeFile);
         } finally {
             rmSync(lockPath, {recursive: true, force: true});
         }
@@ -402,6 +406,8 @@ describe("non-interactive Setup", () => {
             new Response(child.stdout).text(),
             new Response(child.stderr).text(),
         ]);
+        expect(exitedWhileLocked, "setup completed while another process held its transaction lock").toBe(false);
+        expect(changedWhileLocked, "setup changed host files before lock release").toBe(false);
         expect(exitCode, `${stdout}\n${stderr}`).toBe(0);
         expect(existsSync(runtimeFile)).toBe(true);
     });
@@ -507,7 +513,7 @@ echo orchestrator
             stdout: "pipe",
             stderr: "pipe",
         });
-        expect(child.exitCode).not.toBe(0);
+        expect(child.exitCode).toBe(1);
         expect(child.stderr.toString()).toContain("refusing to downgrade claude runtime from 999.0.0");
         expect(readFileSync(join(runtime,"package.json"),"utf8")).toBe(before);
         expect(existsSync(join(fx.home,".claude","skills","parax"))).toBe(false);
@@ -528,22 +534,34 @@ echo orchestrator
             PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
             PATH: fx.path,
         });
+        const installed = runSetup(["--host", "claude", "--quiet"], BROWSER_EXECUTABLE, {}, fx);
+        expect(installed.exitCode, installed.stderr).toBe(0);
+        const asset = join(stateRoot, "runtimes/claude/bin/parax.ts");
+        writeFileSync(asset, "old runtime");
+        const observed = join(fx.sandbox, "asset-at-stop");
         const worker = spawn(
             process.execPath,
             [
                 "-e",
-                "setInterval(() => {}, 1000);",
+                `import {readFileSync, writeFileSync} from "node:fs";
+                process.on("SIGTERM", () => {
+                    writeFileSync(${JSON.stringify(observed)}, readFileSync(${JSON.stringify(asset)}));
+                    process.exit(0);
+                });
+                console.log("ready");
+                setInterval(() => {}, 1000);`,
                 CLAUDE_RECOVERY_WORKER_MARKER,
                 sessionId,
                 token,
             ],
-            {cwd: ROOT, detached: true, stdio: "ignore"},
+            {cwd: ROOT, env: childEnv, detached: true, stdio: ["ignore", "pipe", "ignore"]},
         );
         worker.unref();
         const stopped = new Promise<boolean>((resolveStopped) => {
             worker.once("exit", () => resolveStopped(true));
         });
         try {
+            await new Promise(resolve => worker.stdout.once("data", resolve));
             const startedAt = new Date().toISOString();
             writeClaudeRecoverySession({
                 version: 1,
@@ -581,6 +599,10 @@ echo orchestrator
             ]);
             expect(setup.exitCode, `${setup.stdout}\n${setup.stderr}`).toBe(0);
             expect(exited).toBe(true);
+            if (process.platform !== "win32") {
+                expect(readFileSync(observed, "utf8")).toBe("old runtime");
+            }
+            expect(readFileSync(asset, "utf8")).toBe(readFileSync(join(ROOT, "bin/parax.ts"), "utf8"));
             expect(readClaudeRecoverySession(sessionId, childEnv)).toBeNull();
         } finally {
             if (worker.exitCode === null && worker.pid) {
@@ -633,10 +655,7 @@ echo orchestrator
         const list = Bun.spawnSync([process.execPath, config, "list"], {env});
         expect(list.exitCode, list.stderr.toString()).toBe(0);
         expect(JSON.parse(list.stdout.toString()).filter((row: {source: string}) => row.source === "set")).toEqual(initial);
-        expect(child.stdout.toString()).not.toContain("Branch creation:");
-        expect(child.stdout.toString()).not.toContain("Codex second-opinion reviews:");
-        expect(child.stdout.toString()).not.toContain("Claude API failure recovery:");
-        expect(child.stdout.toString()).not.toContain("Question tuning:");
+        expect(child.stdout.toString()).toContain("Settings: parax config");
     });
 });
 
@@ -682,6 +701,7 @@ describe("Codex model selection", () => {
         expect(result.stderr).toContain("is not an absolute path");
         expect(result.stderr).toContain("Codex skills use the gpt model rules");
         expect(result.exitCode).toBe(1);
+        expect(result.stdout).not.toContain("Playwright Chromium");
         expect(existsSync(join(dir, "hooks.json"))).toBe(false);
         expect(existsSync(join(dir, "skills"))).toBe(false);
     });
@@ -703,9 +723,15 @@ describe("Codex model selection", () => {
             if (warning === "cannot read") {
                 expect(result.stderr).toContain(`cannot read ${join(home, "config.toml")}: EISDIR`);
             } else if (warning === "is not valid TOML") {
-                expect(result.stderr).toContain(`${join(home, "config.toml")} is not valid TOML: `);
-                expect(result.stderr).toContain("TOML Parse error: Unterminated array; expected ']'; Codex skills use the gpt model rules.");
-                expect(readFileSync(join(home, "config.toml"), "utf8")).toBe("model = [");
+                const invalid = readFileSync(join(home, "config.toml"), "utf8");
+                expect(invalid).toBe("model = [");
+                try {
+                    Bun.TOML.parse(invalid);
+                    throw new Error("Expected invalid TOML");
+                } catch (error) {
+                    const reason = (error as Error).message.replace(/[\x00-\x1f\x7f]/g, " ");
+                    expect(result.stderr).toContain(`${join(home, "config.toml")} is not valid TOML: ${reason}; Codex skills use the gpt model rules.`);
+                }
             }
             expect(result.stderr).toContain("Codex skills use the gpt model rules");
             expect(result.stderr).not.toContain("\nERROR: fake");

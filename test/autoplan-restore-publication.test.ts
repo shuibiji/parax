@@ -31,7 +31,6 @@ const roots: string[] = [];
 interface Fixture {
     root: string;
     repo: string;
-    home: string;
     directory: string;
     plan: string;
     env: Record<string, string>;
@@ -40,11 +39,13 @@ interface Fixture {
 /**
  * 在隔离仓库执行 Git 命令
  * @param repo 仓库目录
+ * @param env 夹具环境
  * @param args Git 参数
  */
-function git(repo: string, ...args: string[]): void {
+function git(repo: string, env: Fixture["env"], ...args: string[]): void {
     const result = Bun.spawnSync(["git", ...args], {
         cwd: repo,
+        env,
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -62,18 +63,19 @@ function fixture(): Fixture {
     const home = join(root, "home");
     mkdirSync(repo);
     mkdirSync(home);
-    git(repo, "init", "-q", "-b", "main");
-    git(repo, "config", "user.name", "autoplan fixture");
-    git(repo, "config", "user.email", "autoplan@fixture.test");
-    writeFileSync(join(repo, "README.md"), "fixture\n");
-    git(repo, "add", "README.md");
-    git(repo, "commit", "-qm", "fixture");
     const env: Fixture["env"] = {
         ...process.env,
         HOME: home,
+        TMPDIR: root,
         PARAX_STATE_ROOT: join(home, ".parax"),
     };
     delete env.PARAX_PROJECT_SLUG;
+    git(repo, env, "init", "-q", "-b", "main");
+    git(repo, env, "config", "user.name", "autoplan fixture");
+    git(repo, env, "config", "user.email", "autoplan@fixture.test");
+    writeFileSync(join(repo, "README.md"), "fixture\n");
+    git(repo, env, "add", "README.md");
+    git(repo, env, "commit", "-qm", "fixture");
     const slugResult = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], {
         cwd: repo,
         env,
@@ -85,7 +87,7 @@ function fixture(): Fixture {
     const directory = join(home, ".parax", "projects", slug);
     mkdirSync(directory, {recursive: true});
     const plan = seedPlan(directory, "tester--main-plan-20260829-010203.md", "# Plan: Preserve the saved requirement\n\n## Problem Statement\n\nKeep the saved requirement.\n");
-    return {root, repo, home, directory, plan, env};
+    return {root, repo, directory, plan, env};
 }
 
 /**
@@ -109,9 +111,9 @@ function run(fx: Fixture, ...args: string[]): {status: number; stdout: string; s
 }
 
 /**
- * 列出正式恢复点文件
+ * 查询当前项目的恢复点记录 ID
  * @param fx 隔离夹具
- * @returns 排序后的文件名
+ * @returns 库内的恢复点 ID
  */
 function restoreIds(fx: Fixture): string[] {
     return projectRows(fx.directory, "SELECT id FROM parax_plan_restores").map((row) => String(row.id));
@@ -128,12 +130,9 @@ describe("autoplan restore publication", () => {
         const template = readFileSync(TEMPLATE, "utf8");
         const generated = readFileSync(GENERATED, "utf8");
         for (const text of [template, generated]) {
-            expect(text).toContain('parax-plan-restore.ts" capture "$PLAN_FILE"');
+            const capture = text.match(/^# PARAX_AUTOPLAN_RESTORE_CAPTURE_BEGIN$([\s\S]*?)^# PARAX_AUTOPLAN_RESTORE_CAPTURE_END$/m);
+            expect(capture?.[1]?.trim()).toBe('bun "${PARAX_ROOT}/bin/parax-plan-restore.ts" capture "$PLAN_FILE" || exit $?');
             expect(text).toContain("immutable manual-recovery record");
-            expect(text).not.toContain("restore_temp=");
-            expect(text).not.toContain("printf '# /autoplan Restore Point");
-            expect(text).not.toContain('cat -- "$PLAN_FILE"');
-            expect(text).not.toContain('mv -- "$restore_temp"');
         }
     });
 
@@ -158,7 +157,7 @@ describe("autoplan restore publication", () => {
         const captured = run(fx, "capture", fx.plan);
 
         expect(captured.status, captured.stderr).toBe(0);
-        const path = captured.stdout.trim().slice("RESTORE_FILE=".length);
+        const path = captured.stdout.trim().match(/^RESTORE_FILE=(.+)$/)![1]!;
         expect(restoreIds(fx)).toEqual([path]);
         expect(projectRows(fx.directory, `SELECT r.original_plan, p.plan_key FROM parax_plan_restores r
             JOIN parax_plans p ON p.id = r.plan_id AND p.project_id = r.project_id WHERE r.id = ?`, path))
@@ -176,7 +175,7 @@ describe("autoplan restore publication", () => {
 
     test("round-trips a Plan containing a restore example on a pipe-named branch", () => {
         const fx = fixture();
-        git(fx.repo, "checkout", "-qb", "topic|docs");
+        git(fx.repo, fx.env, "checkout", "-qb", "topic|docs");
         const before = planBody(fx.directory, fx.plan) + [
             "", "```text", "# /autoplan Restore Point", "Captured: example", "",
             "## Re-run Instructions", '1. Copy "Original Plan State" below back to your plan file',
@@ -185,7 +184,7 @@ describe("autoplan restore publication", () => {
         seedPlan(fx.directory, fx.plan, before);
         const capture = run(fx, "capture", fx.plan);
         expect(capture.status, capture.stderr).toBe(0);
-        const path = capture.stdout.trim().slice("RESTORE_FILE=".length);
+        const path = capture.stdout.trim().match(/^RESTORE_FILE=(.+)$/)![1]!;
         const read = run(fx, "read", path);
         expect(read.status, read.stderr).toBe(0);
         expect(JSON.parse(read.stdout)).toMatchObject({branch: "topic|docs", originalPlan: before});
@@ -205,7 +204,7 @@ describe("autoplan restore publication", () => {
         const fx = fixture();
         const capture = run(fx, "capture", fx.plan);
         expect(capture.status, capture.stderr).toBe(0);
-        const path = capture.stdout.trim().slice("RESTORE_FILE=".length);
+        const path = capture.stdout.trim().match(/^RESTORE_FILE=(.+)$/)![1]!;
         const state = fx.env.PARAX_STATE_ROOT!;
         chmodSync(state, 0o555);
         try {
@@ -221,6 +220,7 @@ describe("autoplan restore publication", () => {
 
     test("concurrent captures allocate distinct immutable restore records", async () => {
         const fx = fixture();
+        const original = planBody(fx.directory, fx.plan);
         const children = Array.from({length: 3}, () => Bun.spawn([
             process.execPath,
             CLI,
@@ -232,18 +232,19 @@ describe("autoplan restore publication", () => {
             stdout: "pipe",
             stderr: "pipe",
         }));
-        const results = await Promise.all(children.map(async (child) => ({
-            exitCode: await child.exited,
-            stderr: await new Response(child.stderr).text(),
-        })));
-
-        expect(results).toEqual(Array.from({length: 3}, () => ({exitCode: 0, stderr: ""})));
+        const ids = await Promise.all(children.map(async (child) => {
+            expect(await child.exited).toBe(0);
+            expect(await new Response(child.stderr).text()).toBe("");
+            const stdout = await new Response(child.stdout).text();
+            return stdout.trim().match(/^RESTORE_FILE=(.+)$/)![1]!;
+        }));
         const rows = projectRows(fx.directory, `SELECT r.id, r.original_plan FROM parax_plan_restores r
             JOIN parax_plans p ON p.id = r.plan_id AND p.project_id = r.project_id
             WHERE p.plan_key = ?`, basename(fx.plan));
         expect(rows).toHaveLength(3);
         expect(new Set(rows.map((row) => row.id)).size).toBe(3);
-        const original = planBody(fx.directory, fx.plan);
+        expect(rows.map(row => row.id).sort()).toEqual(ids.sort());
+        expect(planBody(fx.directory, fx.plan)).toBe(original);
         expect(rows.map((row) => row.original_plan)).toEqual([original, original, original]);
     });
 
@@ -261,7 +262,7 @@ describe("autoplan restore publication", () => {
         const fx = fixture();
         const captured = run(fx, "capture", fx.plan);
         expect(captured.status, captured.stderr).toBe(0);
-        const path = captured.stdout.trim().slice("RESTORE_FILE=".length);
+        const path = captured.stdout.trim().match(/^RESTORE_FILE=(.+)$/)![1]!;
         projectRows(fx.directory, "UPDATE parax_plan_restores SET original_plan = '' WHERE id = ?", path);
 
         const result = run(fx, "read", path);

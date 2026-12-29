@@ -22,6 +22,7 @@ import {
     updatePlanBase,
 } from "../lib/services/plan.ts";
 import {checkPlanArtifactShape} from "./helpers/artifact-handoff.ts";
+import {expectOrder} from "./helpers/test-contract-patterns.ts";
 
 const DESIGN = [
     "# Design System — Fixture", "",
@@ -70,7 +71,6 @@ describe("formal Plan structure", () => {
             valid.replace("Build the behavior.", "Build\0the behavior."),
         ];
         for (const mutation of mutations) {
-            expect(mutation, "Plan byte mutation did not change the fixture").not.toBe(valid);
             expect(checkPlanArtifactShape(mutation)).toContain(
                 "Plan artifact must use LF and exactly one final newline",
             );
@@ -91,7 +91,9 @@ describe("formal Plan structure", () => {
         }
         expect(checkPlanArtifactShape(`${PLAN}\n## PARAX CASE REPORT\n\nStandalone cases.\n`)).toContain("unknown Plan section: ## PARAX CASE REPORT");
         for (const heading of ["# Plan", "# Plan: ", "# Plan:  Leading", "# Plan: Trailing "]) {
-            expect(checkPlanArtifactShape(`${heading}\n`).length).toBeGreaterThan(0);
+            expect(checkPlanArtifactShape(`${heading}\n`)).toContain(heading === "# Plan"
+                ? "Plan artifact must start with # Plan: <title>"
+                : "Plan title must be a non-empty line without surrounding whitespace");
         }
     });
 
@@ -203,7 +205,6 @@ describe("formal Plan structure", () => {
             "Approved Mockups must follow Approved Design Direction",
         ]);
         const wrongHeader = malformed.replace("| Direction | Notes |", "| Direction | Constraints |");
-        expect(wrongHeader).not.toBe(malformed);
         expect(checkPlanArtifactShape(wrongHeader)).toEqual([
             "Approved Mockups must follow Approved Design Direction",
             "Approved Mockups must start with the fixed four-column table",
@@ -216,11 +217,12 @@ describe("formal Plan structure", () => {
         const parsed = parsePlan(plan);
         expect(parsed.proposedDesign).toBe(DESIGN);
         expect(parsed.approvedDesignDirection).toBe(`${direction}\n`);
-        expect(checkPlanArtifactShape(plan.replace("## Layout\nOne column.\n\n", "")).length).toBeGreaterThan(0);
+        expect(checkPlanArtifactShape(plan.replace("## Layout\nOne column.\n\n", "")).join("\n"))
+            .toContain("the file must contain only the eight fixed sections in their required order");
     });
 
     test("keeps the review report last", () => {
-        expect(checkPlanArtifactShape(`${PLAN}\n## Open Questions\nLater.\n`).length).toBeGreaterThan(0);
+        expect(checkPlanArtifactShape(`${PLAN}\n## Open Questions\nLater.\n`)).toContain("PARAX REVIEW REPORT must follow Open Questions");
         const revised = replaceReviewReport(PLAN, "New findings.\n\nNO UNRESOLVED DECISIONS");
         expect(revised).toEndWith("## PARAX REVIEW REPORT\n\nNew findings.\n\nNO UNRESOLVED DECISIONS\n");
         expect(revised).not.toContain("| 1 | clean | none |");
@@ -300,16 +302,15 @@ describe("review-owned Plan node bodies", () => {
             userSees: "silent",
         }]);
 
-        const mutations = [
-            withEng.replace("| TEST? | ERROR HANDLING? |", "| TESTED? | ERROR HANDLING? |"),
-            withEng.replace("| no | no | silent |", "| partial | no | silent |"),
-            withEng.replace("| no | no | silent |", "| no | partial | silent |"),
-            withEng.replace("| no | no | silent |", "| no | no | loud |"),
-            withEng.replace("| sync | Stale", "|sync | Stale"),
+        const mutations: [string, string][] = [
+            [withEng.replace("| TEST? | ERROR HANDLING? |", "| TESTED? | ERROR HANDLING? |"), "Eng Review Failure Modes must start with the fixed five-column table"],
+            [withEng.replace("| no | no | silent |", "| partial | no | silent |"), "Eng Review Failure Modes TEST? must be yes or no"],
+            [withEng.replace("| no | no | silent |", "| no | partial | silent |"), "Eng Review Failure Modes ERROR HANDLING? must be yes or no"],
+            [withEng.replace("| no | no | silent |", "| no | no | loud |"), "Eng Review Failure Modes USER SEES must be clear or silent"],
+            [withEng.replace("| sync | Stale", "|sync | Stale"), "Eng Review Failure Modes rows must use canonical Markdown table spacing"],
         ];
-        for (const mutation of mutations) {
-            expect(mutation, "Plan node mutation did not change the fixture").not.toBe(withEng);
-            expect(checkPlanArtifactShape(mutation).length).toBeGreaterThan(0);
+        for (const [mutation, reason] of mutations) {
+            expect(checkPlanArtifactShape(mutation)).toContain(reason);
         }
         const reordered = body.replace(FAILURE_MODES_HEADING, `${engTable}\n${FAILURE_MODES_HEADING}`);
         expect(checkPlanArtifactShape(reordered)).toContain(
@@ -326,7 +327,6 @@ describe("review-owned Plan node bodies", () => {
                 `${IMPLEMENTATION_TASKS_HEADING}\n`,
                 `${IMPLEMENTATION_TASKS_HEADING}\n${preamble}\n\n`,
             );
-            expect(withPreamble).not.toBe(body);
             expect(checkPlanArtifactShape(withPreamble)).toContain(
                 "Implementation Tasks contains an unknown preamble",
             );
@@ -344,25 +344,25 @@ describe("review-owned Plan node bodies", () => {
             "|-----------|-------------------|----------|---------------|-----------|-------|",
             "| create | Storage fails | yes | Show an error | Clear error | failure test |",
         ].join("\n");
-        const mutations = [
-            body.replace("| CODE PATH | WHAT CAN GO WRONG |", "| PATH | FAILURE |"),
-            body.replace("| create | Storage fails | yes |", "| create | Storage fails | maybe |"),
-            body.replace("failure test | partial |", "failure test | maybe |"),
-            body.replace(currentFailureModesTable, oldFailureModesTable),
-            body.replace("- [ ] **T1 (P1)**", "- [X] **T1 (P1)**"),
-            body.replace("  - Human effort: ~2h", "  - Human effort: S"),
-            body.replace("  - Human effort: ~2h", "  - Human effort: ~0h"),
-            body.replace("  - Human effort: ~2h", "  - Human effort: ~01h"),
-            body.replace("  - Human effort: ~2h", "  - Human effort: ~1.5h"),
-            body.replace("  - Human effort: ~2h", "  - Human effort: 2h"),
-            body.replace("  - Human effort: ~2h", "  - Human effort: ~2mo"),
-            body.replace("  - Claude Code effort: ~45min\n", ""),
-            body.replace("  - Files: src/storage.ts", "  - Files: src/storage.ts,test/storage.test.ts"),
-            body.replace("  - Verify: bun test test/storage.test.ts", "  - Check: bun test test/storage.test.ts"),
+        const malformed = "Implementation Tasks contains a malformed task record";
+        const mutations: [string, string][] = [
+            [body.replace("| CODE PATH | WHAT CAN GO WRONG |", "| PATH | FAILURE |"), "Failure Modes must start with the fixed seven-column table"],
+            [body.replace("| create | Storage fails | yes |", "| create | Storage fails | maybe |"), "Failure Modes RESCUED? must be yes, no, or partial"],
+            [body.replace("failure test | partial |", "failure test | maybe |"), "Failure Modes LOGGED? must be yes, no, or partial"],
+            [body.replace(currentFailureModesTable, oldFailureModesTable), "Failure Modes must start with the fixed seven-column table"],
+            [body.replace("- [ ] **T1 (P1)**", "- [X] **T1 (P1)**"), malformed],
+            [body.replace("  - Human effort: ~2h", "  - Human effort: S"), malformed],
+            [body.replace("  - Human effort: ~2h", "  - Human effort: ~0h"), malformed],
+            [body.replace("  - Human effort: ~2h", "  - Human effort: ~01h"), malformed],
+            [body.replace("  - Human effort: ~2h", "  - Human effort: ~1.5h"), malformed],
+            [body.replace("  - Human effort: ~2h", "  - Human effort: 2h"), malformed],
+            [body.replace("  - Human effort: ~2h", "  - Human effort: ~2mo"), malformed],
+            [body.replace("  - Claude Code effort: ~45min\n", ""), "Implementation Tasks records must use exactly six lines"],
+            [body.replace("  - Files: src/storage.ts", "  - Files: src/storage.ts,test/storage.test.ts"), "Implementation Tasks records must use canonical spacing"],
+            [body.replace("  - Verify: bun test test/storage.test.ts", "  - Check: bun test test/storage.test.ts"), malformed],
         ];
-        for (const mutation of mutations) {
-            expect(mutation, "Plan node mutation did not change the fixture").not.toBe(body);
-            expect(checkPlanArtifactShape(mutation).length).toBeGreaterThan(0);
+        for (const [mutation, reason] of mutations) {
+            expect(checkPlanArtifactShape(mutation)).toContain(reason);
         }
     });
 
@@ -414,7 +414,7 @@ describe("TypeScript-owned Plan base rendering", () => {
             title: "Reliable flow",
             reviewerConcerns: null,
             supersedes: "tester--main-plan-20260820-000000.md",
-            restorePoint: "/state/tester-main-autoplan-restore-20260820-000001.md",
+            restorePoint: "ad5c267b-7476-49bb-a349-5f1d4a8a55d2",
             sections,
             independentReviewEvidence: "The outside voice challenged one premise.",
         });
@@ -424,7 +424,7 @@ describe("TypeScript-owned Plan base rendering", () => {
             "",
             "Supersedes: tester--main-plan-20260820-000000.md",
             "",
-            "<!-- /autoplan restore point: /state/tester-main-autoplan-restore-20260820-000001.md -->",
+            "<!-- /autoplan restore point: ad5c267b-7476-49bb-a349-5f1d4a8a55d2 -->",
             "",
             "## Problem Statement",
             "",
@@ -479,7 +479,7 @@ describe("TypeScript-owned Plan base rendering", () => {
             title: "Reliable flow",
             reviewerConcerns: null,
             supersedes: "tester--main-plan-20260820-000000.md",
-            restorePoint: "/state/tester-main-autoplan-restore-20260820-000001.md",
+            restorePoint: "ad5c267b-7476-49bb-a349-5f1d4a8a55d2",
             sections,
             independentReviewEvidence: "The outside voice challenged one premise.",
         });
@@ -508,8 +508,7 @@ describe("TypeScript-owned Plan base rendering", () => {
         expect(second).toContain(
             "## Implementation Tasks\n\n_No new tasks from plan-review._",
         );
-        expect(second.indexOf("## Dependencies"))
-            .toBeLessThan(second.indexOf("## Implementation Tasks"));
+        expectOrder(second, "## Dependencies", IMPLEMENTATION_TASKS_HEADING);
         expect(checkPlanArtifactShape(second)).toEqual([]);
     });
 
@@ -524,13 +523,11 @@ describe("TypeScript-owned Plan base rendering", () => {
         });
         const updated = replacePlanRestorePoint(
             plan,
-            "/state/tester-main-autoplan-restore-20260820-000001.md",
+            "ad5c267b-7476-49bb-a349-5f1d4a8a55d2",
         );
 
-        expect(updated).toContain(
-            "# Plan: Reliable flow\n\n<!-- /autoplan restore point: /state/tester-main-autoplan-restore-20260820-000001.md -->",
-        );
-        expect(updated).toContain("## Problem Statement\n\nBuild a reliable flow.");
+        expect(updated).toBe(plan.replace("# Plan: Reliable flow\n",
+            "# Plan: Reliable flow\n\n<!-- /autoplan restore point: ad5c267b-7476-49bb-a349-5f1d4a8a55d2 -->\n"));
         expect(checkPlanArtifactShape(updated)).toEqual([]);
     });
 
@@ -541,7 +538,7 @@ describe("TypeScript-owned Plan base rendering", () => {
                     title: "Reliable flow",
                     reviewerConcerns: null,
                     supersedes: "tester--main-plan-20260820-000000.md",
-                    restorePoint: "/state/tester-main-autoplan-restore-20260820-000001.md",
+                    restorePoint: "ad5c267b-7476-49bb-a349-5f1d4a8a55d2",
                     sections,
                     independentReviewEvidence: null,
                 }),
@@ -560,7 +557,7 @@ describe("TypeScript-owned Plan base rendering", () => {
 
         expect(parsed.supersedes).toBe("tester--main-plan-20260820-000000.md");
         expect(parsed.restorePoint).toBe(
-            "/state/tester-main-autoplan-restore-20260820-000001.md",
+            "ad5c267b-7476-49bb-a349-5f1d4a8a55d2",
         );
         expect(parsed.sections.problemStatement).toBe("Build the revised reliable flow.");
         expect(parsed.sections.motivation).toBe("Users need deterministic state.");
@@ -570,8 +567,7 @@ describe("TypeScript-owned Plan base rendering", () => {
             "The independent check confirmed the boundary.",
         );
         expect(updated).not.toContain("Build a reliable flow.");
-        expect(updated.indexOf("## Constraints"))
-            .toBeLessThan(updated.indexOf("## Narrowest Wedge"));
+        expectOrder(updated, "## Constraints", "## Narrowest Wedge");
         expect(extractImplementationTasks(updated)).toEqual({
             tasks: [],
             placeholder: "No new tasks from plan-review.",
@@ -591,13 +587,9 @@ describe("TypeScript-owned Plan base rendering", () => {
         const updated = updatePlanBase(rendered, {independentReviewEvidence: body, nextSteps: body});
         const parsed = extractPlanBase(updated);
         expect(checkPlanArtifactShape(updated)).toEqual([]);
-        expect(Object.keys(parsed)).toEqual(["title", "supersedes", "restorePoint", "sections", "independentReviewEvidence", "reviewerConcerns"]);
-        expect(parsed.sections.nextSteps).toBe(body);
-        expect(parsed.independentReviewEvidence).toBe(body);
-        expect(parsed.reviewerConcerns).toBe(body);
-        expect(updated.indexOf("## Reviewer Concerns")).toBeLessThan(updated.indexOf(REVIEW_REPORT_HEADING));
+        expect(parsed).toEqual({...draft, sections: {...draft.sections, nextSteps: body}, independentReviewEvidence: body});
+        expectOrder(updated, "## Reviewer Concerns", REVIEW_REPORT_HEADING);
         expect(extractPlanBase(updatePlanBase(updated, {reviewerConcerns: "Remaining issue."})).reviewerConcerns).toBe("Remaining issue.");
-        expect(parsed.title).toBe(draft.title);
     });
 
     test("keeps surrounding fields byte-for-byte when adding or removing an extension", () => {
@@ -618,7 +610,7 @@ describe("TypeScript-owned Plan base rendering", () => {
         for (const underline of ["===", "---"]) {
             const value = `Additional heading\n${underline}`;
             expect(() => updatePlanBase(PLAN, {reviewerConcerns: value})).toThrow("heading");
-            expect(checkPlanArtifactShape(`# Plan: Read records\n\n## Open Questions\n\n${value}\n`).length).toBeGreaterThan(0);
+            expect(checkPlanArtifactShape(`# Plan: Read records\n\n## Open Questions\n\n${value}\n`)).toContain("Plan body cannot contain a first- or second-level heading");
         }
         const notes = "Before.\n\n---\n\n```markdown\nAdditional heading\n---\n```\n\n- One item\n---";
         const revised = updatePlanBase(PLAN, {reviewerConcerns: notes});
@@ -629,7 +621,7 @@ describe("TypeScript-owned Plan base rendering", () => {
     test("rejects headings nested in quotes or lists on write and strict read", () => {
         for (const value of ["> ## Follow-up", "- Main item\n\n  ## Next Steps\n  Confirm."]) {
             expect(() => updatePlanBase(PLAN, {problemStatement: value})).toThrow("heading");
-            expect(checkPlanArtifactShape(`# Plan: Read records\n\n## Problem Statement\n\n${value}\n`).length).toBeGreaterThan(0);
+            expect(checkPlanArtifactShape(`# Plan: Read records\n\n## Problem Statement\n\n${value}\n`)).toContain("Plan body cannot contain a first- or second-level heading");
         }
     });
 
@@ -645,11 +637,13 @@ describe("TypeScript-owned Plan base rendering", () => {
 
     test("rejects escaping headings and unclosed fences on write and read", () => {
         for (const value of ["An example.\n   # Document", "## Next Steps\nEscaped node.", "~~~md\n## Next Steps\n```", "````md\n# Example\n```", "```js\nlet x = 2;"]) {
-            expect(() => updatePlanBase(PLAN, {problemStatement: value})).toThrow();
-            expect(() => replaceApprovedDesignDirection(PLAN, value)).toThrow();
-            expect(() => replaceReviewReport(PLAN, value)).toThrow();
+            const reason = value.startsWith("`") || value.startsWith("~")
+                ? "contains an unclosed Markdown fence" : "cannot contain a first- or second-level heading";
+            expect(() => updatePlanBase(PLAN, {problemStatement: value})).toThrow(reason);
+            expect(() => replaceApprovedDesignDirection(PLAN, value)).toThrow(reason);
+            expect(() => replaceReviewReport(PLAN, value)).toThrow(reason);
             if (!value.startsWith("## Next Steps")) {
-                expect(checkPlanArtifactShape(`# Plan: Read records\n\n## Constraints\n${value}\n`).length).toBeGreaterThan(0);
+                expect(checkPlanArtifactShape(`# Plan: Read records\n\n## Constraints\n${value}\n`)).toContain(`Plan body ${reason}`);
             }
         }
     });
@@ -705,6 +699,7 @@ describe("TypeScript-owned Plan node rendering", () => {
         expect(rendered).toContain(
             "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? | LOGGED? |",
         );
+        expect(rendered).toContain("| create | Storage fails | yes | Show error | Clear error | failure test | partial |");
         expect(rendered).toContain(
             "- [ ] **T1 (P1)** — storage — Handle failed writes\n" +
             "  - Surfaced by: plan-eng-review\n" +
@@ -713,8 +708,7 @@ describe("TypeScript-owned Plan node rendering", () => {
             "  - Files: src/storage.ts, test/storage.test.ts\n" +
             "  - Verify: bun test test/storage.test.ts",
         );
-        expect(rendered.indexOf(FAILURE_MODES_HEADING))
-            .toBeLessThan(rendered.indexOf(IMPLEMENTATION_TASKS_HEADING));
+        expectOrder(rendered, FAILURE_MODES_HEADING, IMPLEMENTATION_TASKS_HEADING);
         expect(checkPlanArtifactShape(rendered)).toEqual([]);
     });
 
@@ -821,10 +815,7 @@ describe("TypeScript-owned Plan node rendering", () => {
             "|-----------|-------------------|-------|-----------------|-----------|",
             "| create | Storage times out | yes | yes | clear |",
         ].join("\n"));
-        expect(rendered.indexOf(FAILURE_MODES_HEADING))
-            .toBeLessThan(rendered.indexOf(ENG_FAILURE_MODES_HEADING));
-        expect(rendered.indexOf(ENG_FAILURE_MODES_HEADING))
-            .toBeLessThan(rendered.indexOf(IMPLEMENTATION_TASKS_HEADING));
+        expectOrder(rendered, FAILURE_MODES_HEADING, ENG_FAILURE_MODES_HEADING, IMPLEMENTATION_TASKS_HEADING);
         expect(checkPlanArtifactShape(rendered)).toEqual([]);
     });
 

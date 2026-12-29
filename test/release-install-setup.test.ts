@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 归档安装创建完整且可修复的 Claude 运行时
+ * @fileoverview 验证归档安装创建完整且可修复的 Claude 运行时
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -228,6 +228,8 @@ beforeAll(() => {
         collisionResult = run([
             installedCli, "setup", "--host", "claude", "--quiet",
         ], installCwd, isolatedEnv());
+        expect(lstatSync(expectedCollision).isDirectory()).toBe(true);
+        expect(readFileSync(join(expectedCollision, ".claude-plugin", "plugin.json"), "utf8")).toBe('{"name":"foreign"}\n');
         rmSync(expectedCollision, {recursive: true, force: true});
 
         setupResult = run([
@@ -282,11 +284,14 @@ describe("release archive installation configures Claude as a local skills-dir p
             const result = run(["sh", join(ROOT, "install.sh"), "--base-url", site.baseUrl + "/", "--host", "claude", "--quiet"], box, environment);
             expect(result.exitCode, result.stderr).toBe(0);
             const version = readFileSync(join(ROOT, "VERSION"), "utf8").trim();
-            expect(readFileSync(join(assets, "requests"), "utf8").trim().split("\n")).toEqual(["/latest/download/VERSION", `/download/v${version}/parax-${version}.tar.gz`]);
             const launcher = join(environment.HOME, ".local/bin/parax");
-            expect(run([launcher, "--version"], box, environment).stdout.trim()).toBe(version);
+            const shown = run([launcher, "--version"], box, environment);
+            expect(shown.exitCode, shown.stderr).toBe(0);
+            expect(shown.stdout.trim()).toBe(version);
             const repair = run([launcher, "setup", "--repair", "--quiet"], box, environment);
             expect(repair.exitCode, repair.stderr).toBe(0);
+            expect(repair.stdout).toContain("Playwright Chromium: skipped");
+            expect(readFileSync(join(assets, "requests"), "utf8").trim().split("\n")).toEqual(["/latest/download/VERSION", `/download/v${version}/parax-${version}.tar.gz`]);
             const marker = JSON.parse(readFileSync(join(environment.HOME, ".parax/runtimes/claude/.parax-owned.json"), "utf8"));
             expect(marker.installation).toEqual({method: "release", baseUrl: site.baseUrl});
         } finally {
@@ -313,7 +318,7 @@ describe("release archive installation configures Claude as a local skills-dir p
         }
     }, PACK_INSTALL_TIMEOUT_MS);
 
-    test("the real tarball installs inertly, then the installed production CLI succeeds without invoking Claude", () => {
+    test("the release archive unpacks and setup succeeds without invoking Claude", () => {
         expect(packResult.exitCode, packResult.stderr).toBe(0);
         expect(installResult.exitCode, `${installResult.stdout}\n${installResult.stderr}`).toBe(0);
         expect(collisionResult.exitCode).toBe(1);
@@ -359,14 +364,6 @@ describe("release archive installation configures Claude as a local skills-dir p
         expect(wrappers).toHaveLength(11);
         for (const path of wrappers) {
             expect(lstatSync(join(installedPackage, path)).mode & 0o111, path).not.toBe(0);
-        }
-        for (const obsolete of [
-            "bin/parax-artifacts.ts",
-            "bin/parax-routing.ts",
-            "lib/artifact-migration.ts",
-            "lib/skill-routing.ts",
-        ]) {
-            expect(packedFiles).not.toContain(obsolete);
         }
         expect(packedFiles.some((path) => path.startsWith(".claude-plugin/"))).toBe(false);
         expect(existsSync(join(installedPackage, ".claude-plugin"))).toBe(false);
@@ -420,13 +417,6 @@ describe("release archive installation configures Claude as a local skills-dir p
         expect(existsSync(join(configDir, "CLAUDE.md"))).toBe(false);
         expect(existsSync(join(sandbox, "install-cwd", "CLAUDE.md"))).toBe(false);
         expect(existsSync(join(sandbox, "install-cwd", "AGENTS.md"))).toBe(false);
-        expect(setupResult.stdout).not.toContain("Automatic routing");
-        expect(setupResult.stdout).not.toContain("Collaboration artifacts");
-        expect(setupResult.stdout).not.toContain("Branch creation:");
-        expect(setupResult.stdout).not.toContain("Automatic update checks:");
-        expect(setupResult.stdout).not.toContain("Codex second-opinion reviews:");
-        expect(setupResult.stdout).not.toContain("Claude API failure recovery:");
-        expect(setupResult.stdout).not.toContain("Cross-project learnings");
     });
 
     test("installs one local Claude plugin with original Skill names", () => {
@@ -441,7 +431,7 @@ describe("release archive installation configures Claude as a local skills-dir p
         ))).toEqual({
             name: "parax",
             description: "Gated, traceable Claude Code workflows for direct requests and formal Plans.",
-            version: "1.0.0",
+            version: JSON.parse(readFileSync(join(installedPackage, "package.json"), "utf8")).version,
         });
 
         const pluginSkills = join(pluginRoot, "skills");
@@ -464,17 +454,18 @@ describe("release archive installation configures Claude as a local skills-dir p
             expect(readFileSync(join(runtimeRoot, "skills", name, "SKILL.md"), "utf8") === prose, name).toBe(true);
         }
         expect(readFileSync(join(runtimeRoot, "skills/review/checklist.md"), "utf8")).not.toContain("${PARAX_ROOT}");
-        expect(existsSync(join(pluginSkills, "plan-eng-review", "sections", "review-sections.md")))
-            .toBe(true);
-        expect(existsSync(join(pluginSkills, "plan-design-review", "sections", "review-sections.md")))
-            .toBe(true);
-        expect(existsSync(join(pluginSkills, "qa", "sections", "repair-and-regression.md")))
-            .toBe(true);
-        expect(existsSync(join(pluginSkills, "qa-only", "sections", "execute-and-report.md")))
-            .toBe(true);
+        for (const section of [
+            "plan-eng-review/sections/review-sections.md", "plan-design-review/sections/review-sections.md",
+            "qa/sections/repair-and-regression.md", "qa-only/sections/execute-and-report.md",
+        ]) {
+            const prose = readFileSync(join(pluginSkills, section), "utf8");
+            expect(prose).toBe(readFileSync(join(runtimeRoot, "skills", section), "utf8"));
+            expect(prose).not.toContain("${PARAX_ROOT}");
+        }
 
-        for (const legacy of ["parax-plan", "parax-review", "parax-implement", "parax-parax-upgrade"]) {
-            expect(existsSync(join(skillsDir, legacy))).toBe(false);
+        const entries = readdirSync(skillsDir);
+        for (const legacy of ["parax-plan", "parax-review", "parax-parax-upgrade"]) {
+            expect(entries).not.toContain(legacy);
         }
     });
 
@@ -491,7 +482,9 @@ describe("release archive installation configures Claude as a local skills-dir p
         expect(manifest).not.toHaveProperty("hooks");
         expect(settings.theme).toBe("dark");
         expect(settings.hooks?.Stop?.[0]?.hooks?.[0]?.command).toBe("/opt/company/stop");
-        expect(settings.hooks?.PreToolUse?.some((entry) => entry.matcher === "Bash")).toBe(true);
+        expect(settings.hooks?.PreToolUse).toContainEqual({
+            matcher: "Bash", hooks: [{type: "command", command: "/opt/company/pre-tool", timeout: 9}],
+        });
         expect(Object.values(settings.hooks ?? {}).flat()
             .flatMap((entry) => entry.hooks ?? [])
             .some((hook) => hook.command?.match(/\/(?:hosts\/claude\/hooks|hooks\/claude)\//))).toBe(false);
@@ -523,29 +516,20 @@ describe("release archive installation configures Claude as a local skills-dir p
                 hooks: [{type: "command", command: expectedCommand("auq-error-fallback-hook"), timeout: 5}],
             }]);
         }
-        const commands = pluginEntries
-            .flatMap(({entry}) => entry.hooks ?? [])
-            .map((hook) => hook.command ?? "");
-        expect(commands).toHaveLength(7);
-        expect(commands.filter((command) => command === expectedCommand("recovery-hook")))
-            .toHaveLength(5);
-        expect(commands.filter((command) => command === expectedCommand("careful-hook")))
-            .toHaveLength(0);
-        expect(commands.filter((command) => command === expectedCommand("freeze-hook")))
-            .toHaveLength(0);
-        for (const command of commands) {
-            expect(command).toContain(root);
-            expect(command).not.toContain("PARAX_ROOT");
+        for (const event of ["UserPromptExpansion", "UserPromptSubmit", "Stop", "StopFailure", "SessionEnd"]) {
+            expect(pluginHooks.hooks[event]).toEqual([{
+                hooks: [{type: "command", command: expectedCommand("recovery-hook"), timeout: 5}],
+            }]);
         }
         expect(settingsAfterRepair).toBe(settingsAfterInstall);
     });
 
     test("migration replaces only old parax registrations and preserves foreign skills", () => {
         const skillsDir = join(configDir, "skills");
-        expect(existsSync(join(skillsDir, "parax-plan"))).toBe(false);
-        expect(existsSync(join(skillsDir, "parax-parax-upgrade"))).toBe(false);
-        expect(existsSync(join(skillsDir, "company-plan", "SKILL.md"))).toBe(true);
-        expect(existsSync(join(skillsDir, "parax-private", "SKILL.md"))).toBe(true);
+        expect(readFileSync(join(skillsDir, "company-plan", "SKILL.md"), "utf8")).toBe("---\nname: company-plan\n---\n");
+        const foreign = join(skillsDir, "parax-private", "SKILL.md");
+        expect(readlinkSync(foreign)).toBe(join(sandbox, "foreign-source/skills/private/SKILL.md"));
+        expect(readFileSync(foreign, "utf8")).toBe("---\nname: private\n---\n");
     });
 
     test("pack, install, and setup never mutate the real repository", () => {

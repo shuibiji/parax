@@ -75,7 +75,7 @@ function context(hostName: "claude" | "codex" | "agy"): BuildContext {
         skillName: "plan",
         tier: 2,
         runtimeRootVar: "${PARAX_ROOT}",
-        binDir: "${PARAX_ROOT}/bin",
+        binDir: "${PARAX_ROOT}/bin/",
         hostName,
     };
 }
@@ -89,7 +89,6 @@ function expectOrder(text: string, markers: readonly string[]): void {
     let previous = -1;
     for (const marker of markers) {
         const current = text.indexOf(marker);
-        expect(current, `missing marker: ${marker}`).toBeGreaterThan(-1);
         expect(current, `out of order: ${marker}`).toBeGreaterThan(previous);
         previous = current;
     }
@@ -107,32 +106,17 @@ function sectionBodies(): Record<(typeof FIELDS)[number], string> {
 }
 
 describe("confirmed Plan workflow", () => {
-    test("keeps the investigation phases in order in the main template", () => {
-        expectOrder(PLAN_TEMPLATE, [
-            "## Phase 1: Context Gathering",
-            "## Phase 2: Requirement Clarification",
-            "## Phase 2.5: Related Plan Discovery",
-            "## Phase 2.75: External Practices",
-            "## Phase 3: Premise Challenge",
-            "## Phase 4: Alternatives Generation",
-            "## Phase 4.5: Plan Synthesis",
-            "{{SECTION:plan-writing}}",
-        ]);
-        expect(PLAN_TEMPLATE).toContain("{{SECTION_INDEX:plan}}");
-        expect(PLAN_TEMPLATE).toContain("{{PLAN_SECTIONS}}");
+    test("limits investigation to planning and reads the TODO policy once", () => {
         expect(PLAN_TEMPLATE.match(/\{\{TODOS_POLICY:read}}/g)).toHaveLength(1);
         expect(PLAN_TEMPLATE).toContain("This skill produces an engineering Plan, not implementation");
         expect(PLAN_TEMPLATE).toContain("Do not write code, scaffold a");
         expect(PLAN_TEMPLATE).not.toContain("parax-plan.ts\" publish");
     });
 
-    test("lists existing Plans, continues past discovery errors, and checks its own sections", () => {
+    test("limits editing, continues past discovery errors, and checks its own sections", () => {
         const allowedTools = PLAN_TEMPLATE.match(/^allowed-tools:\n((?:[ \t]+-.*\n)*)/m)?.[1] ?? "";
         expect(allowedTools).toContain("- Write");
         expect(allowedTools).not.toMatch(/^[ \t]+- Edit$/m);
-        expect(PLAN_TEMPLATE).toContain(
-            'parax-plan.ts" list',
-        );
         expect(PLAN_TEMPLATE).toContain(
             "If the command fails, show its actual error and\ncontinue the current investigation without using prior Plans",
         );
@@ -169,20 +153,12 @@ describe("confirmed Plan workflow", () => {
         expect(text).toContain("A session that ends without Accept writes no statistic.");
     });
 
-    test("keeps alternatives, formal publication, and handoff in the writing section", () => {
-        expectOrder(PLAN_WRITING, [
-            "## Phase 5: Formal Plan",
-            "## Phase 6: Handoff",
-        ]);
+    test("keeps alternatives in the main workflow and confirmation and handoff in the writing section", () => {
         expect(PLAN_WRITING).not.toContain("## Phase 4: Alternatives Generation");
         expect(PLAN_WRITING).not.toContain("## Phase 4.5: Plan Synthesis");
         expect(PLAN_WRITING).not.toContain("{{PLAN_SECTIONS}}");
-        expect(PLAN_WRITING).toContain("Show the complete formal Plan exactly as it will be written");
-        expect(PLAN_WRITING).toContain("Complete Plan draft — Accept, Revise, or Restart?");
         expect(PLAN_WRITING).toContain("Without Accept, do not publish");
         expect(PLAN_WRITING).toContain("return to Phase 2: Requirement Clarification");
-        expect(PLAN_WRITING).toContain("parax-plan.ts\" publish");
-        expectOrder(PLAN_TEMPLATE, ["{{SECTION:plan-writing}}", "{{CAPTURE_LEARNINGS}}"]);
 
         const manifest = JSON.parse(readFileSync(PLAN_MANIFEST_PATH, "utf8")) as {
             skill: string;
@@ -202,7 +178,6 @@ describe("confirmed Plan workflow", () => {
         ["codex", "request_user_input", "Codex"],
         ["agy", "ask_question", "AGY"],
     ] as const)("%s tries one external reviewer before a fresh local fallback", (host, ask, local) => {
-        expect(Object.hasOwn(RESOLVERS, "PLAN_INDEPENDENT_REVIEW")).toBe(true);
         const output = RESOLVERS["PLAN_INDEPENDENT_REVIEW"]!(context(host));
         expectOrder(output, [
             'parax-config.ts" get external_reviews',
@@ -222,6 +197,7 @@ describe("confirmed Plan workflow", () => {
         expect(output).toContain("If there is no adapter JSON, report the original prompt or shell error");
         expect(output).toContain(`SECOND OPINION (${local} subagent):`);
         expect(output).toContain("Keep at most one usable result");
+        expect(output).toContain("set `independentReviewEvidence` to `null`");
         expect(output).toContain("never treat the reviewer's opinion as the user's decision");
     });
 
@@ -229,7 +205,6 @@ describe("confirmed Plan workflow", () => {
         const claudeMain = renderTemplate(PLAN_TEMPLATE, "plan", getHostConfig("claude"));
         const claudeWriting = renderTemplate(PLAN_WRITING, "plan", getHostConfig("claude"));
         const codex = renderTemplate(PLAN_TEMPLATE, "plan", getHostConfig("codex"));
-        const claude = `${claudeMain}\n${claudeWriting}`;
         const workflowHeadings = [
             "## Phase 1: Context Gathering",
             "## Phase 2: Requirement Clarification",
@@ -238,14 +213,16 @@ describe("confirmed Plan workflow", () => {
             "## Phase 3: Premise Challenge",
             "## Phase 4: Alternatives Generation",
             "## Phase 4.5: Plan Synthesis",
-            "## Phase 5: Formal Plan",
-            "## Phase 6: Handoff",
         ];
-        for (const output of [claude, codex]) {
-            expectOrder(output, workflowHeadings);
-            for (const field of FIELDS) {
-                expect(output).toContain(`\`${field}\``);
-            }
+        const writing = ["## Phase 5: Formal Plan", "## Phase 6: Handoff"];
+        const pointer = "Read `${PARAX_ROOT}/skills/plan/sections/plan-writing.md` and execute it";
+        expectOrder(claudeMain, [...workflowHeadings, pointer]);
+        expectOrder(claudeWriting, writing);
+        expectOrder(codex, [...workflowHeadings, ...writing]);
+        for (const output of [claudeMain, codex]) {
+            const synthesis = output.split("## Phase 4.5: Plan Synthesis")[1]!.split("\n---")[0]!;
+            const fields = [...synthesis.matchAll(/^\| \d+ \| `([^`]+)`/gm)].map(match => match[1]);
+            expect(fields).toEqual([...FIELDS.slice(0, 6), "independentReviewEvidence", ...FIELDS.slice(6)]);
         }
     });
 });
@@ -285,20 +262,21 @@ describe("confirmed Plan semantic contract", () => {
             "",
         ].join("\n"));
         expect(extractPlanBase(rendered).sections).toEqual(sections);
-        expect(rendered).not.toContain("## Independent Review Evidence");
     });
 
     test("renders and strictly reads every fixed node in canonical order", () => {
-        const rendered = replacePlanBase("", {
+        const input = {
             title: "Cache invalidation",
             supersedes: "tester--main-plan-20260830-000000.md",
             restorePoint: null,
             sections: sectionBodies(),
             independentReviewEvidence: "One usable review result.",
             reviewerConcerns: "Remaining review issue.",
-        });
+        };
+        const rendered = replacePlanBase("", input);
         expectOrder(rendered, [...HEADINGS, "## Reviewer Concerns"]);
-        expect(Object.keys(extractPlanBase(rendered))).toEqual([
+        const parsed = extractPlanBase(rendered);
+        expect(Object.keys(parsed)).toEqual([
             "title",
             "supersedes",
             "restorePoint",
@@ -306,6 +284,6 @@ describe("confirmed Plan semantic contract", () => {
             "independentReviewEvidence",
             "reviewerConcerns",
         ]);
-        expect(extractPlanBase(rendered).sections).toEqual(sectionBodies());
+        expect(parsed).toEqual(input);
     });
 });

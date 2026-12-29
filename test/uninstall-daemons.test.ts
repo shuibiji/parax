@@ -71,12 +71,14 @@ async function waitFor(check: () => boolean, label: string): Promise<void> {
 
 /**
  * 启动只实现停机协议的受控子进程
+ * @param pids 本用例结束时要清理的进程编号
  * @param sandbox 生命周期临时根目录
  * @param script 子进程脚本路径
  * @param kind 守护进程协议
  * @param marker 命令行身份标记
  */
 async function startControlledProcess(
+    pids: number[],
     sandbox: string,
     script: string,
     kind: "browser" | "design" | "foreign",
@@ -90,6 +92,7 @@ async function startControlledProcess(
         stdout: "ignore",
         stderr: "ignore",
     });
+    pids.push(child.pid);
     child.unref();
     await waitFor(() => existsSync(ready), `${kind} daemon startup`);
     const value = JSON.parse(readFileSync(ready, "utf8")) as ControlledProcess;
@@ -177,7 +180,7 @@ function writeControlledDaemonScript(sandbox: string, invalidate?: string): stri
     const script = join(sandbox, "controlled-daemon.ts");
     writeFileSync(script, `
 import {writeFileSync} from "node:fs";
-const [kind, ready, marker] = process.argv.slice(2);
+const [kind, ready] = process.argv.slice(2);
 const server = Bun.serve({
     port: 0,
     fetch(request) {
@@ -200,7 +203,7 @@ const server = Bun.serve({
         return new Response("not found", {status: 404});
     },
 });
-await Bun.write(ready, JSON.stringify({pid: process.pid, port: server.port, marker}));
+await Bun.write(ready, JSON.stringify({pid: process.pid, port: server.port}));
 `);
     return script;
 }
@@ -208,29 +211,29 @@ await Bun.write(ready, JSON.stringify({pid: process.pid, port: server.port, mark
 describe("uninstall daemon shutdown", () => {
     test("stops verified daemons, preserves a foreign process, and leaves the shared browser cache", async () => {
         const sandbox = mkdtempSync(join(tmpdir(), "parax-uninstall-daemons-"));
-        const script = writeControlledDaemonScript(sandbox);
-        const env = lifecycleEnvironment(sandbox);
-        const browserState = join(env.PARAX_STATE_ROOT, "projects", "browser-project", "browser", "daemon.json");
-        const designState = join(env.PARAX_STATE_ROOT, "projects", "design-project", "design.json");
-        const foreignState = join(env.PARAX_STATE_ROOT, "projects", "foreign-project", "design.json");
-        const cacheSentinel = join(env.PLAYWRIGHT_BROWSERS_PATH, "shared-cache-sentinel");
         const pids: number[] = [];
-
         try {
+            const script = writeControlledDaemonScript(sandbox);
+            const env = lifecycleEnvironment(sandbox);
+            const browserState = join(env.PARAX_STATE_ROOT, "projects", "browser-project", "browser", "daemon.json");
+            const designState = join(env.PARAX_STATE_ROOT, "projects", "design-project", "design.json");
+            const foreignState = join(env.PARAX_STATE_ROOT, "projects", "foreign-project", "design.json");
+            const cacheSentinel = join(env.PLAYWRIGHT_BROWSERS_PATH, "shared-cache-sentinel");
             const browser = await startControlledProcess(
+                pids,
                 sandbox,
                 script,
                 "browser",
                 "parax-browser-daemon",
             );
             const design = await startControlledProcess(
+                pids,
                 sandbox,
                 script,
                 "design",
                 "parax-design-daemon",
             );
-            const foreign = await startControlledProcess(sandbox, script, "foreign", "foreign-daemon");
-            pids.push(browser.pid, design.pid, foreign.pid);
+            const foreign = await startControlledProcess(pids, sandbox, script, "foreign", "foreign-daemon");
             writeBrowserState(browserState, browser);
             writeDesignState(designState, design);
             writeDesignState(foreignState, foreign);
@@ -241,6 +244,7 @@ describe("uninstall daemon shutdown", () => {
             await waitFor(() => !isAlive(browser.pid), "browser daemon shutdown");
             await waitFor(() => !isAlive(design.pid), "design daemon shutdown");
             expect(isAlive(foreign.pid)).toBe(true);
+            expect(result.stderr).toContain(`skipped unverified Design daemon state ${foreignState}`);
             expect(existsSync(env.PARAX_STATE_ROOT)).toBe(false);
             expect(readFileSync(cacheSentinel, "utf8")).toBe("shared\n");
             expect(result.stdout).toContain("Git source checkout and shared Bun installation were not removed");
@@ -253,21 +257,18 @@ describe("uninstall daemon shutdown", () => {
     test.each(["default", "--keep-state"])("skips corrupt records and stops verified daemons across worktrees: %s", async (mode) => {
         const keepState = mode === "--keep-state";
         const sandbox = mkdtempSync(join(tmpdir(), "parax-uninstall-corrupt-"));
-        const script = writeControlledDaemonScript(sandbox);
-        const {PARAX_STATE_ROOT: root} = lifecycleEnvironment(sandbox);
-        const browserProject = join(root, "projects", "browser-project");
-        const designProject = join(root, "projects", "design-project");
-        const linkedState = join(browserProject, "browser", "worktrees", "feature", "daemon.json");
-        const badBrowser = join(designProject, "browser", "daemon.json");
-        const badDesign = join(browserProject, "design.json");
         const pids: number[] = [];
         try {
-            const browser = await startControlledProcess(sandbox, script, "browser", "parax-browser-daemon");
-            pids.push(browser.pid);
-            const design = await startControlledProcess(sandbox, script, "design", "parax-design-daemon");
-            pids.push(design.pid);
-            const linked = await startControlledProcess(sandbox, script, "browser", "parax-browser-daemon");
-            pids.push(linked.pid);
+            const script = writeControlledDaemonScript(sandbox);
+            const {PARAX_STATE_ROOT: root} = lifecycleEnvironment(sandbox);
+            const browserProject = join(root, "projects", "browser-project");
+            const designProject = join(root, "projects", "design-project");
+            const linkedState = join(browserProject, "browser", "worktrees", "feature", "daemon.json");
+            const badBrowser = join(designProject, "browser", "daemon.json");
+            const badDesign = join(browserProject, "design.json");
+            const browser = await startControlledProcess(pids, sandbox, script, "browser", "parax-browser-daemon");
+            const design = await startControlledProcess(pids, sandbox, script, "design", "parax-design-daemon");
+            const linked = await startControlledProcess(pids, sandbox, script, "browser", "parax-browser-daemon");
             writeBrowserState(linkedState, linked);
             writeBrowserState(join(browserProject, "browser", "daemon.json"), browser);
             writeDesignState(join(designProject, "design.json"), design);
@@ -298,17 +299,16 @@ describe("uninstall daemon shutdown", () => {
 
     test.each([false, true])("reports completed shutdowns on failure with read-only browser state: %s", async (readOnly) => {
         const sandbox = mkdtempSync(join(tmpdir(), "parax-uninstall-partial-"));
-        const {PARAX_STATE_ROOT: root} = lifecycleEnvironment(sandbox);
-        const project = join(root, "projects", "browser-project");
-        const browserState = join(project, "browser", "daemon.json");
-        const designState = join(project, "design.json");
-        const script = writeControlledDaemonScript(sandbox, designState);
         const pids: number[] = [];
+        let browserState: string | undefined;
         try {
-            const browser = await startControlledProcess(sandbox, script, "browser", "parax-browser-daemon");
-            pids.push(browser.pid);
-            const design = await startControlledProcess(sandbox, script, "design", "parax-design-daemon");
-            pids.push(design.pid);
+            const {PARAX_STATE_ROOT: root} = lifecycleEnvironment(sandbox);
+            const project = join(root, "projects", "browser-project");
+            browserState = join(project, "browser", "daemon.json");
+            const designState = join(project, "design.json");
+            const script = writeControlledDaemonScript(sandbox, designState);
+            const browser = await startControlledProcess(pids, sandbox, script, "browser", "parax-browser-daemon");
+            const design = await startControlledProcess(pids, sandbox, script, "design", "parax-design-daemon");
             writeBrowserState(browserState, browser);
             writeDesignState(designState, design);
             if (readOnly) {
@@ -334,10 +334,10 @@ describe("uninstall daemon shutdown", () => {
             expect(result.stderr).toContain("could not stop Design daemon");
             expect(result.stderr).toContain("Stopped: 1 daemon(s)");
             expect(result.stderr).toContain(`Removed: ${readOnly ? 0 : 1} daemon state file(s)`);
-            expect(result.stderr).toContain("Skipping the rest of uninstall");
+            expect(result.stderr).toContain(`Skipping the rest of uninstall because ${readOnly ? 2 : 1} daemon operation(s) failed.`);
             expect(result.stderr).not.toContain("No files were removed");
         } finally {
-            if (readOnly && process.platform !== "win32" && existsSync(browserState)) {
+            if (readOnly && process.platform !== "win32" && browserState && existsSync(browserState)) {
                 chmodSync(dirname(browserState), 0o755);
             }
             cleanupProcesses(pids);
@@ -347,42 +347,19 @@ describe("uninstall daemon shutdown", () => {
 
     test("keep-state still stops daemons while preserving other project state", async () => {
         const sandbox = mkdtempSync(join(tmpdir(), "parax-uninstall-keep-state-"));
-        const script = join(sandbox, "controlled-daemon.ts");
-        const env = lifecycleEnvironment(sandbox);
-        const browserState = join(env.PARAX_STATE_ROOT, "projects", "browser-project", "browser", "daemon.json");
-        const retained = join(env.PARAX_STATE_ROOT, "projects", "browser-project", "run.json");
         const pids: number[] = [];
-
-        writeFileSync(script, `
-const [, ready] = process.argv.slice(2);
-const server = Bun.serve({
-    port: 0,
-    fetch(request) {
-        const path = new URL(request.url).pathname;
-        if (path === "/health") {
-            return Response.json({ok: true, runtimeVersion: "test", active: false, stopping: false});
-        }
-        if (path === "/stop") {
-            setTimeout(() => {
-                server.stop(true);
-                process.exit(0);
-            }, 10);
-            return Response.json({ok: true});
-        }
-        return new Response("not found", {status: 404});
-    },
-});
-await Bun.write(ready, JSON.stringify({pid: process.pid, port: server.port}));
-`);
-
         try {
+            const script = writeControlledDaemonScript(sandbox);
+            const env = lifecycleEnvironment(sandbox);
+            const browserState = join(env.PARAX_STATE_ROOT, "projects", "browser-project", "browser", "daemon.json");
+            const retained = join(env.PARAX_STATE_ROOT, "projects", "browser-project", "run.json");
             const browser = await startControlledProcess(
+                pids,
                 sandbox,
                 script,
                 "browser",
                 "parax-browser-daemon",
             );
-            pids.push(browser.pid);
             writeBrowserState(browserState, browser);
             writeFileSync(retained, "retained\n");
 

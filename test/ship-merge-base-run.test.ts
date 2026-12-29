@@ -91,14 +91,14 @@ beforeEach(() => {
     repo = mkdtempSync(join(tmpdir(), "parax-ship-repo-"));
     git(remote, "init", "-q", "-b", "main");
     writeFileSync(join(remote, "base.txt"), "v1\n");
-    git(remote, "add", ".");
+    git(remote, "add", "base.txt");
     git(remote, "commit", "-qm", "base v1");
     git(repo, "clone", "-q", remote, ".");
     git(repo, "config", "user.name", "parax test");
     git(repo, "config", "user.email", "test@parax.invalid");
     git(repo, "checkout", "-q", "-b", "feature");
     writeFileSync(join(repo, "mine.txt"), "mine\n");
-    git(repo, "add", ".");
+    git(repo, "add", "mine.txt");
     git(repo, "commit", "-qm", "my work");
 });
 
@@ -110,22 +110,17 @@ afterEach(() => {
 
 describe("fetch failure classification", () => {
     test("prints FETCH_FAILED when the remote is unreachable", () => {
+        const before = log();
         git(repo, "remote", "set-url", "origin", "/no/such/remote/at/all");
         const result = runMerge("main");
         expect(`${result.stdout}\n${result.stderr}`, "Fetch failure has no distinct marker")
-            .toContain("FETCH_FAILED");
-    });
-
-    test("does not change history when the remote is unreachable", () => {
-        const before = log().length;
-        git(repo, "remote", "set-url", "origin", "/no/such/remote/at/all");
-        runMerge("main");
-        expect(log().length, "Fetch failure changed commit history").toBe(before);
+            .toMatch(/^FETCH_FAILED$/m);
+        expect(log()).toEqual(before);
     });
 
     test("prints FETCH_FAILED when the remote branch is missing", () => {
         const result = runMerge("no-such-branch");
-        expect(`${result.stdout}\n${result.stderr}`).toContain("FETCH_FAILED");
+        expect(`${result.stdout}\n${result.stderr}`).toMatch(/^FETCH_FAILED$/m);
     });
 });
 
@@ -133,10 +128,11 @@ describe("base merge behavior", () => {
     test("merges the fetched base even when a tag shadows the tracking branch", () => {
         git(repo, "tag", "origin/main", "HEAD");
         writeFileSync(join(remote, "base.txt"), "v2\n");
-        git(remote, "add", ".");
+        git(remote, "add", "base.txt");
         git(remote, "commit", "-qm", "base v2");
         const before = log().length;
         const result = runMerge("main");
+        expect(result.status, result.stderr).toBe(0);
         expect(result.stdout, "Successful merge printed a fetch failure")
             .not.toContain("FETCH_FAILED");
         expect(log().length, "New base commit was not merged").toBeGreaterThan(before);
@@ -154,12 +150,13 @@ describe("base merge behavior", () => {
 
     test("leaves merge conflicts visible in the working tree", () => {
         writeFileSync(join(remote, "base.txt"), "theirs\n");
-        git(remote, "add", ".");
+        git(remote, "add", "base.txt");
         git(remote, "commit", "-qm", "base theirs");
         writeFileSync(join(repo, "base.txt"), "mine\n");
-        git(repo, "add", ".");
+        git(repo, "add", "base.txt");
         git(repo, "commit", "-qm", "mine conflicting");
         const result = runMerge("main");
+        expect(result.status).not.toBe(0);
         expect(result.stdout, "Merge conflict was reported as a fetch failure")
             .not.toContain("FETCH_FAILED");
         const status = git(repo, "status", "--porcelain");

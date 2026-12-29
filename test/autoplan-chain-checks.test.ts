@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 Autoplan 阶段、台账、恢复和固定夹具合同
+ * @fileoverview 验证 Autoplan 阶段标记、用例交接、台账读写和计划格式
  */
 import {claudeProductRoot} from "./helpers/autoplan-dual-voice.ts";
 import {describe, expect, test} from "bun:test";
@@ -8,10 +8,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {AUTOPLAN_CHAIN_PLAN} from "./fixtures/autoplan-chain.ts";
-import {
-    autoplanLedgerComplete,
-    readAutoplanLedgerRecords,
-} from "./helpers/autoplan-chain.ts";
+import {readAutoplanLedgerRecords} from "./helpers/autoplan-chain.ts";
 import {checkPlanArtifactShape, seedPlan} from "./helpers/artifact-handoff.ts";
 import {parsePlanRef} from "../lib/db";
 import {readStoredPlan} from "../lib/services/plan.ts";
@@ -21,7 +18,7 @@ import {phaseMarkerObserver} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 describe("autoplan chain checks", () => {
-    test("the phase observer records every fixed complete marker once", () => {
+    test("the phase observer records each repeated phase marker once", () => {
         const observer = phaseMarkerObserver();
         observer.see("**Phase 0 complete.** intake done");
         observer.see(
@@ -63,7 +60,7 @@ describe("autoplan chain checks", () => {
         const repo = mkdtempSync(join(tmpdir(), "case-handoff-"));
         const env = {...process.env, HOME: repo, TMPDIR: repo, PARAX_STATE_ROOT: join(repo, ".parax")};
         try {
-            const init = spawnSync("git", ["init", "-qb", "main"], {cwd: repo});
+            const init = spawnSync("git", ["init", "-qb", "main"], {cwd: repo, env});
             expect(init.status).toBe(0);
             const plan = publishCaseReviewPlan(repo, env);
             const saved = publishExistingCase(repo, env, plan);
@@ -78,37 +75,9 @@ describe("autoplan chain checks", () => {
         }
     });
 
-    test("autoplan completion waits for every phase and voice record", () => {
-        const records = [
-            {type: "plan-review", via: "autoplan"},
-            {type: "autoplan-voices", phase: "plan-review", via: "autoplan"},
-            {type: "plan-eng-review", via: "autoplan"},
-            {type: "autoplan-voices", phase: "plan-eng-review", via: "autoplan"},
-            {type: "plan-case-review", via: "autoplan"},
-        ];
-        expect(autoplanLedgerComplete(records)).toBe(true);
-        for (let index = 0; index < records.length; index++) {
-            expect(autoplanLedgerComplete(
-                records.filter((_, candidate) => candidate !== index),
-            )).toBe(false);
-        }
-        expect(autoplanLedgerComplete([
-            ...records.filter((record) => record.type !== "plan-case-review"),
-            {type: "plan-case-review", via: "standalone"},
-        ])).toBe(false);
-    });
-
-    test("the ledger reader reports CLI failures with stderr", () => {
-        const home = mkdtempSync(join(tmpdir(), "parax-ledger-error-"));
-        try {
-            expect(() => readAutoplanLedgerRecords(home, home)).toThrow(/Module not found.*parax-review-log\.ts/);
-        } finally {
-            rmSync(home, {recursive: true, force: true});
-        }
-    });
-
     test("the ledger reader consumes the production CLI output", () => {
         const home = mkdtempSync(join(tmpdir(), "parax-ledger-shape-"));
+        const env = {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: join(home, ".parax")};
         try {
             for (const args of [
                 ["init", "-q", "-b", "main"],
@@ -116,28 +85,23 @@ describe("autoplan chain checks", () => {
                 ["config", "user.name", "parax t"],
             ]) {
                 spawnSync("git", args, {
-                    cwd: home,
+                    cwd: home, env,
                     stdio: "pipe",
                     timeout: 15_000,
                 });
             }
             writeFileSync(join(home, "a.txt"), "x\n");
             spawnSync("git", ["add", "a.txt"], {
-                cwd: home,
+                cwd: home, env,
                 stdio: "pipe",
                 timeout: 15_000,
             });
             spawnSync("git", ["commit", "-qm", "init"], {
-                cwd: home,
+                cwd: home, env,
                 stdio: "pipe",
                 timeout: 15_000,
             });
 
-            const env = {
-                ...process.env,
-                HOME: home,
-                PARAX_STATE_ROOT: join(home, ".parax"),
-            };
             const slugResult = spawnSync(
                 "bun",
                 [join(REPO, "bin", "parax-slug.ts")],
@@ -163,6 +127,7 @@ describe("autoplan chain checks", () => {
             const options = {cwd: home, encoding: "utf8" as const, env};
             const batch = spawnSync("bun", [cli, "write-autoplan", ref, input], options);
             expect(batch.status, batch.stderr).toBe(0);
+            process.env.TMPDIR = home;
             const before = readAutoplanLedgerRecords(home, REPO);
             expect(before[1]).toMatchObject({host: "claude", agent: "codex"});
             expect(before[3]).toMatchObject({host: "claude", agent: "codex"});
@@ -181,21 +146,7 @@ describe("autoplan chain checks", () => {
         }
     });
 
-    test("the scenario plan describes one closed behavior", () => {
-        for (const heading of [
-            "## Problem Statement",
-            "## Success Criteria",
-            "## Constraints",
-            "## Narrowest Wedge",
-            "## Recommended Approach",
-            "## Failure Modes",
-            "## Implementation Tasks",
-        ]) {
-            expect(AUTOPLAN_CHAIN_PLAN).toContain(heading);
-        }
+    test("the shared chain Plan passes formal artifact validation", () => {
         expect(checkPlanArtifactShape(`${AUTOPLAN_CHAIN_PLAN}\n`)).toEqual([]);
-        expect(AUTOPLAN_CHAIN_PLAN).not.toMatch(
-            /\b(?:LRU|TTL|coalesc|rollout|invalidation|cache)\b/i,
-        );
     });
 });

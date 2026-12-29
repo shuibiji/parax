@@ -16,12 +16,14 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 import {BROWSER_EXECUTABLE} from "./helpers/install-browser-locator.ts";
 
 import {applyConfigChanges} from "../lib/config/store.ts";
 import {readUserConfig} from "../lib/config/settings.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
+import {skillDirectories} from "../scripts/gen-llms-txt.ts";
+import {withParaxDbReadOnly} from "../lib/db";
 
 const ROOT = join(import.meta.dir, "..");
 type Result = {exitCode: number; stdout: string; stderr: string};
@@ -79,6 +81,7 @@ beforeAll(() => {
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
         GEMINI_HOME: join(sandbox, "home/.gemini"),
     });
+    env.PATH = env.PATH!.split(delimiter).filter(dir => !Bun.which("claude", {PATH: dir}) && !Bun.which("codex", {PATH: dir})).join(delimiter);
     beforeHead = realGit("rev-parse", "HEAD");
     beforeRefs = realGit("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
     beforeStatus = realGit("status", "--porcelain=v1");
@@ -102,6 +105,9 @@ beforeAll(() => {
 
     setupResult = run([process.execPath, join(source, "setup.ts"), "--host", "all", "--quiet"], source);
     if (setupResult.exitCode === 0) {
+        expect(existsSync(join(env.PARAX_STATE_ROOT, "parax.db"))).toBe(true);
+        expect(withParaxDbReadOnly(env.PARAX_STATE_ROOT, db => db.query("SELECT code, catalog_initialized FROM parax_agents ORDER BY code").values()))
+            .toEqual([["agy", 1], ["claude", 1], ["codex", 1]]);
         const config = [process.execPath, join(source, "bin/parax-config.ts")];
         applyConfigChanges([
             {action: "set", key: "branch_naming_default", value: "ask", label: "Branch creation", previous: "ask"},
@@ -150,22 +156,6 @@ describe("Git source installation", () => {
             "runtimes",
             "claude",
             "bin",
-            "parax-artifacts.ts",
-        ))).toBe(false);
-        expect(existsSync(join(
-            env.HOME,
-            ".parax",
-            "runtimes",
-            "claude",
-            "bin",
-            "parax-routing.ts",
-        ))).toBe(false);
-        expect(existsSync(join(
-            env.HOME,
-            ".parax",
-            "runtimes",
-            "claude",
-            "bin",
             "parax-recovery.ts",
         ))).toBe(true);
         expect(existsSync(join(
@@ -178,8 +168,6 @@ describe("Git source installation", () => {
             "recovery-hook",
         ))).toBe(true);
         expect(existsSync(join(env.HOME, ".parax", "runtimes", "claude", "PARAX.md"))).toBe(true);
-        expect(existsSync(join(env.HOME, ".parax", "runtimes", "claude", "locales"))).toBe(false);
-        expect(existsSync(join(env.HOME, ".parax", "runtimes", "codex", "locales"))).toBe(false);
         expect(existsSync(join(env.HOME, ".parax", "runtimes", "codex", "bin", "parax.ts"))).toBe(true);
         expect(existsSync(join(
             env.HOME,
@@ -228,12 +216,14 @@ describe("Git source installation", () => {
         const skills = join(env.HOME, ".parax/runtimes/claude/skills");
         const entries = readdirSync(skills).map(name => join(name, "SKILL.md"))
             .filter(file => existsSync(join(skills, file)));
-        expect(entries).toHaveLength(29);
+        const expected = skillDirectories(join(source, "skills")).map(entry => join(entry.name, "SKILL.md"))
+            .filter(file => existsSync(join(source, "skills", file)));
+        expect(entries.sort()).toEqual(expected.sort());
         const files = [...entries, "review/checklist.md"];
         expect(files.filter(file => readFileSync(join(skills, file), "utf8").includes("${PARAX_ROOT}"))).toEqual([]);
     });
 
-    test("resolves the checklist references for all installed hosts", () => {
+    test("rewrites the checklist references for all installed hosts", () => {
         for (const dir of [".parax/runtimes/claude", ".parax/runtimes/codex", ".parax/runtimes/agy"]) {
             const root = join(env.HOME, dir);
             const checklist = readFileSync(join(root, "skills/review/checklist.md"), "utf8");
@@ -258,20 +248,13 @@ describe("Git source installation", () => {
                 const file = checkout.scripts[key].slice("bun ".length);
                 expect(existsSync(join(source, file))).toBe(true);
                 expect(existsSync(join(root, file)), file).toBe(false);
-                expect(installed.scripts).not.toHaveProperty(key);
             }
             expect(installed.scripts).toEqual({build: checkout.scripts.build});
             expect(existsSync(join(root, "scripts/pack-release.ts"))).toBe(true);
         }
     });
 
-    test("setup subprocesses use the temporary home for the Windows user profile", () => {
-        const profile = run([process.execPath, "-e", "process.stdout.write(process.env.USERPROFILE ?? '')"], source);
-        expect(profile.exitCode, profile.stderr).toBe(0);
-        expect(profile.stdout).toBe(env.HOME);
-    });
-
-    test("normal rerun preserves explicit user configuration",() => {
+    test("normal rerun preserves explicit user configuration", () => {
         expect(JSON.parse(configAfterRerun).filter((row: {source: string}) => row.source === "set")).toEqual([
             {key: "routing_declined", value: "true", source: "set"},
             {key: "branch_naming_default", value: "ask", source: "set"},

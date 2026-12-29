@@ -37,7 +37,6 @@ function temporaryRoot(prefix = "parax-platform-host-install-"): string {
  */
 function runtime(marker: Record<string, unknown>): string {
     const root = temporaryRoot();
-    mkdirSync(root, {recursive: true});
     writeFileSync(
         join(root, ".parax-owned.json"),
         `${JSON.stringify(marker, null, 2)}\n`,
@@ -138,8 +137,8 @@ describe("platform runtime ownership marker", () => {
                 installation: {method: "git", source: "/srv/../srv/parax"},
             },
         ];
-        for (const marker of mutations) {
-            expect(readRuntimeOwnership(runtime(marker))).toBeNull();
+        for (const [index, marker] of mutations.entries()) {
+            expect(readRuntimeOwnership(runtime(marker)), `marker ${index}`).toBeNull();
         }
     });
 
@@ -187,9 +186,8 @@ const sourceRoot = process.argv[2];
 const host = getHostConfig("claude");
 mkdirSync(runtimeRoot(host), {recursive: true});
 writeRuntimeOwnership(host, sourceRoot, {method: "git", source: sourceRoot});
-process.stdout.write(runtimeRoot(host));
 `);
-        const env = {...process.env, HOME: home, USERPROFILE: home};
+        const env = {HOME: home, USERPROFILE: home, TMPDIR: root};
         const first = Bun.spawnSync([process.execPath, runner, source], {
             cwd: root,
             env,
@@ -198,7 +196,7 @@ process.stdout.write(runtimeRoot(host));
         });
         const decoder = new TextDecoder();
         expect(first.exitCode, decoder.decode(first.stderr)).toBe(0);
-        const markerPath = join(decoder.decode(first.stdout), ".parax-owned.json");
+        const markerPath = join(home, ".parax/runtimes/claude/.parax-owned.json");
         const before = readFileSync(markerPath, "utf8");
         expect(JSON.parse(before)).toEqual({
             package: "parax-skills",
@@ -218,6 +216,7 @@ process.stdout.write(runtimeRoot(host));
             stderr: "pipe",
         });
         expect(rejected.exitCode).not.toBe(0);
+        expect(decoder.decode(rejected.stderr)).toContain("invalid ParaX runtime ownership marker");
         expect(readFileSync(markerPath, "utf8")).toBe(before);
     });
 });

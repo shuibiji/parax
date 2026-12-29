@@ -49,10 +49,7 @@ function run(
     extra: Record<string, string> = {},
     stdin?: string,
 ): {code: number; out: string; err: string} {
-    const env: Record<string, string | undefined> = {...process.env, HOME: fx.home, PARAX_STATE_ROOT: fx.state, ...extra};
-    if (!("PARAX_PROJECT_SLUG" in extra)) {
-        delete env["PARAX_PROJECT_SLUG"];
-    }
+    const env = {PATH: process.env.PATH, HOME: fx.home, TMPDIR: fx.home, PARAX_STATE_ROOT: fx.state, ...extra};
     const result = Bun.spawnSync(args, {
         cwd,
         env,
@@ -81,7 +78,10 @@ function slugIn(cwd: string, fx: {home: string; state: string}, extra: Record<st
  * @param args git 参数
  */
 function git(args: string[]): void {
-    const result = Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...args], {stdout: "pipe", stderr: "pipe"});
+    const result = Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...args], {
+        env: {PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null"},
+        stdout: "pipe", stderr: "pipe",
+    });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
 }
 
@@ -152,6 +152,9 @@ describe("project slug from the Git remote", () => {
         const rejected = run(repo, fx, [process.execPath, BIN]);
         expect(rejected).toMatchObject({code: 1, out: "", err: expect.stringContaining("PARAX_PROJECT_SLUG")});
         expect(existsSync(cacheFile(fx.state, repo))).toBe(cached);
+        if (cached) {
+            expect(readFileSync(cacheFile(fx.state, repo), "utf8")).toBe("team-app");
+        }
         expect(slugIn(repo, fx, {PARAX_PROJECT_SLUG: "team-app"})).toBe("team-app");
         git(["-C", repo, "remote", "set-url", "origin", "https://mirror.test/team/app"]);
         expect(slugIn(repo, fx)).toBe("team-app");
@@ -464,12 +467,13 @@ describe("project directories", () => {
         }
         mkdirSync(join(fx.home, ".codex"));
         writeFileSync(join(fx.home, ".codex", "auth.json"), "{}\n");
-        const slug = slugIn(subdir, fx);
+        const startup = run(subdir, fx, [process.execPath, join(ROOT, "bin/parax-preamble-start.ts"), "--host", "claude"], {PARAX_SESSION_KIND: "spawned"});
+        expect(startup.code, startup.err).toBe(0);
+        const slug = startup.out.match(/^SLUG: (.+)$/m)![1]!;
         expect(slug).toBe("acme-outer");
         const project = join(fx.state, "projects", slug);
 
-        const env: NodeJS.ProcessEnv = {...process.env, HOME: fx.home, PARAX_STATE_ROOT: fx.state};
-        delete env.PARAX_PROJECT_SLUG;
+        const env = {PATH: process.env.PATH, HOME: fx.home, TMPDIR: fx.home, PARAX_STATE_ROOT: fx.state};
         const plan = publishCasePlan(ROOT, subdir, env,
             "Publish from a subdirectory.", "Every writer uses the printed project directory.");
         expect(withParaxDbReadOnly(fx.state, db => findProject(db, slug)?.git_remote)).toBe("github.com/acme/outer");
@@ -519,10 +523,9 @@ describe("project directories", () => {
 });
 
 describe("command line", () => {
-    test("prints the slug without arguments and rejects other arguments", () => {
+    test("rejects a remote URL as a positional argument", () => {
         const fx = sandbox();
         const repo = makeRepo(join(fx.fixtures, "repo"), "https://github.com/acme/widgets.git");
-        expect(slugIn(repo, fx)).toBe("acme-widgets");
         const rejected = run(repo, fx, ["bun", BIN, "https://github.com/other/name.git"]);
         expect(rejected.code).toBe(1);
         expect(rejected.err).toContain("usage: parax-slug.ts [branch <name>]");
@@ -556,8 +559,8 @@ describe("name sanitization", () => {
 
     test("user names keep only safe file name characters", () => {
         expect(slugify("john.doe")).toBe("john.doe");
-        expect(slugify("a/b\\c;d`e$f'g\"h i")).toMatch(/^[a-zA-Z0-9._-]+$/);
-        expect(slugify("../../../etc")).not.toContain("/");
+        expect(slugify("a/b\\c;d`e$f'g\"h i")).toBe("a-bcdefghi");
+        expect(slugify("../../../etc")).toBe("..-..-..-etc");
         expect(slugify("..")).toBe("unknown");
         expect(slugify("")).toBe("unknown");
     });

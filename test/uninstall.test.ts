@@ -17,7 +17,9 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
+import {pathEntryExists} from "../lib/platform/host-install.ts";
 import {
+    recoveryPaths,
     writeClaudeRecoverySession,
     type ClaudeRecoverySession,
 } from "../lib/recovery/claude-recovery.ts";
@@ -41,7 +43,7 @@ let env: LifecycleEnvironment;
 
 beforeEach(() => {
     guardRoot = mkdtempSync(join(tmpdir(), "parax-uninstall-"));
-    sandbox = join(guardRoot, "case");
+    sandbox = join(guardRoot, "parax-case");
     home = join(sandbox, "home");
     configDir = join(home, ".claude");
     stateRoot = join(sandbox, "parax-state");
@@ -353,7 +355,7 @@ describe("parax-uninstall", () => {
         expect(preview.stdout.split("\n").map(line => line.trim())).toContain(`Remove if empty: ${state}`);
         expect(existsSync(runtime)).toBe(true);
         expect(existsSync(codexRuntime)).toBe(true);
-        const result = run(["--force"], undefined, "");
+        const result = run([], "y\n", "");
         expect(result.exitCode, result.stderr).toBe(0);
         expect(existsSync(state)).toBe(false);
     });
@@ -423,28 +425,23 @@ describe("parax-uninstall", () => {
     test("clean isolated HOME and state root report nothing to remove", () => {
         const result = run(["--force"]);
         expect(result.exitCode).toBe(0);
-        expect(result.stdout).toContain("Nothing to remove");
-    });
-
-    test("keeps English output under a Chinese locale and the retired language override", () => {
-        const result = run(
-            ["--force"],
-            undefined,
-            stateRoot,
-            {LC_ALL: "zh_CN.UTF-8", PARAX_LANG: "zh-CN"},
-        );
-        expect(result.exitCode).toBe(0);
         expect(result.stdout.trim()).toBe("Nothing to remove — ParaX is not installed.");
     });
 
     test("without confirmation previews owned artifacts and removes nothing", () => {
         const paths = createLayout();
+        const settings = readFileSync(paths.settings, "utf8");
+        const hooks = readFileSync(paths.codexHooks, "utf8");
         const result = run([], "n\n");
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain(paths.runtime);
         expect(result.stdout).toContain(paths.claudeOwned);
         expect(result.stdout).toContain("4 ParaX-managed host hook entries");
         expect(result.stdout).toContain("Uninstall cancelled");
+        expect(readFileSync(paths.settings, "utf8")).toBe(settings);
+        expect(readFileSync(paths.codexHooks, "utf8")).toBe(hooks);
+        expect(readFileSync(join(paths.state, "sentinel"), "utf8")).toBe("state\n");
+        expect(existsSync(`${paths.settings}.bak`)).toBe(false);
         for (const path of Object.values(paths)) {
             expect(existsSync(path)).toBe(true);
         }
@@ -514,33 +511,23 @@ describe("parax-uninstall", () => {
         const result = run(["--force"]);
         expect(result.exitCode, result.stderr).toBe(0);
         for (const path of [paths.runtime, paths.claudeOwned, paths.codexRuntime, paths.codexSkill, dirname(paths.runtime), paths.state]) {
-            expect(existsSync(path), `${path} survived`).toBe(false);
+            expect(pathEntryExists(path), `${path} survived`).toBe(false);
         }
         for (const path of [paths.claudeForeign, paths.claudeOther, paths.codexForeign]) {
             expect(existsSync(path), `${path} was foreign`).toBe(true);
         }
-        const settings = JSON.parse(readFileSync(paths.settings, "utf8")) as {
-            theme?: string;
-            hooks?: Record<string, Array<{matcher?: string}>>;
-        };
-        expect(settings.theme).toBe("dark");
-        expect(settings.hooks?.PreToolUse?.some((entry) => entry.matcher === "Bash")).toBe(true);
-        expect(settings.hooks?.Stop).toHaveLength(1);
-        expect(Object.values(settings.hooks ?? {}).flat().some((entry) => entry.matcher === "Write|Edit"))
-            .toBe(false);
-
-        const codexConfig = JSON.parse(readFileSync(paths.codexHooks, "utf8")) as {
-            description?: string;
-            hooks?: Record<string, Array<{
-                matcher?: string;
-                hooks?: Array<{command?: string}>;
-            }>>;
-        };
-        expect(codexConfig.description).toBe("keep");
-        expect(codexConfig.hooks?.PreToolUse).toHaveLength(1);
-        expect(codexConfig.hooks?.PreToolUse?.[0]?.matcher).toBe("Bash");
-        expect(codexConfig.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command).toBe("/company/hook");
-        expect(codexConfig.hooks?.SessionEnd).toBeUndefined();
+        const preToolUse = [{matcher: "Bash", hooks: [{type: "command", command: "/company/hook"}]}];
+        expect(JSON.parse(readFileSync(paths.settings, "utf8"))).toEqual({
+            theme: "dark",
+            hooks: {
+                PreToolUse: preToolUse,
+                Stop: [{hooks: [{type: "command", command: "/company/stop"}]}],
+            },
+        });
+        expect(JSON.parse(readFileSync(paths.codexHooks, "utf8"))).toEqual({
+            description: "keep",
+            hooks: {PreToolUse: preToolUse},
+        });
 
         if (process.platform !== "win32") {
             for (const file of [paths.settings, paths.codexHooks]) {
@@ -559,7 +546,7 @@ describe("parax-uninstall", () => {
 
         const result = run(["--force"]);
 
-        expect(result.exitCode).not.toBe(0);
+        expect(result.exitCode).toBe(1);
         expect(result.stderr).toContain("invalid Codex hooks file");
         expect(readFileSync(paths.codexHooks, "utf8")).toBe("{broken\n");
         expect(existsSync(paths.runtime)).toBe(false);
@@ -622,7 +609,7 @@ describe("parax-uninstall", () => {
     test("rejects a state root that contains HOME before deleting anything", () => {
         const paths = createLayout();
         const result = run(["--force"], undefined, sandbox);
-        expect(result.exitCode).not.toBe(0);
+        expect(result.exitCode).toBe(1);
         expect(result.stderr).toContain("unsafe PARAX_STATE_ROOT");
         for (const path of [paths.runtime, paths.claudeOwned, paths.state, paths.settings]) {
             expect(existsSync(path), `${path} was touched before state-root rejection`).toBe(true);
@@ -634,7 +621,8 @@ describe("parax-uninstall", () => {
         const result = run(["--force", "--keep-state"]);
         expect(result.exitCode, result.stderr).toBe(0);
         expect(existsSync(paths.runtime)).toBe(false);
-        expect(existsSync(paths.claudeOwned)).toBe(false);
+        expect(pathEntryExists(paths.claudeOwned)).toBe(false);
+        expect(pathEntryExists(paths.codexSkill)).toBe(false);
         expect(existsSync(dirname(paths.runtime))).toBe(false);
         expect(readFileSync(join(paths.state, "sentinel"), "utf8")).toBe("state\n");
     });
@@ -651,6 +639,19 @@ describe("parax-uninstall", () => {
         expect(readFileSync(join(paths.state, "sentinel"), "utf8")).toBe("state\n");
     });
 
+    test("a live launch lock blocks removal of a failed recovery session without a worker", () => {
+        const sessionId = crypto.randomUUID();
+        const recoveryFile = writeRecoveryState({sessionId, status: "failed", worker: null});
+        const before = readFileSync(recoveryFile, "utf8");
+        writeFileSync(recoveryPaths(env, sessionId).lockFile!, JSON.stringify({pid: process.pid, token: crypto.randomUUID()}));
+
+        const result = run(["--force", "--keep-state"]);
+
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("(refused processes: 1, unsafe states: 0)");
+        expect(readFileSync(recoveryFile, "utf8")).toBe(before);
+    });
+
     test("malformed recovery state blocks removal before owned files are touched", () => {
         const paths = createLayout();
         const sessions = join(stateRoot, "claude-recovery", "sessions");
@@ -660,8 +661,8 @@ describe("parax-uninstall", () => {
 
         const result = run(["--force", "--keep-state"]);
 
-        expect(result.exitCode).not.toBe(0);
-        expect(result.stderr).toContain("state is malformed");
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("(stale: 0, malformed: 1)");
         expect(existsSync(paths.runtime)).toBe(true);
         expect(readFileSync(malformed, "utf8")).toBe("{broken\n");
     });
@@ -679,8 +680,8 @@ describe("parax-uninstall", () => {
 
         const result = run(["--force", "--keep-state"]);
 
-        expect(result.exitCode).not.toBe(0);
-        expect(result.stderr).toContain("unverified process");
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("(stale: 1, malformed: 0)");
         expect(existsSync(paths.runtime)).toBe(true);
         expect(existsSync(recoveryFile)).toBe(true);
     });
@@ -721,8 +722,7 @@ describe("parax-uninstall", () => {
         const paths = createLayout();
         const result = run(["--help"]);
         expect(result.exitCode).toBe(0);
-        expect(result.stdout).toContain("Usage: parax uninstall");
-        expect(result.stdout).toContain("--keep-state");
+        expect(result.stdout).toContain("Usage: parax uninstall [--host agy] [--force] [--keep-state]");
         expect(existsSync(paths.runtime)).toBe(true);
     });
 });

@@ -70,41 +70,56 @@ test("Ship includes untracked entries even when the project hides them by defaul
     expect(exec(["bash", "-c", command]).out).toContain("bin/worker");
 });
 
+/**
+ * 按相邻标记提取交付文档中的业务分支
+ * @param source 交付文档
+ * @param start 当前分支的开头
+ * @param end 下一段的开头
+ */
+function section(source: string, start: string, end: string): string {
+    const from = source.indexOf(start);
+    const to = source.indexOf(end, from + start.length);
+    expect(from, start).toBeGreaterThanOrEqual(0);
+    expect(to, end).toBeGreaterThan(from);
+    return source.slice(from, to).replace(/\s+/g, " ");
+}
+
 test("distribution checks every delivery path, including pending work", () => {
-    const ship = readFileSync(join(import.meta.dir, "../skills/ship/SKILL.md.tmpl"), "utf8");
-    const distribution = ship.split("## Step 2:")[1]!.split("## Step 3:")[0]!;
-    expect(distribution).toMatch(/committed, staged, unstaged and untracked/);
-    expect(distribution).not.toContain("head -5");
+    const ship = readFileSync(join(import.meta.dir, "../skills/ship/SKILL.md"), "utf8");
+    const distribution = section(ship, "## Step 2:", "## Step 3:");
+    expect(distribution).toMatch(/Check every delivery path[^.]*committed, staged, unstaged and untracked/);
+    expect(distribution).toMatch(/shortened paths[^.]*use `git diff <comparison-ref>\.\.\.HEAD --name-only` for the full committed names/);
 });
 
 test("completion and scope audits inherit the merged remote base", () => {
-    const ship = readFileSync(join(import.meta.dir, "../skills/ship/SKILL.md.tmpl"), "utf8");
-    const merge = ship.split("## Step 3:")[1]!.split("{{SECTION:tests}}")[0]!;
-    expect(merge).toMatch(/`DIFF_BASE`.*Completion Audit.*Scope Drift/);
+    const ship = readFileSync(join(import.meta.dir, "../skills/ship/SKILL.md"), "utf8");
+    const merge = section(ship, "## Step 3:", "\n---");
+    expect(merge).toMatch(/set `<comparison-ref>` to `refs\/remotes\/origin\/<base>`[^.]*merged/);
+    expect(merge).toMatch(/Pass that merged ref as `DIFF_BASE`[^.]*Completion Audit[^.]*and Scope Drift/);
 });
 
 test("existing suites resolve unclear commands before skipping bootstrap", () => {
-    const tests = readFileSync(join(import.meta.dir, "../skills/ship/sections/tests.md.tmpl"), "utf8");
-    const existing = tests.split("**If an existing suite is found**")[1]!.split("When no tests are found")[0]!;
-    expect(existing).toMatch(/command.*unclear.*ask/i);
-    expect(existing).toMatch(/save.*only with permission/i);
+    const tests = readFileSync(join(import.meta.dir, "../skills/ship/sections/tests.md"), "utf8");
+    const existing = section(tests, "**If an existing suite is found**", "When no tests are found");
+    expect(existing).toMatch(/Only if it remains unclear, ask[^.]*exact command[^.]*use the answer/);
+    expect(existing).toMatch(/Save it in CLAUDE\.md[^.]*only with permission and write access/);
 });
 
 test("bootstrap preserves existing CI before creating a workflow", () => {
-    const tests = readFileSync(join(import.meta.dir, "../skills/ship/sections/tests.md.tmpl"), "utf8");
-    const ci = tests.split("### B5.5.")[1]!.split("### B6.")[0]!;
-    expect(ci).toMatch(/preserve existing CI/i);
-    expect(ci).toMatch(/non-GitHub CI.*skip/i);
-    expect(ci).toMatch(/missing.*authorized.*create/i);
+    const tests = readFileSync(join(import.meta.dir, "../skills/ship/sections/tests.md"), "utf8");
+    const ci = section(tests, "### B5.5.", "### B6.");
+    expect(ci).toMatch(/Preserve existing CI\. For non-GitHub CI, skip generation/);
+    expect(ci).toMatch(/only if [^.]*workflow is missing and creation is authorized, create `\.github\/workflows\/test\.yml` without overwriting/);
 });
 
 test("coverage dispatch carries permission and returns test receipts before its four-field result", () => {
-    const coverage = readFileSync(join(import.meta.dir, "../skills/ship/sections/test-coverage.md.tmpl"), "utf8");
-    const dispatch = coverage.split("**Subagent prompt:**")[1]!.split("After your analysis")[0]!;
-    expect(dispatch).toMatch(/permission.*LABEL.*TEST_COMMAND.*SUITE_CWD/);
-    expect(dispatch).toContain('parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND"');
-    expect(dispatch).toMatch(/command.*directory.*exit.*receipt/);
-    expect(coverage).toContain("{tests_added.length} test files");
+    const coverage = readFileSync(join(import.meta.dir, "../skills/ship/sections/test-coverage.md"), "utf8");
+    const dispatch = section(coverage, "**Subagent prompt:**", "After your analysis");
+    expect(dispatch).toMatch(/permission to write and run tests[^.]*`LABEL`, `TEST_COMMAND` and repo-relative `SUITE_CWD`/);
+    expect(dispatch).toMatch(/Before the JSON, report each suite's test paths[^.]*label[^.]*exact command[^.]*working directory[^.]*actual exit[^.]*receipt or save error/);
+    expect(dispatch).toContain("List each passing test file once in `tests_added`");
+    const parent = section(coverage, "**Parent processing:**", "**If same-workspace dispatch");
+    expect(parent).toMatch(/Print: `Coverage:[^`]*\{tests_added\.length\} test files added/);
 });
 
 test("Ship runs, checks and reruns suites in their original subdirectory", () => {
@@ -134,16 +149,17 @@ test("Ship runs, checks and reruns suites in their original subdirectory", () =>
 });
 
 test("replacement QA runs update both delivery consumers from one final receipt", () => {
-    const ship = readFileSync(join(import.meta.dir, "../skills/ship/SKILL.md.tmpl"), "utf8");
-    const gate = ship.split("## Step 16:")[1]!.split("## Step 17:")[0]!;
-    expect(gate).toMatch(/SHIP_QA_RUN_DIR.*qa_run_id.*qa_result.*qa_unverified/);
-    expect(gate).toMatch(/documentation commit.*PR.*ledger/i);
-    expect(ship.split("## Step 20:")[1]!).toMatch(/qa_unverified\*\*:.*final applicable.*PR/);
+    const ship = readFileSync(join(import.meta.dir, "../skills/ship/SKILL.md"), "utf8");
+    const gate = section(ship, "## Step 16:", "## Step 17:");
+    expect(gate).toMatch(/QA run replaces[^.]*documentation commit[^.]*finalized receipt for both the PR and the ledger/);
+    expect(gate).toMatch(/Update `SHIP_QA_RUN_DIR`, `qa_run_id`, `qa_result` and `qa_unverified` together/);
+    const ledgerStep = section(ship, "## Step 20:", "## Section self-check");
+    expect(ledgerStep).toMatch(/qa_run_id \/ qa_result \/ qa_unverified[^.]*final applicable bounded Ship QA receipt used in the PR/);
 });
 
-test("Step 4 detects Maven, Gradle and Django projects and offers offline test frameworks", () => {
-    const template = readFileSync(join(import.meta.dir, "../skills/ship/sections/tests.md.tmpl"), "utf8");
-    const step = template.split("## Step 5:")[0]!;
+test("Step 4 detects Maven, Gradle and Django projects and lists their offline choices", () => {
+    const tests = readFileSync(join(import.meta.dir, "../skills/ship/sections/tests.md"), "utf8");
+    const step = tests.split("## Step 5:")[0]!;
     const probe = step.split("# Detect project runtime\n")[1]!.split("# Check for existing test infrastructure")[0]!;
     for (const file of ["pom.xml", "build.gradle", "build.gradle.kts", "manage.py"]) {
         writeFileSync(join(repo, file), "");
@@ -157,10 +173,15 @@ test("Step 4 detects Maven, Gradle and Django projects and offers offline test f
         }
         rmSync(join(repo, file));
     }
-    expect(step).toContain("H) JVM (Maven/Gradle) I) This project doesn't need tests.");
-    expect(step).toContain('If the user picks I, run `bun "${PARAX_ROOT}/bin/parax-design.ts" audit bootstrap-decline`');
-    expect(step).toContain("| Django | pytest + pytest-django | `python manage.py test` |");
-    expect(step).toContain("| JVM (Maven/Gradle) | JUnit 5 + AssertJ | JUnit 5 only |");
+    const menu = section(step, "**If NO runtime detected**", "**If runtime detected but no test framework");
+    const options = section(menu, "Options:", "If the user picks");
+    expect(options).toMatch(/[A-Z]\) JVM \(Maven\/Gradle\)/);
+    const decline = options.match(/([A-Z])\) This project doesn't need tests\./);
+    expect(decline).not.toBeNull();
+    expect(menu).toContain(`If the user picks ${decline![1]}, run ` + '`bun "${PARAX_ROOT}/bin/parax-design.ts" audit bootstrap-decline`');
+    const rows = step.split("\n").map(line => line.split("|").map(cell => cell.trim()));
+    expect(rows).toContainEqual(["", "Django", "pytest + pytest-django", "`python manage.py test`", ""]);
+    expect(rows).toContainEqual(["", "JVM (Maven/Gradle)", "JUnit 5 + AssertJ", "JUnit 5 only", ""]);
 });
 
 test("runs the exact shell command and keeps separate results for a failing suite", () => {
@@ -252,15 +273,23 @@ test("grades real staged, unstaged, untracked and release-only changes", () => {
     writeFileSync(join(repo, "CHANGELOG.md"), "fixture release\n");
     writeFileSync(join(repo, "package.json"), '{"name":"local","version":"0.2.0"}\n');
     expect(cli("evidence", ...args).rc).toBe(0);
+    /**
+     * 核对内容变化触发的凭证失效原因
+     */
+    function expectChanged() {
+        const result = cli("evidence", ...args);
+        expect(result.rc).toBe(1);
+        expect(JSON.parse(result.out)).toMatchObject({status: "STALE", reason: "content changed"});
+    }
     const source = join(repo, "new.ts");
     writeFileSync(source, "export const value=1;\n");
-    expect(cli("evidence", ...args).rc).toBe(1);
+    expectChanged();
     rmSync(source);
     writeFileSync(join(repo, "package.json"), '{"version":"0.2.0","scripts":{"build":"true"}}\n');
-    expect(cli("evidence", ...args).rc).toBe(1);
+    expectChanged();
     expect(exec(["git", "add", "package.json"]).rc).toBe(0);
     writeFileSync(join(repo, "package.json"), '{"name":"local","version":"0.1.0"}\n');
-    expect(cli("evidence", ...args).rc).toBe(1);
+    expectChanged();
 });
 
 test.each([
@@ -277,14 +306,15 @@ test.each([
     expect(check.rc).toBe(status === "FRESH" ? 0 : 1);
 });
 
-test("separates missing, stale, malformed, launch and usage results", () => {
+test("separates stale, malformed, launch and usage results", () => {
     const check = ["check", "--label", "unit", "--expect-cmd", "true"];
-    expect(JSON.parse(cli("evidence", ...check).out).status).toBe("MISSING");
     expect(cli("evidence", "run", "--label", "unit", "--", "missing-fixture-program", "arg").rc).toBe(127);
     expect(latest().exit_code).toBe(127);
     expect(cli("evidence", "check", "--expect-cmd", "true").rc).toBe(2);
     expect(cli("evidence", "run", "--label", "unit", "--", "true").rc).toBe(0);
-    expect(cli("evidence", "check", "--label", "unit", "--expect-cmd", "false").rc).toBe(1);
+    const changed = cli("evidence", "check", "--label", "unit", "--expect-cmd", "false");
+    expect(changed.rc).toBe(1);
+    expect(JSON.parse(changed.out).reason).toBe("command changed");
     withParaxDb(join(home, ".parax"), (db) => {
         db.run("UPDATE parax_test_evidence SET created_at = ?", [new Date(Date.now() - 25 * 3600000).toISOString()]);
     });
@@ -320,6 +350,7 @@ test("retains command exit when storage fails and limits only saved test logs", 
     const result = cli("evidence", "run", "--label", "unit", "--", "head -c 2200000 /dev/zero");
     expect(result.rc).toBe(0);
     expect(result.err).toContain("truncated");
+    expect(Buffer.byteLength(result.out)).toBe(2_200_000);
     expect(statSync(join(home, ".parax/projects/fixture", latest().log_rel_path!)).size).toBe(2 * 1024 * 1024);
     expect(existsSync(old)).toBe(false);
     expect(existsSync(other)).toBe(true);
@@ -333,12 +364,13 @@ test("retains command exit when storage fails and limits only saved test logs", 
 
 test("marks changed checkout or masked command unverified", () => {
     expect(cli("evidence", "run", "--label", "unit", "--", "printf change >> file.txt").rc).toBe(0);
-    expect(JSON.parse(cli("evidence", "check", "--all").out).status).toBe("STALE");
-    const cmd = `true # ghp_${"Z".repeat(36)}`;
+    expect(JSON.parse(cli("evidence", "check", "--all").out)).toMatchObject({status: "STALE", reason: "tested content is unverified"});
+    const token = `ghp_${"Z".repeat(36)}`;
+    const cmd = `true # ${token}`;
     expect(cli("evidence", "run", "--label", "unit", "--", cmd).rc).toBe(0);
     const row = latest();
     expect(row).toMatchObject({command: "[REDACTED]", is_redacted: 1});
-    expect(JSON.stringify(row)).not.toContain(cmd);
+    expect(JSON.stringify(row)).not.toContain(token);
     expect(JSON.parse(cli("evidence", "check", "--label", "unit", "--expect-cmd", cmd).out).reason).toBe("command redacted");
 });
 
@@ -362,6 +394,7 @@ test("writes and repairs only the selected manifest and its existing npm locks",
     }
     const args = ["--manifest", "pkg/package.json"];
     expect(cli("version-bump", "write", "--version", "0.2.0", ...args).rc).toBe(0);
+    expect(JSON.parse(readFileSync(manifest, "utf8")).version).toBe("0.2.0");
     for (const file of [locked, other]) {
         expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({version: "0.2.0", packages: {"": {version: "0.2.0"}, "node_modules/dep": {version: "4.0.0"}}});
     }
@@ -441,7 +474,7 @@ test("ignores top-level manifest order but preserves conditional export priority
     expect(JSON.parse(cli("evidence", ...check).out).status).toBe("STALE");
 });
 
-test("classifies from a subdirectory without creating version directories or locks", () => {
+test("classifies from a subdirectory without creating the version directory", () => {
     renameSync(repo, `${repo} `);
     repo += " ";
     writeFileSync(join(repo, "VERSION"), "0.1.0\n");
@@ -464,13 +497,16 @@ test("classifies from a subdirectory without creating version directories or loc
 
 test("reports the selected path flag and rejects invalid locks before writing", () => {
     const args = ["write", "--version", "0.1.1"];
-    expect(cli("version-bump", ...args, "--manifest", "../package.json").err).toContain("--manifest");
+    const invalid = cli("version-bump", ...args, "--manifest", "../package.json");
+    expect(invalid.rc).toBe(2);
+    expect(invalid.err).toContain("--manifest");
     for (const name of ["npm-shrinkwrap.json", "package-lock.json"]) {
         writeFileSync(join(repo, name), "null");
         const result = cli("version-bump", ...args);
         expect(result.rc).toBe(3);
         expect(result.err).toContain(`${name} must contain a nonempty JSON object`);
         expect(existsSync(join(repo, "VERSION"))).toBe(false);
+        expect(JSON.parse(readFileSync(join(repo, "package.json"), "utf8")).version).toBe("0.1.0");
         rmSync(join(repo, name));
     }
 });

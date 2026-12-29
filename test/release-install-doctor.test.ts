@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 Doctor 只读诊断 发布归档管理的已安装运行时
+ * @fileoverview 验证 Doctor 只读诊断发布归档管理的已安装运行时
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -113,22 +113,13 @@ function fixture(name: string): Fixture {
 }
 
 /**
- * 读取夹具隔离环境
- * @param value 安装夹具
- * @returns 隔离环境
- */
-function isolatedEnv(value: Fixture): LifecycleEnvironment {
-    return value.env;
-}
-
-/**
  * 执行已安装的 ParaX 命令
  * @param value 安装夹具
  * @param args ParaX 参数
  * @returns 命令结果
  */
 function parax(value: Fixture, ...args: string[]): Result {
-    return run([installedCli, ...args], value.cwd, isolatedEnv(value));
+    return run([installedCli, ...args], value.cwd, value.env);
 }
 
 /**
@@ -169,7 +160,7 @@ function snapshotTree(root: string): string[] {
             }
             return;
         }
-        rows.push(`file ${relative}\n${readFileSync(path, "utf8")}`);
+        rows.push(`file ${relative} ${stat.mode & 0o777}\n${readFileSync(path).toString("base64")}`);
     };
     visit(root, "");
     return rows;
@@ -295,7 +286,7 @@ describe("release archive parax doctor", () => {
 
         expect(result.exitCode, output(result)).toBe(0);
         expect(output(result)).toContain("Codex second voice is not installed; install the Codex CLI manually");
-        expect(result.stdout).toContain("Installed hosts: claude");
+        expect(result.stdout).toMatch(/^Installed hosts: claude$/m);
         expect(result.stdout).toContain(`Claude Code runtime ${packageVersion}`);
         expect(result.stdout).toContain("runtime assets 18/18");
         expect(result.stdout).toContain("Claude Code plugin parax@skills-dir");
@@ -303,7 +294,7 @@ describe("release archive parax doctor", () => {
         expect(result.stdout).toContain("skills 29/29");
         expect(result.stdout).toContain("plugin hooks 7/7");
         expect(result.stdout).toContain("settings hook copy absent");
-        expect(result.stdout).toContain("HEALTHY");
+        expect(result.stdout).toMatch(/^HEALTHY$/m);
     });
 
     test("reports a missing upgrade entry and its missing Clack dependency", () => {
@@ -345,7 +336,7 @@ describe("release archive parax doctor", () => {
         const result = doctorWithoutWrites(value);
 
         expect(result.exitCode, output(result)).toBe(0);
-        expect(result.stdout).toContain("Installed hosts: codex");
+        expect(result.stdout).toMatch(/^Installed hosts: codex$/m);
         expect(result.stdout).toContain(`OpenAI Codex CLI runtime ${packageVersion}`);
         expect(result.stdout).toContain("runtime assets 18/18");
         expect(result.stdout).toContain("Codex unprefixed and stale skill registrations absent");
@@ -353,7 +344,7 @@ describe("release archive parax doctor", () => {
         expect(result.stdout).toContain("generated artifacts 29/29");
         expect(result.stdout).toContain("OpenAI Codex CLI hooks configured 9/9");
         expect(result.stdout).toContain("Codex hook trust: review the ParaX definitions in /hooks");
-        expect(result.stdout).toContain("HEALTHY");
+        expect(result.stdout).toMatch(/^HEALTHY$/m);
     });
 
     if (process.platform === "linux") {
@@ -401,10 +392,10 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const result = doctorWithoutWrites(value);
 
         expect(result.exitCode, output(result)).toBe(0);
-        expect(result.stdout).toContain("Installed hosts: claude, codex");
+        expect(result.stdout).toMatch(/^Installed hosts: claude, codex$/m);
         expect(result.stdout).toContain("Claude Code runtime");
         expect(result.stdout).toContain("OpenAI Codex CLI runtime");
-        expect(result.stdout).toContain("HEALTHY");
+        expect(result.stdout).toMatch(/^HEALTHY$/m);
     });
 
     test("uses the selected discovery root and ignores user directories and links", () => {
@@ -424,7 +415,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         value.env.PARAX_SKILLS_ROOT = "relative";
         const invalid = doctorWithoutWrites(value);
         expect(invalid.exitCode).toBe(1);
-        expect(invalid.stdout).toContain("PARAX_SKILLS_ROOT must be an absolute path");
+        expect(invalid.stdout).toContain("PARAX_SKILLS_ROOT must be an absolute path: relative");
         expect(invalid.stdout).toContain("Claude Code skills 29/29");
         expect(invalid.stdout).toContain("Google Antigravity not installed");
     }, 30_000);
@@ -442,6 +433,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         expect(unprefixed.stdout).not.toContain("Repair:");
         symlinkSync(source, join(skills, "parax-retired"), "dir");
         const stale = doctorWithoutWrites(value);
+        expect(stale.exitCode).toBe(1);
         expect(stale.stdout).toContain("unexpected ParaX skill registration remains: parax-retired");
         expect(stale.stdout).toContain("Repair: parax setup --repair");
         rmSync(join(skills, "parax-plan"));
@@ -543,7 +535,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         expect(result.stdout).not.toContain("Codex second voice");
     });
 
-    test("finds stale version, missing assets, canonical files, metadata, links, and hooks", () => {
+    test("finds an unknown package version, missing assets, canonical files, metadata, links, and hooks", () => {
         const value = fixture("repairable-damage");
         const installed = setup(value, "both");
         expect(installed.exitCode, output(installed)).toBe(0);
@@ -562,10 +554,8 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
             join(claudeRuntime, "claude-plugin", "skills", "plan", "SKILL.md"),
             {force: true},
         );
-        writeFileSync(
-            join(claudeRuntime, "claude-plugin", ".claude-plugin", "plugin.json"),
-            '{"name":"parax","hooks":{}}\n',
-        );
+        const plugin = join(claudeRuntime, "claude-plugin", ".claude-plugin", "plugin.json");
+        writeFileSync(plugin, JSON.stringify({...JSON.parse(readFileSync(plugin, "utf8")), hooks: {}}));
         const codexCanonical = join(codexRuntime, "codex-skills");
         const codexExposed = join(value.env.CODEX_HOME, "skills");
         rmSync(
@@ -622,15 +612,15 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const text = output(result);
 
         expect(result.exitCode).toBe(1);
-        expect(text).toContain("version 0.0.0.0");
-        expect(text).toContain("runtime asset missing: bin");
+        expect(text).toContain("runtime package.json version unknown differs from ownership marker version 0.0.0.0");
+        expect(text).toMatch(/^\[fail\] Claude Code runtime asset missing: bin$/m);
         expect(text).toContain("runtime asset missing: assets/pretext/pretext.js");
         expect(text).toContain("runtime asset missing: package.json");
-        expect(text).toContain("runtime asset missing: node_modules/playwright-core/package.json");
+        expect(text).toContain(`runtime asset missing: ${join("node_modules", "playwright-core", "package.json")}`);
         expect(text).toContain("canonical skill missing: plan/SKILL.md");
         expect(text).toContain("plugin manifest is missing, stale, or declares duplicate hooks");
         expect(text).toContain("legacy flat skill registration remains: parax-plan");
-        expect(text).toContain("generated artifact missing: parax-review/agents/openai.yaml");
+        expect(text).toContain(`generated artifact missing: parax-review/${join("agents", "openai.yaml")}`);
         expect(text).toContain("exposed skill link is missing or stale: parax-plan");
         expect(text).toContain("Codex unprefixed skill registration remains: plan");
         expect(text).toContain("plugin hook missing or stale");
@@ -693,9 +683,14 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         expect(foreign.stdout).toContain("foreign plugin conflict: parax");
         expect(foreign.stdout).not.toContain("Repair:");
         rmSync(join(value.env.CODEX_HOME, "skills/parax-plan"));
-        expect(doctorWithoutWrites(value).stdout).toContain("Repair: parax setup --repair");
+        const repairable = doctorWithoutWrites(value);
+        expect(repairable.exitCode).toBe(1);
+        expect(repairable.stdout).toContain("exposed skill link is missing or stale: parax-plan");
+        expect(repairable.stdout).toContain("Repair: parax setup --repair");
         writeFileSync(join(value.env.CODEX_HOME, "hooks.json"), "{");
         const invalid = doctorWithoutWrites(value);
+        expect(invalid.exitCode).toBe(1);
+        expect(invalid.stdout).toContain("exposed skill link is missing or stale: parax-plan");
         expect(invalid.stdout).toContain("invalid Codex hooks file");
         expect(invalid.stdout).not.toContain("Repair:");
     }, 30_000);
@@ -708,7 +703,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         writeFileSync(path, JSON.stringify({...JSON.parse(readFileSync(path, "utf8")), [key]: "parax"}));
         const result = doctorWithoutWrites(value);
         expect(result.exitCode, output(result)).toBe(1);
-        expect(result.stdout).toContain(file);
+        expect(result.stdout).toContain(`${file} ${key} must be parax-skills`);
         expect(result.stdout).toContain("Repair: parax setup --repair");
         const repair = parax(value, "setup", "--repair", "--quiet");
         expect(repair.exitCode, output(repair)).toBe(0);
@@ -734,10 +729,15 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         expect(installed.exitCode, output(installed)).toBe(0);
         rmSync(join(value.home, ".parax/runtimes/agy/bin/parax-upgrade.ts"));
         rmSync(join(value.home, ".parax/runtimes/claude/bin/parax-upgrade.ts"));
-        for (const key of ["GEMINI_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "PARAX_SKILLS_ROOT"]) {
+        for (const [key, reason] of [
+            ["GEMINI_HOME", "Google Antigravity inspection failed: host configuration root"],
+            ["CLAUDE_CONFIG_DIR", "Claude Code inspection failed: host configuration root"],
+            ["CODEX_HOME", "OpenAI Codex CLI inspection failed: host configuration root"],
+            ["PARAX_SKILLS_ROOT", "PARAX_SKILLS_ROOT"],
+        ] as const) {
             const result = doctorWithoutWrites({...value, env: {...value.env, [key]: "relative"}});
             expect(result.exitCode).toBe(1);
-            expect(result.stdout).toContain("must be an absolute path");
+            expect(result.stdout).toContain(`${reason} must be an absolute path: relative`);
             expect(result.stdout).toContain("runtime asset missing: bin/parax-upgrade.ts");
             expect(result.stdout).not.toContain("Repair:");
         }
@@ -755,7 +755,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
             writeFileSync(path, JSON.stringify({...JSON.parse(before), version: "999.0.0"}));
             const newer = doctorWithoutWrites(value);
             expect(newer.exitCode).toBe(1);
-            expect(newer.stdout).toContain("999.0.0");
+            expect(newer.stdout).toContain(`runtime version 999.0.0 is newer than ${packageVersion}`);
             expect(newer.stdout).not.toContain("Repair:");
             writeFileSync(path, before);
         }
@@ -774,6 +774,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
 
         expect(result.exitCode).toBe(1);
         expect(output(result)).toContain("unverified Claude Code runtime");
+        expect(output(result)).toContain("ownership marker is invalid");
         expect(output(result)).not.toContain("Repair: parax setup --repair");
     });
 
@@ -876,6 +877,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
 
         expect(conflictResult.exitCode).toBe(1);
         expect(output(conflictResult)).toContain("unverified Claude Code runtime");
+        expect(output(conflictResult)).toContain("ownership marker is missing");
         expect(output(conflictResult)).toContain("foreign skill conflict: parax-plan");
         expect(output(conflictResult)).not.toContain("Repair: parax setup --repair");
     });

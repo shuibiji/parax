@@ -9,11 +9,11 @@ import {basename, dirname, join} from "node:path";
 const template = readFileSync(join(import.meta.dir, "../skills/autoplan/SKILL.md.tmpl"), "utf8");
 
 test("the review batch example supplies all seven requirement fields without a Case object", () => {
-    const input = JSON.parse(template.match(/```json\n([\s\S]*?)\n```/)![1]!);
+    const batch = template.slice(template.indexOf("### 4.4 Record real phase results"), template.indexOf("### 4.5"));
+    const input = JSON.parse(batch.match(/```json\n([\s\S]*?)\n```/)![1]!);
     expect(Object.keys(input)).toEqual(["planReview", "planReviewVoice", "designReview", "engineeringReview", "engineeringReviewVoice"]);
     expect(Object.keys(input.planReview)).toEqual(["unresolved", "critical_gaps", "issues_found", "mode", "scope_proposed", "scope_accepted", "scope_deferred"]);
     expect(Object.keys(input.engineeringReview)).toEqual(["status", "unresolved", "issuesFound", "criticalGaps", "mode"]);
-    const batch = template.slice(template.indexOf("### 4.4 Record real phase results"), template.indexOf("### 4.5"));
     expect(batch).toContain("`clean` or `issues_found` and `visualStatus` of `pass`, `fail`, `unchecked` or `unavailable`");
     expect(batch).toContain("`unresolved <= issuesFound`");
     expect(batch).toContain("`fail` requires `issues_found`");
@@ -28,7 +28,9 @@ test("the review batch example supplies all seven requirement fields without a C
 
 test("checks exit conditions before leaving plan mode and saving pending TODOs", () => {
     const gate = template.indexOf("{{EXIT_PLAN_MODE_GATE}}");
-    expect(gate).toBeGreaterThan(template.indexOf("## Next Steps"));
+    const next = template.indexOf("## Next Steps");
+    expect(next).toBeGreaterThan(-1);
+    expect(gate).toBeGreaterThan(next);
     expect(template.indexOf("After the exit checks pass, leave plan mode using this host's completion rules. Then save only the permitted pending TODOs, using their original inputs.")).toBeGreaterThan(gate);
 });
 
@@ -39,7 +41,7 @@ test.each([
     const script = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].find(match => match[1]!.includes(`${key}=$(`))![1]!;
     const root = mkdtempSync(join(tmpdir(), "review inputs-"));
     const dir = join(root, "tmp");
-    const env = {...process.env, PARAX_STATE_ROOT: root};
+    const env = {...process.env, HOME: root, TMPDIR: root, PARAX_STATE_ROOT: root};
     try {
         const paths = [];
         for (let i = 0; i < 2; i++) {
@@ -49,7 +51,7 @@ test.each([
             expect(result.stdout.toString()).toBe(`${key}=${path}\n`);
             expect(dirname(path)).toBe(dir);
             expect(basename(path)).toStartWith(`${prefix}.`);
-            expect(basename(path).slice(prefix.length + 1)).toMatch(/^[\da-f-]{36}\.json$/);
+            expect(basename(path).slice(prefix.length + 1)).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\.json$/);
             expect(statSync(path).mode & 0o777).toBe(0o600);
             expect(readFileSync(path, "utf8")).toBe("");
             paths.push(path);
@@ -57,7 +59,7 @@ test.each([
         }
         expect(paths[1]).not.toBe(paths[0]);
         expect(readFileSync(paths[0]!, "utf8")).toBe("saved");
-        expect(script).toContain('flag: "wx"');
+        expect(script).toMatch(/^writeFileSync\(path, "", \{flag: "wx", mode: 0o600}\);$/m);
         chmodSync(dir, 0o555);
         const denied = Bun.spawnSync(["bash", "-c", script], {env});
         chmodSync(dir, 0o755);

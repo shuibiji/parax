@@ -83,25 +83,30 @@ describe("upgrade installation identity", () => {
 
     test.each(["parax", "another-package"])("rejects an installed package named %s", (name) => {
         stubRuntime({name});
-        expect(runUpgrade().exitCode).not.toBe(0);
+        const result = runUpgrade();
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain(`invalid ParaX package identity ${join(runtimeRoot, "package.json")}`);
         expect(requests()).toEqual([]);
     });
 
     test.each(["9.0", "01.0.0", "latest"])("rejects an invalid installed version %s", (version) => {
         stubRuntime({version});
-        expect(runUpgrade().exitCode).not.toBe(0);
+        const result = runUpgrade();
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain(`invalid ParaX package identity ${join(runtimeRoot, "package.json")}`);
         expect(requests()).toEqual([]);
     });
 
     test.each([
-        {installation: {method: "package"}},
-        {installation: {method: "git", source: "relative/source"}},
-        {installation: {method: "npm", mode: "unknown"}},
-        {package: "parax"},
-        {host: "codex"},
-    ])("rejects invalid ownership without guessing a source: %j", (marker) => {
+        [{installation: {method: "package"}}, "invalid or unreadable ownership marker"],
+        [{installation: {method: "git", source: "relative/source"}}, "invalid or unreadable ownership marker"],
+        [{package: "parax"}, "invalid ownership marker"],
+        [{host: "codex"}, "invalid ownership marker"],
+    ] as const)("rejects invalid ownership without guessing a source: %j", (marker, reason) => {
         stubRuntime({}, marker);
-        expect(runUpgrade().exitCode).not.toBe(0);
+        const result = runUpgrade();
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain(`${reason} ${join(runtimeRoot, ".parax-owned.json")}`);
         expect(requests()).toEqual([]);
     });
 
@@ -112,7 +117,7 @@ describe("upgrade installation identity", () => {
         writeFileSync(join(second, ".parax-owned.json"), "{invalid");
         const result = runUpgrade();
         expect(result.exitCode).not.toBe(0);
-        expect(result.stderr).toContain(second);
+        expect(result.stderr).toContain(`invalid or unreadable ownership marker ${join(second, ".parax-owned.json")}`);
         expect(requests()).toEqual([]);
     });
 
@@ -125,7 +130,9 @@ describe("upgrade installation identity", () => {
             package: PACKAGE.name, version: PACKAGE.version, host: "codex",
             installation: {method: "release", baseUrl: "https://other.test"},
         }));
-        expect(runUpgrade().stderr).toContain("installations disagree");
+        const result = runUpgrade();
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain("installations disagree");
         expect(requests()).toEqual([]);
     });
 
@@ -142,7 +149,9 @@ describe("upgrade installation identity", () => {
     test("an invalid release version never starts installation", () => {
         stubRuntime();
         writeFileSync(join(sandbox, "VERSION"), "latest");
-        expect(runUpgrade().stderr).toContain("invalid release version");
+        const result = runUpgrade();
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain("invalid release version");
         expect(requests()).toEqual(["/latest/download/VERSION"]);
     });
 });

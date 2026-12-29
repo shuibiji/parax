@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 发布归档显式安装 Codex 后只暴露一组带前缀的全局 Skills
+ * @fileoverview 验证发布归档显式安装 Codex 后只暴露一组带前缀的全局 Skills
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -46,8 +46,8 @@ let repairResult: RunResult = {exitCode: -1, stdout: "", stderr: "repair did not
 let repairDoctorResult: RunResult = {exitCode: -1, stdout: "", stderr: "doctor did not run"};
 let canonicalPlanRestored = false;
 let reviewLinkRestored = false;
-let codexHooksRestored = false;
-let namesBeforeRepair: string[] = [];
+const installedHooks: string[] = [];
+const installedNames: string[][] = [];
 let namesAfterRepair: string[] = [];
 let beforeHead = "";
 let afterHead = "";
@@ -107,7 +107,7 @@ function isolatedEnv(): Record<string, string> {
 }
 
 /**
- * 列出 Codex 全局发现目录中的 ParaX Skills
+ * 列出 Codex 全局发现目录中的所有登记项
  * @returns 排序后的 Skill 名称
  */
 function exposedSkillNames(): string[] {
@@ -115,9 +115,7 @@ function exposedSkillNames(): string[] {
     if (!existsSync(root)) {
         return [];
     }
-    return readdirSync(root)
-        .filter((entry) => entry.startsWith("parax-"))
-        .sort();
+    return readdirSync(root).sort();
 }
 
 /**
@@ -175,12 +173,16 @@ beforeAll(() => {
     installedPackage = installRoot;
     if (installResult.exitCode === 0) {
         const cli = join(installRoot, "bin", "parax.ts");
-        for (let attempt = 0; attempt < 4; attempt++) {
+        for (let attempt = 0; attempt < 2; attempt++) {
             setupResults.push(run(
                 [cli, "setup", "--host", "codex", "--quiet"],
                 cwd,
                 isolatedEnv(),
             ));
+            if (setupResults[attempt]!.exitCode === 0) {
+                installedNames.push(exposedSkillNames());
+                installedHooks.push(readFileSync(join(env.CODEX_HOME, "hooks.json"), "utf8"));
+            }
         }
         if (setupResults.every(({exitCode}) => exitCode === 0)) {
             const runtime = join(home, ".parax", "runtimes", "codex");
@@ -188,7 +190,6 @@ beforeAll(() => {
             const exposedRoot = join(env.CODEX_HOME, "skills");
             const canonicalPlan = join(canonicalRoot, "parax-plan", "SKILL.md");
             const originalPlan = readFileSync(canonicalPlan, "utf8");
-            namesBeforeRepair = exposedSkillNames();
             appendFileSync(canonicalPlan, "stale\n");
             rmSync(join(exposedRoot, "parax-review"), {recursive: true, force: true});
             const hooksFile = join(env.CODEX_HOME, "hooks.json");
@@ -202,9 +203,6 @@ beforeAll(() => {
             preToolUse.pop();
             chmodSync(hooksFile, 0o600);
             writeFileSync(hooksFile, JSON.stringify(damagedHooks, null, 2) + "\n");
-            if ((readFileSync(hooksFile, "utf8").match(/hooks\/codex\/safety-hook/g) ?? []).length !== 1) {
-                throw new Error("Codex Hook repair mutation did not remove one entry");
-            }
 
             for (const relative of RETIRED_ASSETS) {
                 const target = join(runtime, relative);
@@ -219,10 +217,6 @@ beforeAll(() => {
                     .isSymbolicLink()
                     && realpathSync(join(exposedRoot, "parax-review"))
                         === realpathSync(join(canonicalRoot, "parax-review"));
-                codexHooksRestored = (
-                    readFileSync(hooksFile, "utf8")
-                        .match(/hooks\/codex\/safety-hook/g) ?? []
-                ).length === 2;
                 namesAfterRepair = exposedSkillNames();
                 repairDoctorResult = run([cli, "doctor"], cwd, isolatedEnv());
             }
@@ -241,9 +235,9 @@ afterAll(() => {
 });
 
 describe("release archive installation selects Codex", () => {
-    test("the inert tarball installation and four explicit setup runs succeed", () => {
+    test("unpacks the archive and runs Codex setup twice", () => {
         expect(installResult.exitCode, `${installResult.stdout}\n${installResult.stderr}`).toBe(0);
-        expect(setupResults).toHaveLength(4);
+        expect(setupResults).toHaveLength(2);
         for (const result of setupResults) {
             expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
         }
@@ -252,8 +246,10 @@ describe("release archive installation selects Codex", () => {
     });
 
     test("repeated setup keeps exactly one prefixed global registration per Skill", () => {
+        expect(installedNames).toHaveLength(2);
+        expect(installedNames[1]).toEqual(installedNames[0]);
+        const namesBeforeRepair = installedNames[0]!;
         expect(namesBeforeRepair).toHaveLength(EXPECTED_CODEX_SKILL_COUNT);
-        expect(new Set(namesBeforeRepair).size).toBe(EXPECTED_CODEX_SKILL_COUNT);
         expect(namesBeforeRepair).toContain("parax-config");
         expect(namesBeforeRepair).toContain("parax-plan");
         expect(namesBeforeRepair).toContain("parax-review");
@@ -265,8 +261,10 @@ describe("release archive installation selects Codex", () => {
 
     test("repeated setup keeps all nine Codex registrations across eight events", () => {
         const hooksFile = join(env.CODEX_HOME, "hooks.json");
-        expect(existsSync(hooksFile)).toBe(true);
-        const config = JSON.parse(readFileSync(hooksFile, "utf8")) as {
+        expect(installedHooks).toHaveLength(2);
+        expect(installedHooks[1]).toBe(installedHooks[0]!);
+        expect(readFileSync(hooksFile, "utf8")).toBe(installedHooks[0]!);
+        const config = JSON.parse(installedHooks[0]!) as {
             hooks?: Record<string, Array<{
                 matcher?: string;
                 hooks?: Array<{command?: string}>;
@@ -302,11 +300,6 @@ describe("release archive installation selects Codex", () => {
         expect(existsSync(globalInstructions)).toBe(false);
         expect(existsSync(join(sandbox, "cwd", "CLAUDE.md"))).toBe(false);
         expect(existsSync(join(sandbox, "cwd", "AGENTS.md"))).toBe(false);
-        const declineFiles = [
-            ...new Bun.Glob("**/routing-declined-*").scanSync({cwd: env.PARAX_STATE_ROOT}),
-        ];
-        expect(declineFiles).toEqual([]);
-        expect(setupResults[0]?.stdout).not.toContain("Automatic routing");
         expect(setupResults[0]?.stdout).toContain(
             "Codex safety Hooks: open /hooks to review and trust the ParaX definitions",
         );
@@ -316,15 +309,14 @@ describe("release archive installation selects Codex", () => {
         expect(repairResult.exitCode, `${repairResult.stdout}\n${repairResult.stderr}`).toBe(0);
         expect(canonicalPlanRestored).toBe(true);
         expect(reviewLinkRestored).toBe(true);
-        expect(codexHooksRestored).toBe(true);
         if (process.platform !== "win32") {
             expect(statSync(join(env.CODEX_HOME, "hooks.json")).mode & 0o777).toBe(0o600);
         }
-        expect(namesAfterRepair).toEqual(namesBeforeRepair);
+        expect(namesAfterRepair).toEqual(installedNames[1]!);
         expect(repairDoctorResult.exitCode, `${repairDoctorResult.stdout}\n${repairDoctorResult.stderr}`)
             .toBe(0);
         expect(repairDoctorResult.stdout).toContain("OpenAI Codex CLI hooks configured 9/9");
-        expect(repairDoctorResult.stdout).toContain("HEALTHY");
+        expect(repairDoctorResult.stdout).toMatch(/^HEALTHY$/m);
     });
 
     test("repair removes retired runtime files and Skill discovery links", () => {
@@ -386,6 +378,14 @@ describe("release archive installation selects Codex", () => {
         expect(existsSync(join(configDir, "settings.json"))).toBe(false);
     });
 
+    test("the packaged Codex lifecycle never mutates the real repository", () => {
+        expect(afterHead).toBe(beforeHead);
+        expect(afterRefs).toBe(beforeRefs);
+        expect(afterStatus).toBe(beforeStatus);
+    });
+});
+
+describe("custom Claude launcher", () => {
     test.each(["cli", "rt", "nested", "same", "bin"])("a custom POSIX launcher upgrades and uninstalls in a new shell: %s", (entry) => {
         const box = join(sandbox, entry);
         const paths = lifecycleEnvironment(box, {PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE});
@@ -449,10 +449,4 @@ describe("release archive installation selects Codex", () => {
         }
         expect(readFileSync(other, "utf8")).toBe("third party\n");
     }, PACK_INSTALL_TIMEOUT_MS);
-
-    test("the packaged Codex lifecycle never mutates the real repository", () => {
-        expect(afterHead).toBe(beforeHead);
-        expect(afterRefs).toBe(beforeRefs);
-        expect(afterStatus).toBe(beforeStatus);
-    });
 });

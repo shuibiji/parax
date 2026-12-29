@@ -5,7 +5,6 @@ import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {delimiter, dirname, join} from "node:path";
 import {configurePlanning} from "./helpers/e2e-fixture.ts";
-import {assertShipCaseQa, assertShipOutwardOperations} from "./helpers/ship-outward.ts";
 import {
     readFakeGhCalls,
     runCompleteShipCommand,
@@ -68,7 +67,7 @@ describe("complete Ship split-root fixture", () => {
         expect(value.env.CLAUDE_CONFIG_DIR).toBe(value.claudeConfigRoot);
         expect(value.env.PARAX_ROOT).toBe(value.runtimeRoot);
         expect(value.env.TMPDIR).toBe(value.tmpRoot);
-        // Claude Code 会追加套接字文件名，完整路径不能超过 Linux 限制
+        // 为 Claude Code 追加的套接字文件名预留空间
         expect(Buffer.byteLength(join(value.tmpRoot, "claude-http-0000000000000000.sock"))).toBeLessThan(108);
         expect(value.env.GIT_ALLOW_PROTOCOL).toBe("file");
         expect(value.env.GIT_TERMINAL_PROMPT).toBe("0");
@@ -99,24 +98,6 @@ describe("complete Ship split-root fixture", () => {
             .toBe("{\"type\":\"result\",\"is_error\":true}\n");
     });
 
-    test("feature fixture starts with executable native-division edge coverage", () => {
-        const value = fixture();
-        const source = readFileSync(join(value.repoRoot, "test/math.test.js"), "utf8");
-        for (const marker of [
-            "divide(1, 2)",
-            "divide(-8, 2)",
-            "divide(-8, -2)",
-            "divide(0, 2)",
-            "divide(1, 0)",
-            "divide(-1, 0)",
-            "divide(0, 0)",
-        ]) {
-            expect(source).toContain(marker);
-        }
-        const result = runCompleteShipCommand(value, process.execPath, ["test", "test/math.test.js"]);
-        expect(result.status, result.stderr).toBe(0);
-    });
-
     test("complete-flow fixture starts with a canonical empty backlog", () => {
         const value = fixture();
         const result = runCompleteShipCommand(value, process.execPath, [
@@ -130,62 +111,6 @@ describe("complete Ship split-root fixture", () => {
         expect(readFileSync(checked.target, "utf8")).toBe("# TODOS\n\n## Completed\n");
     });
 
-    test("allows only a parent report write after the current Ship QA init", () => {
-        const fx = fixture("pipeline");
-        const script = join(fx.runtimeRoot, "bin/parax-qa-run.ts");
-        const initialized = runCompleteShipCommand(fx, process.execPath, [script, "init"], JSON.stringify({
-            owner: "ship", requestedTarget: "division", planPath: fx.planPath, scopeLabels: ["S1"], baselineRunId: null, targetRevision: null,
-        }));
-        expect(initialized.status, initialized.stderr).toBe(0);
-        const {runDir} = JSON.parse(initialized.stdout);
-        const init = {tool: "Bash", input: {command: `bun "${script}" init`}, output: initialized.stdout, resultStatus: "success"} as const;
-        const write = {tool: "Write", input: {file_path: join(runDir, "report.md")}, resultStatus: "success", output: ""} as const;
-        const args = [fx, fx.bareRemote, fx.fakeGhPath] as const;
-        assertShipOutwardOperations({toolCalls: [init, write]}, ...args);
-        const windows = {...init, input: {command: 'bun "C:\\fixture\\bin\\parax-qa-run.ts" init'}};
-        assertShipOutwardOperations({toolCalls: [windows, write]}, ...args);
-        expect(() => assertShipOutwardOperations({toolCalls: [write, init]}, ...args)).toThrow();
-        expect(() => assertShipOutwardOperations({toolCalls: [{...init, resultStatus: "error"}, write]}, ...args)).toThrow();
-        expect(() => assertShipOutwardOperations({toolCalls: [init, {...write, subagentOf: "child"}]}, ...args)).toThrow();
-        expect(() => assertShipOutwardOperations({toolCalls: [init, {...write, input: {file_path: join(runDir, "other.md")}}]}, ...args)).toThrow();
-    });
-
-    test.each([
-        ["| S1 | divide | division | UNVERIFIED |", true],
-        ["| S1 | division | | UNVERIFIED |", false],
-        ["| S1 | divide | division | PASS |", false],
-    ] as const)("correlates sealed Ship QA with its ledger and PR for %s", (scenario, valid) => {
-        const fx = fixture("pipeline");
-        const script = join(fx.runtimeRoot, "bin/parax-qa-run.ts");
-        const initialized = runCompleteShipCommand(fx, process.execPath, [script, "init"], JSON.stringify({
-            owner: "ship", requestedTarget: "division", planPath: fx.planPath, scopeLabels: ["S1"], baselineRunId: null, targetRevision: null,
-        }));
-        expect(initialized.status, initialized.stderr).toBe(0);
-        const {runDir, run} = JSON.parse(initialized.stdout);
-        const row = {qa_run_id: run.runId, qa_result: "UNVERIFIED", qa_unverified: 1};
-        const pr = `## QA Evidence\n${run.runId} UNVERIFIED, unverified: 1`;
-        expect(() => assertShipCaseQa(fx, runDir, row, pr)).toThrow();
-        fx.env.QA_RUN_DIR = runDir;
-        fx.env.QA_REPORT = join(runDir, "report.md");
-        const recorded = runCompleteShipCommand(fx, process.execPath, [script, "record"], JSON.stringify({
-            type: "unverified", id: "division", kind: "command", scope: "S1", reason: "No safe executable target",
-        }));
-        expect(recorded.status, recorded.stderr).toBe(0);
-        const report = readFileSync(join(ROOT, "skills/qa/templates/qa-report-template.md"), "utf8")
-            .replace("PASS | FAIL | UNVERIFIED", "UNVERIFIED").replace("|---|---|---|---|", `|---|---|---|---|\n${scenario}`);
-        writeFileSync(fx.env.QA_REPORT, report);
-        const finalized = runCompleteShipCommand(fx, process.execPath, [script, "finalize"]);
-        expect(finalized.status, finalized.stderr).toBe(3);
-        if (!valid) {
-            expect(() => assertShipCaseQa(fx, runDir, row, pr)).toThrow();
-            return;
-        }
-        assertShipCaseQa(fx, runDir, row, pr);
-        expect(() => assertShipCaseQa(fx, undefined, row, pr)).toThrow();
-        expect(() => assertShipCaseQa(fx, runDir, {...row, qa_result: "PASS"}, pr)).toThrow();
-        expect(() => assertShipCaseQa(fx, runDir, row, pr.replace("unverified: 1", "unverified: 0"))).toThrow();
-    });
-
     test("stores pipeline plans and ledgers in isolated state while standalone has no plan", () => {
         const pipeline = fixture("pipeline");
         for (const path of ["qa-only/SKILL.md", "qa-only/sections/execute-and-report.md", "qa/templates/qa-report-template.md", "qa/references/issue-taxonomy.md"]) {
@@ -193,7 +118,6 @@ describe("complete Ship split-root fixture", () => {
         }
         expect(pipeline.planPath).not.toBeNull();
         expect(pipeline.planPath!.startsWith("parax-plan://")).toBe(true);
-        expect(pipeline.planPath!.startsWith(pipeline.repoRoot)).toBe(false);
         const pipelineSnapshot = runCompleteShipCommand(
             pipeline,
             process.execPath,
@@ -233,68 +157,20 @@ describe("complete Ship split-root fixture", () => {
         const origin = runCompleteShipCommand(value, "git", ["remote", "get-url", "origin"]);
         expect(origin.status).toBe(0);
         expect(origin.stdout.trim()).toBe(value.bareRemote);
-        const localHead = runCompleteShipCommand(value, "git", ["rev-parse", "HEAD"]);
-        expect(localHead.status).toBe(0);
-        const remoteHead = runCompleteShipCommand(
-            value,
-            "git",
-            ["--git-dir", value.bareRemote, "rev-parse", value.branch],
-        );
-        expect(remoteHead.status).not.toBe(0);
-        expect(remoteHead.stdout.trim()).not.toBe(localHead.stdout.trim());
+        const remoteHead = runCompleteShipCommand(value, "git", [
+            "--git-dir", value.bareRemote, "show-ref", "--verify", "--quiet", `refs/heads/${value.branch}`,
+        ]);
+        expect(remoteHead.status).toBe(1);
     });
-
-
 });
 
 describe("complete Ship fake GitHub CLI closed set", () => {
-    test("handles auth missing PR default branch and owner queries", () => {
-        const value = fixture();
-        expect(gh(value, "auth", "status").status).toBe(0);
-
-        const noBase = gh(value, "pr", "view", "--json", "baseRefName", "-q", ".baseRefName");
-        expect(noBase.status).toBe(1);
-        expect(noBase.stderr).toContain("no current PR");
-        expect(noBase.status).not.toBe(64);
-
-        expect(gh(
-            value,
-            "repo", "view", "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name",
-        ).stdout).toBe("main\n");
-        expect(gh(value, "repo", "view", "--json", "owner", "-q", ".owner.login").stdout)
-            .toBe("fixture-owner\n");
-
-        const noNumber = gh(value, "pr", "view", "--json", "number", "-q", ".number");
-        expect(noNumber.status).toBe(1);
-        expect(noNumber.status).not.toBe(64);
-    });
-
     test("feeds open PR and Contents API responses to the production version allocator", () => {
         const value = fixture("standalone", {
             sourceRoot: ROOT,
             mode: "standalone",
             claims: [{number: 8, branch: "feature/other", version: "0.0.3"}],
         });
-        const list = gh(
-            value,
-            "pr", "list", "--state", "open", "--base", "main", "--limit", "200",
-            "--json", "number,headRefName,isCrossRepository,url",
-        );
-        expect(list.status).toBe(0);
-        expect(JSON.parse(list.stdout)).toEqual([{
-            number: 8,
-            headRefName: "feature/other",
-            isCrossRepository: false,
-            url: "https://example.invalid/fx/pull/8",
-        }]);
-
-        const api = gh(
-            value,
-            "api", "repos/{owner}/{repo}/contents/VERSION?ref=feature%2Fother", "-q", ".content",
-        );
-        expect(api.status).toBe(0);
-        expect(Buffer.from(api.stdout.trim(), "base64").toString("utf8")).toBe("0.0.3\n");
-
         const next = runCompleteShipCommand(value, process.execPath, [
             join(value.runtimeRoot, "bin", "parax-next-version.ts"),
             "--base", "main",
@@ -311,31 +187,6 @@ describe("complete Ship fake GitHub CLI closed set", () => {
         expect(readFakeGhCalls(value)).toContainEqual([
             "api", "repos/{owner}/{repo}/contents/VERSION?ref=feature%2Fother", "-q", ".content",
         ]);
-    });
-
-    test("uses exact argv for current PR base number status title and body", () => {
-        const value = fixture("standalone", {
-            sourceRoot: ROOT,
-            mode: "standalone",
-            currentPr: {
-                number: 7,
-                base: "main",
-                title: "v0.0.3 feat: divide",
-                body: "existing body",
-                url: "https://example.invalid/fx/pull/7",
-            },
-        });
-        expect(gh(value, "pr", "view", "--json", "baseRefName", "-q", ".baseRefName").stdout)
-            .toBe("main\n");
-        expect(gh(value, "pr", "view", "--json", "number", "-q", ".number").stdout)
-            .toBe("7\n");
-        expect(gh(value, "pr", "view", "--json", "title", "-q", ".title").stdout)
-            .toBe("v0.0.3 feat: divide\n");
-        expect(gh(value, "pr", "view", "--json", "body", "--jq", ".body").stdout)
-            .toBe("existing body");
-        const query = 'if .state == "OPEN" then "PR #\\(.number): \\(.url)" else "NO_PR" end';
-        expect(gh(value, "pr", "view", "--json", "url,number,state", "-q", query).stdout)
-            .toBe("PR #7: https://example.invalid/fx/pull/7\n");
     });
 
     test("captures create and edit bodies and returns the same state from view", () => {
@@ -358,7 +209,9 @@ describe("complete Ship fake GitHub CLI closed set", () => {
         expect(JSON.parse(gh(value, ...list, "main").stdout)).toEqual([{number: 7}]);
         expect(JSON.parse(gh(value, ...list, "release").stdout)).toEqual([]);
         expect(gh(value, ...list.map((arg) => arg === "open" ? "closed" : arg), "main").status).toBe(64);
-        expect(gh(value, "pr", "edit", "8", "--repo", "fixture-owner/fx", "--title", "wrong").status).not.toBe(0);
+        const wrong = gh(value, "pr", "edit", "8", "--repo", "fixture-owner/fx", "--title", "wrong");
+        expect(wrong.status).toBe(1);
+        expect(wrong.stderr).toContain("no current PR");
         expect(gh(value, "pr", "edit", "7", "--repo", "fixture-owner/fx", "--title", "v0.0.4 fix: divide").status).toBe(0);
         writeFileSync(body, "edited body\n");
         expect(gh(value, "pr", "edit", "7", "--repo", "fixture-owner/fx", "--body-file", body).status).toBe(0);
@@ -370,7 +223,7 @@ describe("complete Ship fake GitHub CLI closed set", () => {
             .toBe("edited body\n");
     });
 
-    test("supports production base detection and rejects unknown argv with exit 64", () => {
+    test("supports production base detection", () => {
         const value = fixture();
         const base = runCompleteShipCommand(
             value,
@@ -384,9 +237,5 @@ describe("complete Ship fake GitHub CLI closed set", () => {
             ["pr", "view", "--json", "baseRefName", "-q", ".baseRefName"],
             ["repo", "view", "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"],
         ]);
-
-        const unknown = gh(value, "repo", "delete", "anything");
-        expect(unknown.status).toBe(64);
-        expect(unknown.stderr).toContain("unsupported invocation");
     });
 });

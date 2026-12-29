@@ -6,7 +6,7 @@ import {
     existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 import {BROWSER_EXECUTABLE} from "./helpers/install-browser-locator.ts";
 import {editConfig} from "../bin/parax-config.ts";
 import {applyConfigChanges, currentConfigMenuSpecs} from "../lib/config/store.ts";
@@ -16,7 +16,7 @@ import {getConfigValue, readMaxConcurrency, readProjectSnapshot, readUserConfig,
 import {findProject, withParaxDbReadOnly} from "../lib/db";
 import {runConfigMenu, type ConfigMenuApi} from "../lib/config/menu.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
-import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
+import {lifecycleEnvironment, lifecyclePath} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const SETUP = join(ROOT, "setup.ts");
@@ -94,6 +94,8 @@ function run(
             CLAUDE_CONFIG_DIR: join(home, ".claude"),
             PARAX_STATE_ROOT: join(home, ".parax"),
             PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+            PATH: lifecyclePath(sandbox).split(delimiter)
+                .filter(dir => !Bun.which("claude", {PATH: dir}) && !Bun.which("codex", {PATH: dir})).join(delimiter),
             ...overrides,
         }),
         stdin: "ignore",
@@ -134,16 +136,18 @@ afterAll(() => {
 });
 
 describe("production setup host behavior", () => {
-    test("default auto fails when neither native host is available", () => {
+    test("default auto fails when no native host is available", () => {
         expect(nonInteractiveResult.exitCode).toBe(1);
         expect(existsSync(join(sandbox, "non-interactive-home/.parax/parax.db"))).toBe(false);
+        expect(existsSync(join(sandbox, "non-interactive-home/.parax/runtimes"))).toBe(false);
         expect(nonInteractiveResult.stderr).toContain("--host auto found no supported host CLI");
     });
 
     test("an inherited PARAX_HOST does not count as an explicit setup choice", () => {
         expect(inheritedHostResult.exitCode).toBe(1);
         expect(inheritedHostResult.stderr).toContain("--host auto found no supported host CLI");
-        expect(existsSync(join(inheritedHostHome, ".parax", "runtimes", "claude"))).toBe(false);
+        expect(existsSync(join(inheritedHostHome, ".parax/parax.db"))).toBe(false);
+        expect(existsSync(join(inheritedHostHome, ".parax/runtimes"))).toBe(false);
     });
 
     if (process.platform === "linux") {
@@ -152,8 +156,8 @@ describe("production setup host behavior", () => {
             const linux = join(sandbox, "linux");
             for (const dir of [windows, linux]) {
                 mkdirSync(dir);
-                writeFileSync(join(dir, "claude"), "#!/bin/sh\nexit 0\n", {mode: 0o755});
             }
+            writeFileSync(join(windows, "claude"), "#!/bin/sh\nexit 0\n", {mode: 0o755});
             const invoked = join(sandbox, "windows-codex-invoked");
             writeFileSync(join(windows, "codex"), `#!/bin/sh\nprintf invoked > "${invoked}"\nexit 0\n`, {mode: 0o755});
             writeFileSync(join(linux, "wslpath"), `#!/bin/sh\ncase "$2" in */windows|*/windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2" ;; esac\n`, {mode: 0o755});
@@ -161,12 +165,20 @@ describe("production setup host behavior", () => {
             // 系统工具只对浏览器可见，宿主探测只看夹具目录
             const browser = join(sandbox, "launch-browser");
             writeFileSync(browser, '#!/bin/sh\nPATH="$TEST_BROWSER_PATH" exec "$TEST_BROWSER" "$@"\n', {mode: 0o755});
-            const result = run([process.execPath, SETUP, "--quiet"], home, {
+            const env = {
                 PATH: `${windows}:${linux}`,
                 PARAX_BROWSER_EXECUTABLE_PATH: browser,
                 TEST_BROWSER_PATH: process.env.PATH ?? "",
                 TEST_BROWSER: BROWSER_EXECUTABLE,
-            });
+            };
+            const shimHome = join(sandbox, "shim-home");
+            const missing = run([process.execPath, SETUP, "--quiet"], shimHome, env);
+            expect(missing.exitCode).toBe(1);
+            expect(missing.stderr).toContain("--host auto found no supported host CLI");
+            expect(existsSync(join(shimHome, ".parax/parax.db"))).toBe(false);
+            expect(existsSync(join(shimHome, ".parax/runtimes"))).toBe(false);
+            writeFileSync(join(linux, "claude"), "#!/bin/sh\nexit 0\n", {mode: 0o755});
+            const result = run([process.execPath, SETUP, "--quiet"], home, env);
             expect(result.exitCode, result.stderr).toBe(0);
             expect(existsSync(join(home, ".parax", "runtimes", "codex"))).toBe(false);
             expect(existsSync(invoked)).toBe(false);
@@ -177,7 +189,9 @@ describe("production setup host behavior", () => {
     }
 
     test("the discarded per-skill flag is rejected before creating a runtime", () => {
-        expect(removedSkillsFlagResult.exitCode).not.toBe(0);
+        expect(removedSkillsFlagResult.exitCode).toBe(2);
+        expect(existsSync(join(sandbox, "removed-flag-home/.parax/parax.db"))).toBe(false);
+        expect(existsSync(join(sandbox, "removed-flag-home/.parax/runtimes"))).toBe(false);
         expect(removedSkillsFlagResult.stderr).toContain("unknown argument '--skills'");
     });
 });
@@ -192,6 +206,10 @@ async function runSettingsMenu(specs: ReturnType<typeof currentConfigMenuSpecs>,
     const result = await runConfigMenu({specs, tools: "", reviews: [], globalPatterns: "", branches: async () => [], catalogs: [],
         seed: async () => [], externalRouteSummary: () => "", refresh: async () => ({candidates: [], preview: []})}, {
         ...api,
+        /**
+         * 先选全局设置，再交给用例选择具体项目
+         * @param options 多选提示
+         */
         async multiselect(options) {
             if (menu) {
                 menu = false;
@@ -227,8 +245,6 @@ describe("public config menu", () => {
         expect(specs.find((spec) => spec.key === "update_check")?.current).toBe("true");
         const label = specs.find((spec) => spec.key === "skip_eng_review")!.label;
         expect(label).toBe("Skip engineering review prompts & Dashboard gate");
-        expect(label).toMatch(/engineering review/i);
-        expect(label).toMatch(/dashboard/i);
     });
 
     test("exposes the complete current menu to the config Skill", () => {
@@ -321,6 +337,9 @@ describe("public config menu", () => {
             multiselect: async () => ["update_check", "external_reviews", "skip_eng_review"],
             select: async () => replies[selections++],
             isCancel: (value) => value === cancelled,
+            /**
+             * 记录批量编辑的取消次数
+             */
             cancel() {
                 cancellations++;
             },
@@ -336,6 +355,9 @@ describe("public config menu", () => {
             ...BASE_CONFIG_MENU_API,
             multiselect: async () => ["update_check"],
             select: async () => "true",
+            /**
+             * 拒绝把未修改的选择当成取消
+             */
             cancel() {
                 throw new Error("selecting the current value must not cancel the menu");
             },
@@ -349,6 +371,10 @@ describe("public config menu", () => {
         const changes = await runSettingsMenu(specs, {
             ...BASE_CONFIG_MENU_API,
             multiselect: async () => ["update_check"],
+            /**
+             * 核对并选择重置项
+             * @param options 可用选项
+             */
             async select({options}) {
                 expect(options.map(({value}) => value)).toContain("__reset__");
                 return "__reset__";
@@ -394,13 +420,26 @@ esac`, {mode: 0o755});
         const api: ConfigMenuApi = {
             ...BASE_CONFIG_MENU_API,
             isCancel: value => value === stop,
+            /**
+             * 记录菜单展示的说明
+             * @param message 说明正文
+             * @param title 说明标题
+             */
             note(message, title) {
                 notes.push(`${title}: ${message}`);
             },
+            /**
+             * 记录单选值并返回预设答案
+             * @param options 单选项
+             */
             async select({options}) {
                 picks.push(options.map(row => row.value));
                 return replies.shift();
             },
+            /**
+             * 记录分组、候选值和提示
+             * @param options 多选项
+             */
             async multiselect({options}) {
                 groups.push(options.map(row => row.label));
                 multi.push(options.map(row => row.value));
@@ -410,6 +449,11 @@ esac`, {mode: 0o755});
                 return replies.shift();
             },
             multiline: async () => replies.shift(),
+            /**
+             * 核对分支名和并发数的输入限制
+             * @param message 输入提示
+             * @param validate 输入校验函数
+             */
             async text({message, validate}) {
                 if (message === "Base branch") {
                     expect(validate("bad name")).toBeTruthy();
@@ -424,9 +468,11 @@ esac`, {mode: 0o755});
                 expect(validate("7")).toBeUndefined();
                 return replies.shift();
             },
+            /**
+             * 确认前核对变更预览
+             */
             async confirm() {
                 expect(notes.at(-1)).toStartWith("Changes:");
-                expect(replies).toHaveLength(1);
                 return replies.shift();
             },
         };
@@ -452,7 +498,9 @@ esac`, {mode: 0o755});
         expect(readExternalRoutes(fx.root).slice(1)).toMatchObject([{target: "agy", model: "orchestrator", effort: null},
             {target: "codex", model: "alpha", effort: "high"}]);
         expect(readMaxConcurrency(fx.root)).toBe(7);
-        expect(run([process.execPath, CLI, "config", "get", "update_check"], fx.home, {PARAX_STATE_ROOT: fx.root}).stdout).toBe("false");
+        const result = run([process.execPath, CLI, "config", "get", "update_check"], fx.home, {PARAX_STATE_ROOT: fx.root});
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toBe("false");
     });
 
     test("cancellation, rejection and unchanged choices leave the cold database absent", async () => {
@@ -486,7 +534,7 @@ esac`, {mode: 0o755});
             ["base_branch", "branch_naming_mode", "branch_naming_pattern", "protected_branches", "no_test_bootstrap", "project.careful_patterns"],
             "topic", "smart", "work/{slug}", ["release/*", "topic", ""], "ship/*", "true", rule, true);
         for (const args of [["init", "-q", "-b", "main"], ["fetch", "-q", ROOT, "HEAD:refs/heads/topic"], ["update-ref", "--no-deref", "HEAD", "topic"]]) {
-            const result = Bun.spawnSync(["git", ...args], {cwd: fx.home});
+            const result = Bun.spawnSync(["git", ...args], {cwd: fx.home, env: fx.env});
             expect(result.exitCode, result.stderr.toString()).toBe(0);
         }
         writeProjectSettings("selected", {protected_branches: ["release/*"]}, fx.env);
@@ -523,7 +571,7 @@ esac`, {mode: 0o755});
 
     test("empty worktrees accept a typed base and pattern, clear overrides and discard the entire batch on Esc", async () => {
         const fx = configMenuFixture(["settings", "project"], ["update_check"], "false", ["base_branch", "project.careful_patterns"], "custom branch", "trunk", stop);
-        expect(Bun.spawnSync(["git", "init", "-q", fx.home]).exitCode).toBe(0);
+        expect(Bun.spawnSync(["git", "init", "-q", fx.home], {env: fx.env}).exitCode).toBe(0);
         await fx.open();
         expect(fx.picks.at(-1)).toEqual(["", "custom branch"]);
         expect(existsSync(fx.root)).toBe(false);
@@ -544,7 +592,7 @@ esac`, {mode: 0o755});
         for (const args of [["init", "-q", fx.home], ["init", "-q", stale],
             ["-C", stale, "remote", "add", "origin", "https://example.test/team/stale.git"],
             ["remote", "add", "origin", "https://example.test/team/current.git"], ["fetch", "-q", ROOT, "HEAD:refs/heads/topic"]]) {
-            const result = Bun.spawnSync(["git", ...args], {cwd: fx.home});
+            const result = Bun.spawnSync(["git", ...args], {cwd: fx.home, env: fx.env});
             expect(result.exitCode, result.stderr.toString()).toBe(0);
         }
         const old = process.env.GIT_DIR;
@@ -568,7 +616,7 @@ esac`, {mode: 0o755});
         const fx = configMenuFixture(["settings"], ["update_check"], "false", true);
         fx.env.PARAX_PROJECT_SLUG = "";
         const cwd = join(fx.home, "项目");
-        expect(Bun.spawnSync(["git", "init", "-q", cwd]).exitCode).toBe(0);
+        expect(Bun.spawnSync(["git", "init", "-q", cwd], {env: fx.env}).exitCode).toBe(0);
         await fx.open(cwd);
         expect(fx.groups[0]).toEqual(["Global", "Routes", "Refresh"]);
         expect(fx.notes[3]).toBe("Project unavailable: config: cannot identify the current project");
@@ -579,7 +627,7 @@ esac`, {mode: 0o755});
     test.each(["smart", "__reset__", "override"])("a pattern uses the effective naming mode in the same batch: %s", async action => {
         const fx = configMenuFixture(["settings", "project"], ["branch_naming_default"], action === "override" ? "smart" : action,
             ["branch_naming_pattern"], "work/{slug}", true);
-        expect(Bun.spawnSync(["git", "init", "-q", fx.home]).exitCode).toBe(0);
+        expect(Bun.spawnSync(["git", "init", "-q", fx.home], {env: fx.env}).exitCode).toBe(0);
         if (action === "__reset__") {
             expect(run([process.execPath, CLI, "config", "set", "branch_naming_default", "smart"], fx.home,
                 {PARAX_STATE_ROOT: fx.root}).exitCode).toBe(0);
@@ -595,7 +643,7 @@ esac`, {mode: 0o755});
 
     test("project names and patterns that look like enum values stay literal in the overview and hints", async () => {
         const fx = configMenuFixture(["project"], []);
-        expect(Bun.spawnSync(["git", "init", "-q", fx.home]).exitCode).toBe(0);
+        expect(Bun.spawnSync(["git", "init", "-q", fx.home], {env: fx.env}).exitCode).toBe(0);
         writeProjectSettings("selected", {base_branch: "ask", branch_naming: {mode: "smart", pattern: "true"},
             protected_branches: ["enabled"]}, fx.env);
         await fx.open();
@@ -609,7 +657,7 @@ esac`, {mode: 0o755});
 
     test("bare repositories hide the project group", async () => {
         const fx = configMenuFixture([]);
-        expect(Bun.spawnSync(["git", "init", "--bare", "-q", fx.home]).exitCode).toBe(0);
+        expect(Bun.spawnSync(["git", "init", "--bare", "-q", fx.home], {env: fx.env}).exitCode).toBe(0);
         await fx.open();
         expect(fx.groups[0]).toEqual(["Global", "Routes", "Refresh"]);
         expect(fx.notes).toHaveLength(3);
@@ -630,6 +678,10 @@ esac`, {mode: 0o755});
         }), "snapshot");
         let peer: ReturnType<typeof peers> = null;
         const confirm = fx.api.confirm;
+        /**
+         * 在确认前保存另一份模型目录
+         * @param options 确认提示
+         */
         fx.api.confirm = async options => {
             expect(existsSync(fx.root)).toBe(false);
             fx.publish("new");
@@ -661,6 +713,7 @@ esac`, {mode: 0o755});
         await fx.open();
         expect(fx.picks.at(-1)).toEqual([""]);
         expect(existsSync(fx.calls)).toBe(false);
+        expect(withParaxDbReadOnly(fx.root, readAgentCatalog)!.find(row => row.agent === "agy")?.initialized).toBe(false);
         expect(readExternalRoutes(fx.root)[1]).toMatchObject({target: "agy", model: null, effort: null});
     });
 
@@ -721,6 +774,7 @@ esac`, {mode: 0o755});
         expect(fx.notes).toContain("Refresh: No catalog changes");
         expect(fx.notes.join("\n")).not.toContain("Refresh saved:");
         expect(existsSync(fx.calls)).toBe(false);
+        expect(withParaxDbReadOnly(fx.root, readAgentCatalog)!.find(row => row.agent === "agy")?.initialized).toBe(false);
         expect(readExternalRoutes(fx.root)[1]).toMatchObject({target: "agy", model: null, effort: null});
     });
 
@@ -736,7 +790,6 @@ esac`, {mode: 0o755});
             fx.replies.push(["refresh", "review", "settings"], "all", ["claude"], "codex", "beta", "high",
                 ["update_check", "max_concurrency"], "false", "Custom", "7", confirm);
             await fx.open();
-            expect(fx.replies).toHaveLength(0);
             expect(request).toHaveBeenCalledTimes(confirm ? 2 : 1);
             expect(fx.picks.at(-4)).toEqual(["", "beta"]);
             expect(readFileSync(fx.calls, "utf8")).toBe("models\n".repeat(confirm ? 3 : 2));
@@ -798,8 +851,12 @@ describe("public parax config command", () => {
         ]);
 
         expect(run([process.execPath, CLI, "config", "set", "update_check", "false"], home).exitCode).toBe(0);
-        expect(run([process.execPath, CLI, "config", "get", "update_check"], home).stdout).toBe("false");
-        expect(JSON.parse(run([process.execPath, CLI, "config", "list"], home).stdout))
+        const get = run([process.execPath, CLI, "config", "get", "update_check"], home);
+        expect(get.exitCode, get.stderr).toBe(0);
+        expect(get.stdout).toBe("false");
+        const list = run([process.execPath, CLI, "config", "list"], home);
+        expect(list.exitCode, list.stderr).toBe(0);
+        expect(JSON.parse(list.stdout))
             .toEqual(rows.map(({key, value}) => key === "update_check"
                 ? {key, value: "false", source: "set"}
                 : {key, value, source: "default"}));
@@ -813,10 +870,11 @@ describe("public parax config command", () => {
             .toBe(0);
         expect(run([process.execPath, CLI, "config", "reset", "update_check"], home).exitCode)
             .toBe(0);
-        expect(run([process.execPath, CLI, "config", "get", "update_check"], home).stdout)
-            .toBe("true");
-        expect(run([process.execPath, CLI, "config", "is-set", "update_check"], home).stdout)
-            .toBe("false");
+        for (const [command, expected] of [["get", "true"], ["is-set", "false"]] as const) {
+            const result = run([process.execPath, CLI, "config", command, "update_check"], home);
+            expect(result.exitCode, result.stderr).toBe(0);
+            expect(result.stdout).toBe(expected);
+        }
     });
 
     test("a non-interactive bare config command explains the explicit alternatives", () => {

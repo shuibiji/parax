@@ -142,7 +142,7 @@ function fixtureEnvironment(paths: {
  * @param options 当前 PR 与版本占用配置
  * @returns 假 GitHub CLI 路径
  */
-export function writeFakeGh(toolRoot: string, stateRoot: string, options: {
+function writeFakeGh(toolRoot: string, stateRoot: string, options: {
     currentPr?: FakeGhPr | null;
     claims?: FakeGhClaim[];
 }): string {
@@ -449,7 +449,7 @@ export function readFakeGhCalls(fixture: CompleteShipFixture): string[][] {
  * @param env 隔离环境
  * @param temp 任务输入目录
  */
-export function publishDivisionPlan(runtime: string, cwd: string, env: NodeJS.ProcessEnv, temp: string): string {
+function publishDivisionPlan(runtime: string, cwd: string, env: NodeJS.ProcessEnv, temp: string): string {
     const plan = publishCasePlan(runtime, cwd, env, "The fixture exposes add and multiply but cannot divide two numbers.",
         "Dividing 8 by 2 returns 4 without changing addition or multiplication.");
     const command = (...args: string[]) => checkedSpawn(process.execPath, [join(runtime, "bin/parax-plan.ts"), ...args], {cwd, env}).stdout;

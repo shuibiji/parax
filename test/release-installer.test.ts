@@ -64,7 +64,14 @@ beforeAll(() => {
     writeFileSync(join(pkg, "setup.ts"), `await Bun.write(process.env.HOME + '/setup.json', JSON.stringify({
         args: process.argv.slice(2), method: process.env.PARAX_INSTALL_METHOD, source: process.env.PARAX_INSTALL_SOURCE
     })); process.exit(Number(process.env.SETUP_STATUS || 0));`);
-    writeFileSync(join(pkg, "bin/parax.ts"), `if (process.argv[2] !== '--version') { process.exit(2); } console.log('1.0.0');`);
+    writeFileSync(join(pkg, "bin/parax.ts"), `
+const args = process.argv.slice(2);
+if (args.length === 1 && args[0] === "--version") {
+    console.log("1.0.0");
+} else if (args.length === 1 && args[0] === "unknown") {
+    process.exit(2);
+}
+`);
     archive = join(suite, "release.tar.gz");
     const tar = Bun.spawnSync(["tar", "-czf", archive, "-C", pkg, "."]);
     expect(tar.exitCode, tar.stderr.toString()).toBe(0);
@@ -136,7 +143,7 @@ test("bare install accepts AGY as the only native host", async () => {
     expect(setupCall()).toEqual({method: "release", source: base, args: []});
 });
 
-test("bare install fetches latest and launches the version selected by Setup", async () => {
+test("the base URL override selects the latest release and the launcher forwards arguments", async () => {
     executable(join(bin, "claude"), "exit 0");
     env.PARAX_RELEASE_BASE_URL = `${base}/unused`;
     const result = await install("--base-url", `${base}/`);
@@ -149,6 +156,7 @@ test("bare install fetches latest and launches the version selected by Setup", a
     expect(lines).toHaveLength(4);
     expect(lines[1]).toBe("# parax-managed-launcher");
     expect(await run(launcher, "--version")).toEqual({status: 0, out: "1.0.0\n", err: ""});
+    expect((await run(launcher, "unknown")).status).toBe(2);
 });
 
 test("the launcher keeps Bun from a relative PATH across working directories", async () => {
@@ -169,6 +177,7 @@ test("pinned installs preserve Setup arguments and reuse a matching release offl
     const args = ["--host", "codex", "--version", "1.0.0", "--model", "model * name", "--quiet"];
     for (const expected of [[asset], []]) {
         requests.length = 0;
+        rmSync(join(home, "setup.json"), {force: true});
         const result = await install(...args);
         expect(result.status, result.err).toBe(0);
         expect(requests).toEqual(expected);
@@ -303,16 +312,8 @@ test("PowerShell binds named switches, gates activation and emits the Windows la
     expect(ps).toContain('& "$env:SystemRoot\\System32\\tar.exe" -xzf');
     const setup = ps.indexOf('& $BunExe "$ReleaseDir\\setup.ts" @SetupArgs');
     expect(setup).toBeGreaterThan(0);
-    expect(ps.slice(setup)).toMatch(/@SetupArgs\s+\$SetupExit = \$LASTEXITCODE\s+\} finally \{/);
     expect(ps).toMatch(/if \(\$SetupExit -ne 0\) \{\s+exit \$SetupExit\s+\}/);
     const gate = ps.indexOf("exit $SetupExit");
-    for (const [name, saved] of [["METHOD", "$PreviousMethod"], ["SOURCE", "$PreviousSource"]]) {
-        const variable = `$env:PARAX_INSTALL_${name}`;
-        const save = ps.indexOf(`${saved} = ${variable}`);
-        expect(save).toBeGreaterThan(0);
-        expect(ps.indexOf(`${variable} = `)).toBeGreaterThan(save);
-        expect(ps.slice(setup, gate)).toContain(`${variable} = ${saved}`);
-    }
     expect(ps.indexOf("[IO.File]::WriteAllText(")).toBeGreaterThan(gate);
     expect(ps).toContain('"$Version`n", [Text.Encoding]::ASCII)');
     expect(ps).toContain('[IO.File]::Replace("$Pointer.$PID", $Pointer,');

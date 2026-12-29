@@ -44,6 +44,7 @@ function runProbe(host: RoutingHost) {
             PARAX_SESSION_KIND: "interactive",
             PARAX_RELEASE_BASE_URL: "http://127.0.0.1:1",
             HOME: home,
+            TMPDIR: sandbox,
             CLAUDE_CONFIG_DIR: join(home, ".claude"),
             CODEX_HOME: join(home, ".codex"),
             GEMINI_HOME: join(home, ".gemini"),
@@ -84,6 +85,7 @@ function setFlag(key: string, value: "true" | "false"): void {
         env: {
             ...process.env,
             HOME: home,
+            TMPDIR: sandbox,
             PARAX_STATE_ROOT: join(home, ".parax"),
         },
         stdout: "pipe",
@@ -147,7 +149,9 @@ describe("routing probe", () => {
     ] as const)("accepts duplicate %s routing markers without another offer", (host, global, project) => {
         writeRouting(join(home, global), host);
         writeRouting(join(sandbox, project), host);
-        expect(runProbe(host)).toMatchObject({routing: "yes", declined: "false"});
+        const result = runProbe(host);
+        expect(result).toMatchObject({routing: "yes", declined: "false"});
+        expect(JSON.parse(result.stdout.match(/^ROUTING_STATUS: (.+)$/m)![1]!)).toMatchObject({effective: "global"});
     });
 
     test.each([
@@ -195,7 +199,7 @@ describe("routing probe", () => {
         const cold = join(sandbox, "cold");
         const child = Bun.spawnSync(["bash", "-c", routingProbe("agy")], {
             cwd: sandbox,
-            env: {...process.env, HOME: cold, GEMINI_HOME: join(cold, ".gemini"), PARAX_SESSION_KIND: kind,
+            env: {...process.env, HOME: cold, TMPDIR: sandbox, GEMINI_HOME: join(cold, ".gemini"), PARAX_SESSION_KIND: kind,
                 PARAX_STATE_ROOT: join(cold, ".parax"),
                 PARAX_RELEASE_BASE_URL: "http://127.0.0.1:1"},
         });
@@ -203,7 +207,7 @@ describe("routing probe", () => {
         const output = child.stdout.toString().trim();
         expect(output).toContain(`SESSION_KIND: ${kind}`);
         if (kind === "spawned") {
-            expect(output.split("\n")).toHaveLength(3);
+            expect(output.split("\n").map(line => line.split(":")[0])).toEqual(["SLUG", "BRANCH", "SESSION_KIND"]);
         } else {
             expect(output).toContain("HAS_ROUTING: no");
             expect(output).toContain("ROUTING_DECLINED: false");

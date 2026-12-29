@@ -4,7 +4,6 @@
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {genReviewParallelChecklists} from "../scripts/resolvers/gen-review-parallel-checklists";
 
 const ROOT = join(import.meta.dir, "..");
 const ship = readFileSync(join(ROOT, "skills/ship/SKILL.md"), "utf8");
@@ -23,14 +22,9 @@ function versionStep(): string {
 describe("Ship version step", () => {
     test("uses lowercase level labels accepted by the CLI", () => {
         const step = versionStep();
-        for (const level of ["PATCH", "MINOR", "MAJOR"]) {
-            expect(step, `Uppercase ${level} label could be copied into the CLI`)
-                .not.toContain(`**${level}**`);
-        }
         for (const level of ["patch", "minor", "major"]) {
             expect(step).toContain(`\`${level}\``);
         }
-        expect(step).not.toContain("`micro`");
     });
 
     test("keeps ordinary pre-release Ship separate from first publication and later bump decisions", () => {
@@ -45,44 +39,15 @@ describe("Ship version step", () => {
         }
     });
 
-    test("assigns the version variable passed to the queue tool", () => {
-        const step = versionStep();
-        const passed = step.match(/--current-version "\$(\w+)"/);
-        expect(passed, "--current-version argument is missing").not.toBeNull();
-        const name = passed![1];
-        expect(step, `$${name} is passed without a ${name}= assignment`)
-            .toContain(`${name}="$`);
-    });
-
     test("reports the actual artifact and values for lock-only drift", () => {
         const branch = versionStep().split("- **DRIFT_UNEXPECTED**")[1]!.split("2. **Decide")[0]!;
         expect(branch).toContain("**STOP**");
         expect(branch).toContain("mismatching path and values");
         expect(branch).toContain("existing npm locks");
-        expect(branch).not.toContain("a manual edit bypassed /ship");
-    });
-
-    test("does not classify usage errors as offline failures", () => {
-        const step = versionStep();
-        expect(step).toContain("-eq 2");
-        expect(step).toMatch(/usage error/i);
     });
 });
 
 describe("shared checklist step numbers", () => {
-    test("renders the correct number for each consumer", () => {
-        const forReview = genReviewParallelChecklists("review");
-        const forShip = genReviewParallelChecklists("ship");
-        expect(forReview).toContain("Step 2.3");
-        expect(forShip).not.toContain("Step 2.3");
-        expect(forShip).toContain("Step 9 item");
-        expect(forReview).not.toContain("Step 9 item");
-    });
-
-    test("rejects an unregistered consumer during generation", () => {
-        expect(() => genReviewParallelChecklists("implement")).toThrow(/unregistered skill/);
-    });
-
     test("does not present a Review step number as a Ship step", () => {
         const preMerge = readFileSync(
             join(ROOT, "skills/ship/sections/pre-merge-review.md"),

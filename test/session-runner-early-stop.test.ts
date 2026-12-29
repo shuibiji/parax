@@ -210,52 +210,7 @@ async function runFake(
             runtimeRoot: cwd,
             model: "fake-model",
             timeout,
-            ...(stopWhen === undefined ? {} : {stopWhen}),
-            env: {PATH: `${bin}:${process.env["PATH"] ?? ""}`},
-        });
-    } finally {
-        rmSync(bin, {recursive: true, force: true});
-        rmSync(cwd, {recursive: true, force: true});
-    }
-}
-
-/**
- * 运行会在超时前输出错误结果的假命令
- * @returns 代理运行结果
- */
-async function runTimeoutResult(): ReturnType<typeof runSkill> {
-    const bin = fakeTimeoutResultClaudeDir();
-    const cwd = mkdtempSync(join(tmpdir(), "parax-timeout-result-cwd-"));
-    try {
-        return await runSkill({
-            prompt: "irrelevant — the fake binary ignores it",
-            workingDirectory: cwd,
-            runtimeRoot: cwd,
-            model: "fake-model",
-            timeout: 500,
-            env: {PATH: `${bin}:${process.env["PATH"] ?? ""}`},
-        });
-    } finally {
-        rmSync(bin, {recursive: true, force: true});
-        rmSync(cwd, {recursive: true, force: true});
-    }
-}
-
-/**
- * 运行按阶段输出事件的假命令
- * @param stopWhen 可选的提前终止判据
- * @returns 代理运行结果
- */
-async function run(stopWhen?: (visible: string) => boolean): ReturnType<typeof runSkill> {
-    const bin = fakeClaudeDir();
-    const cwd = mkdtempSync(join(tmpdir(), "parax-early-stop-cwd-"));
-    try {
-        return await runSkill({
-            prompt: "irrelevant — the fake binary ignores it",
-            workingDirectory: cwd,
-            runtimeRoot: cwd,
-            model: "fake-model",
-            timeout: 2_000,
+            credentials: "none",
             ...(stopWhen === undefined ? {} : {stopWhen}),
             env: {PATH: `${bin}:${process.env["PATH"] ?? ""}`},
         });
@@ -268,7 +223,7 @@ async function run(stopWhen?: (visible: string) => boolean): ReturnType<typeof r
 describe("runSkill early termination", () => {
     test("stops after observing the terminal marker", async () => {
         const started = Date.now();
-        const result = await run((visible) => visible.includes("**Phase 3 complete.**"));
+        const result = await runFake(fakeClaudeDir(), 2_000, (visible) => visible.includes("**Phase 3 complete.**"));
         const elapsed = Date.now() - started;
 
         expect(result.exitReason, "Early termination was classified incorrectly")
@@ -291,7 +246,7 @@ describe("runSkill early termination", () => {
     }, 60_000);
 
     test("times out when the early-stop predicate never matches", async () => {
-        const result = await run((visible) => visible.includes("this text never appears"));
+        const result = await runFake(fakeClaudeDir(), 2_000, (visible) => visible.includes("this text never appears"));
         expect(result.exitReason, "An unmatched predicate was classified as early termination")
             .toBe("timeout");
     }, 60_000);
@@ -326,6 +281,7 @@ describe("runSkill early termination", () => {
                 runtimeRoot: cwd,
                 model: "fake-model",
                 timeout: 5_000,
+                credentials: "none",
                 stopWhen: (_visible, calls) => calls.some((call) => call.tool === "Bash" && call.input.command === pollingCommand),
                 env: {PATH: `${fx.bin}:${process.env["PATH"] ?? ""}`},
             });
@@ -362,7 +318,7 @@ describe("runSkill early termination", () => {
     }, 10_000);
 
     test("preserves timeout attribution after receiving an error result", async () => {
-        const result = await runTimeoutResult();
+        const result = await runFake(fakeTimeoutResultClaudeDir(), 500);
         expect(
             result.transcript.some((event) =>
                 event["type"] === "result" && event["subtype"] === "error_during_execution"
@@ -376,7 +332,7 @@ describe("runSkill early termination", () => {
     }, 10_000);
 
     test("preserves timeout behavior when no predicate is supplied", async () => {
-        const result = await run();
+        const result = await runFake(fakeClaudeDir(), 2_000);
         expect(result.exitReason).toBe("timeout");
     }, 60_000);
 });
