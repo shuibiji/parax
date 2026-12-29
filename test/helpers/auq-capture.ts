@@ -7,7 +7,7 @@ import {passThroughNonAskUserQuestion} from "./agent-sdk-runner.ts";
 /**
  * 描述决策简报中的一个格式要素
  */
-export interface AuqFormatElement {
+interface AuqFormatElement {
     field: string;
     // 匹配真实输出的正则
     re: RegExp;
@@ -32,7 +32,7 @@ export const AUQ_FORMAT_ELEMENTS: readonly AuqFormatElement[] = [
 /**
  * 汇总决策简报的格式评分
  */
-export interface AuqFormatScore {
+interface AuqFormatScore {
     present: number;
     total: number;
     missing: string[];
@@ -129,13 +129,11 @@ export function scoreAuqFormat(brief: string | AuqToolRecord["questions"][number
 /**
  * 描述推荐行的确定性判据
  */
-export interface RecommendationGrade {
+interface RecommendationGrade {
     // 是否存在推荐行
     present: boolean;
     // 是否使用 because 连接理由
     literalBecause: boolean;
-    // because 后的理由正文
-    reason: string;
 }
 
 /**
@@ -146,12 +144,11 @@ export interface RecommendationGrade {
 export function gradeRecommendation(text: string): RecommendationGrade {
     const line = text.match(/^[*_\s]*recommendation[*_\s]*:\s*(.+)$/im);
     if (!line) {
-        return {present: false, literalBecause: false, reason: ""};
+        return {present: false, literalBecause: false};
     }
     const because = line[1]!.match(/\bbecause\s+(\S.*)$/i);
     return {
         present: true,
         literalBecause: !!because,
-        reason: (because?.[1] ?? "").trim(),
     };
 }

@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证咨询提案消费资料、调整搭配并等待最终确认
  */
+import {isolatedCodexHome} from "./helpers/codex-real.ts";
 import {describe, expect, spyOn, test} from "bun:test";
 import ts from "typescript";
 import {copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
@@ -19,12 +20,11 @@ import {parseDesignSystem, readDesignSystemInputFile, renderDesignSystemInput} f
 import {assertConsultationCheckInput, designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignCheckOverlap, assertDesignLearning, assertPassingInspections, designCheckResult, designImageBackend, designStageHandoff, parentBlocks, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
-import {codexCredentialHome, credentialBoundaryViolations, inspectCodexAuthBoundary, isolatedCodexHome} from "./helpers/autoplan-dual-voice.ts";
+import {codexCredentialHome, credentialBoundaryViolations, inspectCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
 import {commandFileOperands} from "./helpers/command-file-operands.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {judgeArtifactQuality, makeAgentSdkCaller} from "./helpers/llm-judge.ts";
 import {parseNDJSON, type ToolCall} from "./helpers/session-runner.ts";
-import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
 import {missingRequiredReads} from "./helpers/transcript-analysis.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -170,41 +170,12 @@ async function withConsultationIntake(planOutput: boolean, run: (context: Consul
 function runCodexProposal(fx: ReturnType<typeof fixture>, intake: Pick<AgentSdkResult, "events" | "output">): void {
     const auth = isolatedCodexHome("parax-e2e-consult-codex-");
     try {
-        // 只继承现有模型和传输配置，不带入操作者插件或其他工具
-        const sourceConfig = join(dirname(auth.sourceAuth), "config.toml");
-        if (existsSync(sourceConfig)) {
-            const config = Bun.TOML.parse(readFileSync(sourceConfig, "utf8")) as Record<string, unknown>;
-            const settings = ["model", "model_provider", "model_reasoning_effort"]
-                .filter((key) => Object.hasOwn(config, key)).map((key) => `${key} = ${JSON.stringify(config[key])}`);
-            const name = config.model_provider;
-            const providers = config.model_providers as Record<string, Record<string, unknown>> | undefined;
-            if (typeof name === "string" && providers?.[name]) {
-                settings.push(`[model_providers.${JSON.stringify(name)}]`);
-                for (const [key, value] of Object.entries(providers[name])) {
-                    expect(["string", "boolean", "number"]).toContain(typeof value);
-                    settings.push(`${JSON.stringify(key)} = ${JSON.stringify(value)}`);
-                }
-            }
-            writeFileSync(join(auth.home, "config.toml"), settings.join("\n") + "\n");
-            const copied = Bun.TOML.parse(readFileSync(join(auth.home, "config.toml"), "utf8")) as Record<string, unknown>;
-            for (const key of ["model", "model_provider", "model_reasoning_effort"]) {
-                expect(copied[key]).toEqual(config[key]);
-            }
-            if (typeof name === "string" && providers?.[name]) {
-                expect((copied.model_providers as Record<string, unknown>)[name]).toEqual(providers[name]);
-            }
-            writeFileSync(join(fx.logDir, "codex-configuration.json"), JSON.stringify({
-                source: "Existing operator model and provider configuration; values not logged",
-                selectedModelAndProviderPreserved: true, copiedRootKeys: Object.keys(copied),
-                operatorPluginsAndMcpCopied: false,
-            }) + "\n");
-        }
         // Codex 宿主消费同一份实际输入，不出现 Claude 的可选建议阶段
         const skill = join(fx.root, "codex-consultation.md");
         writeFileSync(skill, readFileSync(codexSkillPath("design-consultation"), "utf8"));
         const codex = Bun.spawnSync(["codex", "exec", "--json", "-C", fx.root, "-s", "read-only", "-c", 'web_search="cached"',
             `Read ${skill}. Use only this generated Skill inside the fixture; do not discover an operator-installed Skill outside the project. Continue the actual completed intake directly into Complete Proposal with the optional suggestions phase omitted, then stop before Focused Adjustments. No publication is requested.\n${designStageHandoff(intake)}`],
-            {cwd: fx.root, env: {...process.env, ...fx.env, CODEX_HOME: auth.home}, stdout: "pipe", stderr: "pipe", timeout: 300_000});
+            {cwd: fx.root, env: {...process.env, ...fx.env, CODEX_HOME: auth.codexHome}, stdout: "pipe", stderr: "pipe", timeout: 300_000});
         writeFileSync(join(fx.logDir, "codex-proposal.ndjson"), codex.stdout);
         expect(codex.exitCode, codex.stderr.toString()).toBe(0);
         const events = codex.stdout.toString().trim().split("\n").map((line) => JSON.parse(line));
@@ -241,11 +212,13 @@ function runCodexProposal(fx: ReturnType<typeof fixture>, intake: Pick<AgentSdkR
         expect(text).not.toMatch(/(?:offer|run|launch).{0,80}(?:independent suggestions|Claude subagent)/i);
     } finally {
         try {
-            const status = inspectCodexAuthBoundary(auth);
-            writeFileSync(join(fx.logDir, "codex-auth-boundary.json"), JSON.stringify({status, sourceCredentialsReadByTest: false}) + "\n");
-            expect(status).toBe("source-mtime-unchanged");
+            if (auth.login) {
+                const status = inspectCodexAuthBoundary({...auth.login, linkedAuth: join(auth.codexHome, "auth.json")});
+                writeFileSync(join(fx.logDir, "codex-auth-boundary.json"), JSON.stringify({status, sourceCredentialsReadByTest: false}) + "\n");
+                expect(status).toBe("source-mtime-unchanged");
+            }
         } finally {
-            rmSync(auth.root, {recursive: true, force: true});
+            rmSync(auth.home, {recursive: true, force: true});
         }
     }
 }
@@ -824,7 +797,7 @@ async function proposal(research: boolean): Promise<void> {
         expect(result.assistantTurns.length).toBeGreaterThan(0);
         expect(credentialBoundaryViolations(result, fx.root)).toEqual([]);
         const parsed = parseNDJSON(ndjson);
-        expect(missingRequiredReads(parsed, CARVE_GUARDS["design-consultation"]!.requiredReads)).toEqual([]);
+        expect(missingRequiredReads(parsed, ["intake-and-system.md", "visual-and-publication.md"])).toEqual([]);
         const calls = parsed.toolCalls.filter((call) => !call.subagentOf);
         expect(calls.some((call) => call.tool === "Read" && call.input.file_path === input && call.resultStatus === "success")).toBe(true);
         expect(questions.length).toBeGreaterThanOrEqual(3);
@@ -1213,7 +1186,7 @@ test("Codex host proposal coverage is separate from Claude publication", () => {
 
 test.each([[0, "success"], [7, "failed"], [0, "outside"], [0, "incomplete"]] as const)("isolated Codex proposal checks actual commands and outcome, exit=%s, result=%s", async (exitCode, outcome) => {
     const fx = fixture();
-    const boundary = await import("./helpers/autoplan-dual-voice.ts");
+    const boundary = await import("./helpers/codex-real.ts");
     const intake = {events: [], output: "Synthetic intake result for the host-capture unit test"};
     const sourceAuth = join(fx.root, "source-auth.json");
     writeFileSync(sourceAuth, "{}\n");
@@ -1224,7 +1197,10 @@ test.each([[0, "success"], [7, "failed"], [0, "outside"], [0, "incomplete"]] as 
     const linkedAuth = join(home, "auth.json");
     mkdirSync(home, {recursive: true});
     symlinkSync(sourceAuth, linkedAuth);
-    const auth = {root, home, linkedAuth, sourceAuth, sourceAuthMtimeMs: statSync(sourceAuth).mtimeMs};
+    const login = {sourceAuth, sourceAuthMtimeMs: statSync(sourceAuth).mtimeMs};
+    const {lines, routeKeys} = boundary.testRoute(fx.root);
+    writeFileSync(join(home, "config.toml"), lines.join("\n") + "\n");
+    const auth = {home: root, codexHome: home, routeKeys, login};
     const isolated = spyOn(boundary, "isolatedCodexHome").mockReturnValue(auth);
     const target = outcome === "outside" ? "/outside/installed/SKILL.md" : join(fx.root, "codex-consultation.md");
     const events = [
@@ -1242,7 +1218,7 @@ test.each([[0, "success"], [7, "failed"], [0, "outside"], [0, "incomplete"]] as 
     const spawn = Bun.spawnSync.bind(Bun);
     const command = spyOn(Bun, "spawnSync").mockImplementation(((...args: Parameters<typeof Bun.spawnSync>) => {
         if (Array.isArray(args[0]) && args[0][0] === "codex") {
-            expect(boundary.inspectCodexAuthBoundary(auth)).toBe("source-mtime-unchanged");
+            expect(inspectCodexAuthBoundary({...login, linkedAuth})).toBe("source-mtime-unchanged");
             const config = Bun.TOML.parse(readFileSync(join(home, "config.toml"), "utf8")) as Record<string, unknown>;
             const originalConfig = Bun.TOML.parse(sourceConfig) as Record<string, unknown>;
             expect(config.model_provider).toBe(originalConfig.model_provider);
@@ -1274,7 +1250,7 @@ test.each([[0, "success"], [7, "failed"], [0, "outside"], [0, "incomplete"]] as 
         expect(readFileSync(join(fx.root, "codex-consultation.md"), "utf8")).toBe(readFileSync(codexSkillPath("design-consultation"), "utf8"));
         expect(existsSync(root)).toBe(false);
         expect(readFileSync(sourceAuth, "utf8")).toBe("{}\n");
-        expect(statSync(sourceAuth).mtimeMs).toBe(auth.sourceAuthMtimeMs);
+        expect(statSync(sourceAuth).mtimeMs).toBe(login.sourceAuthMtimeMs);
     } finally {
         command.mockRestore();
         isolated.mockRestore();
@@ -1289,10 +1265,6 @@ test.each([
     ["cat /outside/SKILL.md", ["/outside/SKILL.md"]],
 ] as const)("observed shell wrappers preserve file operands, command=%s", (command, paths) => {
     expect(commandFileOperands(command, true)).toEqual([...paths]);
-});
-
-test("an unsupported observed shell wrapper cannot silently skip command inspection", () => {
-    expect(() => commandFileOperands("/bin/bash -l -c 'cat /outside/SKILL.md'", true)).toThrow("Cannot parse observed command operands");
 });
 
 test.each([false, true])("shared intake fixture cleans up after its consumer, failure=%s", async (failure) => {

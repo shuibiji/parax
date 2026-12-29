@@ -1038,7 +1038,11 @@ exports.chromium = {executablePath: () => "", launch() {
                 expect(result.stderr).toBe("");
             }
             expect(result.stdout + result.stderr).not.toContain("upgrade-fixture-control-token");
-            expect(readdirSync(join(fx.env.PARAX_STATE_ROOT, "projects"))).toEqual(["upgrade-http"]);
+            if (scenario === "absent") {
+                expect(existsSync(join(fx.env.PARAX_STATE_ROOT, "projects"))).toBe(false);
+            } else {
+                expect(readdirSync(join(fx.env.PARAX_STATE_ROOT, "projects"))).toEqual(["upgrade-http"]);
+            }
         } finally {
             if (server) {
                 server.process.kill();

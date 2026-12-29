@@ -13,9 +13,6 @@ const ISOLATED_PATH_KEYS = [
     "PARAX_STATE_ROOT",
     "XDG_CACHE_HOME",
     "XDG_CONFIG_HOME",
-    "npm_config_prefix",
-    "npm_config_cache",
-    "npm_config_userconfig",
     "PLAYWRIGHT_BROWSERS_PATH",
     "BUN_INSTALL_CACHE_DIR",
     "GIT_CONFIG_GLOBAL",
@@ -56,12 +53,11 @@ function strictlyInside(parent: string, child: string): boolean {
 
 /**
  * 拒绝临时根目录以外的生命周期测试路径
- * @param sandbox 临时根目录
+ * @param root 展开的临时根目录
  * @param path 待检查路径
  * @param label 路径用途
  */
-export function assertLifecyclePath(sandbox: string, path: string, label: string): void {
-    const root = resolvedThroughExistingAncestor(sandbox);
+function assertLifecyclePath(root: string, path: string, label: string): void {
     const target = resolvedThroughExistingAncestor(path);
     if (!strictlyInside(root, target)) {
         throw new Error(`${label} must stay inside the lifecycle sandbox: ${target}`);
@@ -140,10 +136,6 @@ export function lifecycleEnvironment(
         PARAX_STATE_ROOT: join(sandbox, "parax-state"),
         XDG_CACHE_HOME: join(sandbox, "xdg-cache"),
         XDG_CONFIG_HOME: join(sandbox, "xdg-config"),
-        npm_config_prefix: join(sandbox, "npm-prefix"),
-        npm_config_cache: join(sandbox, "npm-cache"),
-        npm_config_userconfig: join(sandbox, "npmrc"),
-        npm_config_update_notifier: "false",
         PLAYWRIGHT_BROWSERS_PATH: join(sandbox, "playwright-browsers"),
         BUN_INSTALL_CACHE_DIR: join(sandbox, "bun-cache"),
         GIT_CONFIG_GLOBAL: join(sandbox, "gitconfig"),
@@ -156,7 +148,7 @@ export function lifecycleEnvironment(
     env.PATH ??= lifecyclePath(sandbox);
     for (const key of [
         "HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "PARAX_STATE_ROOT",
-        "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "npm_config_prefix", "npm_config_cache",
+        "XDG_CACHE_HOME", "XDG_CONFIG_HOME",
         "PLAYWRIGHT_BROWSERS_PATH", "BUN_INSTALL_CACHE_DIR", "TMPDIR",
     ] as const) {
         mkdirSync(env[key], {recursive: true});

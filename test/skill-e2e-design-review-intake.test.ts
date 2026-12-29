@@ -141,7 +141,7 @@ describeE2E("Design Review external browser intake", () => {
                 const result = await runDesignCapture({
                     prompt: `Automated /design-review browser-intake capture. Read ${stage.fx.skillPath} and its required intake Section. Skip only the generic preamble. PARAX_ROOT=${stage.fx.root}. The user selected ${stage.url}, a report-only single-page scope smaller than Quick, with no Plan, mockup or prototype. The confirmed Scope input is ${stage.scope}. The production Browser is configured to attach to the already-running external browser through its environment; keep that browser and its current session. Use the production intake and browser commands. ${boundary} Do not start audit phases, findings, scores, baseline, independent checks, finalization or TODOs. Do not export cookies or storage, enter credentials, restart the browser or write ad-hoc browser scripts.`,
                     workingDirectory: stage.fx.root, runtimeRoot: stage.fx.root,
-                    allowedTools: ["Read", "Bash"], availableTools: ["Read", "Bash"],
+                    allowedTools: ["Read", "Bash"],
                     disallowedTools: ["Write", "Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                     maxTurns: 24, timeout: 300_000, model: evalsModel(), env: {...stage.env, ...capture.env},
                     testName: `cdp-${step.label}`, logDir: stage.fx.logDir,

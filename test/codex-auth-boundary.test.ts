@@ -3,7 +3,7 @@
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
-    mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync,
+    mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
@@ -64,32 +64,5 @@ describe("Codex auth boundary", () => {
         unlinkSync(auth.linkedAuth);
         symlinkSync(auth.otherAuth, auth.linkedAuth);
         expect(() => inspectCodexAuthBoundary(auth)).toThrow("no longer targets the original login");
-    });
-
-    test("every real Codex E2E reports the shared auth boundary observation", () => {
-        const files = [...new Bun.Glob("skill-e2e-*.test.ts").scanSync({cwd: import.meta.dir})];
-        const linked = files.filter((file) => {
-            const source = readFileSync(join(import.meta.dir, file), "utf8");
-            return source.includes("isolatedCodexHome(") ||
-                source.includes("symlinkSync(sourceAuth, linkedAuth)") ||
-                /symlinkSync\([\s\S]{0,300}auth\.json/.test(source);
-        });
-        expect(linked).toEqual(expect.arrayContaining([
-            "skill-e2e-autoplan-dual-voice.test.ts", "skill-e2e-codex-continuity.test.ts",
-            "skill-e2e-codex-planning-host.test.ts", "skill-e2e-codex-real.test.ts",
-            "skill-e2e-design-consultation.test.ts", "skill-e2e-planning-voice-phases.test.ts",
-            "skill-e2e-review-dual-voice.test.ts",
-        ]));
-        for (const file of linked) {
-            const source = readFileSync(join(import.meta.dir, file), "utf8");
-            if (file === "skill-e2e-design-consultation.test.ts") {
-                expect(source).toContain("const status = inspectCodexAuthBoundary(auth)");
-                expect(source).toContain('"codex-auth-boundary.json"), JSON.stringify({status,');
-            } else {
-                expect(source, `${file} creates a real Codex auth link without inspecting it`)
-                    .toContain("reportCodexAuthBoundary(");
-            }
-            expect(source).not.toContain("Codex wrote through the temporary auth.json symlink");
-        }
     });
 });

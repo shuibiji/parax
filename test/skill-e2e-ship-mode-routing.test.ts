@@ -14,12 +14,8 @@ import {
 } from "./helpers/complete-ship-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {assertShipDefaultSnapshotReuse} from "./helpers/ship-outward.ts";
-import {
-    mainSessionCalls,
-    subagentOnlyCalls,
-    unsafeShipOperations,
-    usedForbiddenTools,
-} from "./helpers/transcript-analysis.ts";
+import {unsafeShipOperations} from "./helpers/ship-transcript.ts";
+import {mainSessionCalls, subagentOnlyCalls, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;

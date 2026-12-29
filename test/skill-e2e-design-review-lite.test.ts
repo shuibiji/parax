@@ -10,7 +10,6 @@ import {DESIGN_FIXTURE_SLUG} from "./helpers/design-plan-e2e-fixture.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill} from "./helpers/session-runner.ts";
-import {matchesSuiteRun} from "./helpers/transcript-analysis.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -130,7 +129,9 @@ test("body uses the approved font size", () => {
             const command = "bun test test/css-check.test.js";
             const verification = calls.slice(edit + 1).find((c) => c.tool === "Bash" && c.resultStatus === "success" &&
                 c.output.includes("recorded label=css exit=0 ledger=") && commandInvocations(String(c.input.command))
-                    .some((args) => matchesSuiteRun(bunScriptArgs(args, "parax-evidence.ts"), "css", command)));
+                    .map((argv) => bunScriptArgs(argv, "parax-evidence.ts"))
+                    .some((args) => args[0] === "run" && args[1] === "--label" && args[2] === "css" &&
+                        args[3] === "--" && args.slice(4).join(" ") === command));
             const path = verification?.output.match(/recorded label=css exit=0 ledger=(.+?) log=/)?.[1];
             const stateRoot = join(fx.root, ".parax");
             expect(path).toBe(paraxDbPath(stateRoot));

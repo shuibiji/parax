@@ -24,7 +24,7 @@ const ALLOW_EXACT: ReadonlySet<string> = new Set([
 /**
  * 隔离环境的额外放行和凭据模式
  */
-export interface HermeticEnvOpts {
+interface HermeticEnvOpts {
     extraAllow?: readonly string[];
     credentials?: "operator" | "none";
 }
@@ -53,16 +53,6 @@ export function buildHermeticEnv(
     opts?: HermeticEnvOpts,
 ): Record<string, string> {
     const isolate = isHermeticEnabled(base) || opts?.credentials === "none";
-    const extraExact = new Set<string>();
-    const extraPrefixes: string[] = [];
-    for (const entry of opts?.extraAllow ?? []) {
-        if (entry.endsWith("*")) {
-            extraPrefixes.push(entry.slice(0, -1));
-        } else {
-            extraExact.add(entry);
-        }
-    }
-
     const output: Record<string, string> = {};
     for (const [key, value] of Object.entries(base)) {
         if (value === undefined) {
@@ -72,8 +62,7 @@ export function buildHermeticEnv(
             !isolate ||
             ALLOW_EXACT.has(key) ||
             key.startsWith("PARAX_EVALS_") ||
-            extraExact.has(key) ||
-            extraPrefixes.some((prefix) => key.startsWith(prefix))
+            opts?.extraAllow?.includes(key)
         ) {
             output[key] = value;
         }
@@ -97,7 +86,7 @@ export function buildHermeticEnv(
 /**
  * 单个凭据模式使用的隔离目录
  */
-export interface HermeticDirs {
+interface HermeticDirs {
     // 子进程 HOME
     home: string;
     // 子进程 Claude 配置目录

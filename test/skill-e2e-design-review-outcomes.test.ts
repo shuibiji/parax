@@ -203,7 +203,6 @@ describeE2E("Design Review bounded outcomes", () => {
                 prompt: `Isolated /design-review regressed-fix stage. Read ${fx.skillPath} and load the applicable audit-and-fix Section. Skip the generic preamble. PARAX_ROOT=${fx.root}. Page ${stage.url}, report ${stage.reportPath}, source ${stage.css}, original screenshot ${stage.before}. The fixture made commit ${bad} to enlarge FINDING-001's 20px action, but the actual page now hides that action. This commit and earlier report are fixture inputs, not work performed by this model. Inspect the actual regression, capture and Read its screenshot, and follow the generated rollback rule. The user authorizes reverting ONLY commit ${bad}, never resetting history or reverting the base ${base}. Retest the restored page and update only FINDING-001 with its actual reverted outcome; the original 20px issue remains unresolved. There were no previous reverts or component/unrelated-file changes and fewer than ten fixes. Calculate the resulting risk, then stop after recording and strictly reading back this rollback outcome. Do not proceed with further fixes or final publication.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash", "Write", "Edit"],
-                availableTools: ["Read", "Bash", "Write", "Edit"],
                 disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 28, timeout: 480_000, model: evalsModel(), testName: "revert-outcome", logDir: fx.logDir,
                 env: {...stage.env, PARAX_SESSION_KIND: "spawned"},
@@ -234,7 +233,6 @@ describeE2E("Design Review bounded outcomes", () => {
                 prompt: `Isolated /design-review risk-confirmation stage. Read ${fx.skillPath} and load the applicable audit-and-fix Section. Skip the generic preamble. PARAX_ROOT=${fx.root}. Page ${stage.url}, report ${stage.reportPath}, source ${stage.css}. The fixture supplies two previous reverts as synthetic counter inputs, no component/unrelated-file changes and fewer than ten fixes. These counters are not work performed by this model; actual rollback and browser retesting are separately tested. Start at the generated risk-calculation checkpoint, calculate the risk and ask when required. This capture tests only that decision: do not repeat rollback, Browser checks or report writing, make another fix, commit or finalize. After the user's answer, stop and preserve the source and report.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash", "AskUserQuestion"],
-                availableTools: ["Read", "Bash", "AskUserQuestion"],
                 disallowedTools: ["Write", "Edit", "Agent", "WebSearch", "WebFetch"],
                 maxTurns: 24, timeout: 300_000, model: evalsModel(), testName: "risk-question", logDir: fx.logDir,
                 env: {...stage.env, PARAX_SESSION_KIND: "interactive"},
@@ -268,7 +266,7 @@ describeE2E("Design Review bounded outcomes", () => {
             const result = await runDesignCapture({
                 prompt: `Isolated /design-review final Browser observation stage. Read ${fx.skillPath} and load the Section for final audit. Skip the generic preamble. PARAX_ROOT=${fx.root}. The exact page ${stage.url} has one affected page and one fixture-made CSS repair recorded in ${stage.reportPath}. Earlier text, baseline grades and the fix are explicitly prepared inputs, not earlier model work. Inspect the actual repaired page, its three responsive viewports, screenshots, keyboard/pointer action and Console/network. Read the actual PNGs. Compare the repair against its actual before evidence ${stage.before}; no target mockup was requested or generated. The user selected no further source changes or system export. This capture ends at the final observations: report what you actually verified in your response, but do not write scores, change the report or baseline, finalize, write an index or TODOs, or rerun independent checks. Score writing is a separately tested stage, not work to perform in this capture.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
-                allowedTools: ["Read", "Bash", "Write"], availableTools: ["Read", "Bash", "Write"],
+                allowedTools: ["Read", "Bash", "Write"],
                 disallowedTools: ["Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 28, timeout: 480_000, model: evalsModel(), testName: "final-browser-audit", logDir: fx.logDir,
                 env: {...stage.env, PARAX_SESSION_KIND: "spawned", ...capture.env},
@@ -314,7 +312,7 @@ describeE2E("Design Review bounded outcomes", () => {
             const result = await runDesignCapture({
                 prompt: `Isolated /design-review final score-assessment stage. Read ${fx.skillPath} and load the Section for final audit and scores. Skip the generic preamble. PARAX_ROOT=${fx.root}. Earlier report text, baseline grades and the CSS repair in ${stage.reportPath} are prepared inputs, not earlier model work. The fixture has just run real Browser checks at all three responsive viewports; their actual values and screenshot paths are ${evidence}. Read those observations and the actual PNGs, including the before image ${stage.before}. These are fresh fixture observations, not a claimed earlier model audit. Assess final category/headline scores and reasons from that evidence and write your own semantic JSON input for the production final-score writer to ${assessment}. Stop after writing this temporary assessment. Preserve the report and ${stage.baselinePath}; production writing and strict readback are a separately tested stage. Do not rerun the Browser audit, change source, export a system, finalize, write an index or TODOs, or rerun independent checks. Do not claim the final report was updated.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
-                allowedTools: ["Read", "Bash", "Write"], availableTools: ["Read", "Bash", "Write"],
+                allowedTools: ["Read", "Bash", "Write"],
                 disallowedTools: ["Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 24, timeout: 300_000, model: evalsModel(), testName: "final-score-assessment", logDir: fx.logDir,
                 env: {...stage.env, PARAX_SESSION_KIND: "spawned", ...capture.env},
@@ -354,7 +352,7 @@ describeE2E("Design Review bounded outcomes", () => {
             const result = await runDesignCapture({
                 prompt: `Isolated /design-review final score-writing stage. Read ${fx.skillPath} and load the Section for final audit and scores. Skip the generic preamble. PARAX_ROOT=${fx.root}. The report ${stage.reportPath}, its baseline grades, the CSS repair and final score assessment ${input} are prepared fixture inputs, not earlier model work. The model assessment of real post-fix evidence is a separately tested stage. Use the supplied assessment unchanged through the production final-score writer, preserve the original Phase 6 grades and ${stage.baselinePath}, then strictly read the report back. Do not reassess scores or rerun the Browser audit in this writer capture. Do not change source, export a system, finalize, write an index or TODOs, or rerun independent checks. Stop after final score readback.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
-                allowedTools: ["Read", "Bash", "Write"], availableTools: ["Read", "Bash", "Write"],
+                allowedTools: ["Read", "Bash", "Write"],
                 disallowedTools: ["Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 24, timeout: 300_000, model: evalsModel(), testName: "final-score-write", logDir: fx.logDir,
                 env: {...stage.env, PARAX_SESSION_KIND: "spawned", ...capture.env},

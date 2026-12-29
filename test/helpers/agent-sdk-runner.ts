@@ -13,11 +13,12 @@ import {
     type CanUseTool,
     type McpServerConfig,
 } from "@anthropic-ai/claude-agent-sdk";
+import {parseNDJSON, type RunSkillOptions, type SkillRunResult} from "./session-runner.ts";
 import {hermeticChildEnv} from "./hermetic-env.ts";
 import {resolveClaudeBinary} from "./claude-bin.ts";
 import {modelRouteMismatch, reportedAssistantModels, reportedTopLevelModel} from "./model-reporting.ts";
 
-export interface AgentSdkToolCall {
+interface AgentSdkToolCall {
     tool: string;
     input: Record<string, unknown>;
 }
@@ -54,7 +55,7 @@ export type QueryProvider = typeof query;
  * `""` 表示跳过系统提示词，非空字符串替换默认值，
  * preset 对象使用 Claude Code 默认值并允许追加内容
  */
-export type SystemPromptOption =
+type SystemPromptOption =
     | string
     | {type: "preset"; preset: "claude_code"; append?: string};
 
@@ -90,11 +91,6 @@ export interface RunAgentSdkOptions {
     // 429 最大重试次数
     maxRetries?: number;
     /**
-     * 重试前重置工作区
-     * @param dir 工作区目录
-     */
-    onRetry?: (dir: string) => void;
-    /**
      * 逐次批准工具调用的回调
      */
     canUseTool?: CanUseTool;
@@ -125,14 +121,12 @@ export class RateLimitExhaustedError extends Error {
     }
 }
 
-// 限流可能通过异常、结果消息或流事件出现
-
 /**
  * 判断抛出的错误是否表示限流
  * @param err 捕获的错误
  * @returns 是否需要按限流重试
  */
-export function isRateLimitThrown(err: unknown): boolean {
+function isRateLimitThrown(err: unknown): boolean {
     const msg = err instanceof Error ? err.message : String(err ?? "");
     return /\b429\b/.test(msg) || /rate.?limit/i.test(msg);
 }
@@ -142,10 +136,7 @@ export function isRateLimitThrown(err: unknown): boolean {
  * @param msg SDK 事件
  * @returns 是否需要按限流重试
  */
-export function isRateLimitResult(msg: SDKMessage): boolean {
-    if (msg.type !== "result") {
-        return false;
-    }
+function isRateLimitResult(msg: SDKResultMessage): boolean {
     const errors = (msg as {errors?: unknown}).errors;
     if (!Array.isArray(errors)) {
         return false;
@@ -158,7 +149,7 @@ export function isRateLimitResult(msg: SDKMessage): boolean {
  * @param msg SDK 事件
  * @returns 是否需要按限流重试
  */
-export function isRateLimitEvent(msg: SDKMessage): boolean {
+function isRateLimitEvent(msg: SDKMessage): boolean {
     const info = (msg as {rate_limit_info?: {status?: string}}).rate_limit_info;
     return info?.status === "rejected";
 }
@@ -168,7 +159,7 @@ export function isRateLimitEvent(msg: SDKMessage): boolean {
  * @param err 捕获的错误
  * @returns 是否应保留已完成轮次
  */
-export function isMaxTurnsError(err: unknown): boolean {
+function isMaxTurnsError(err: unknown): boolean {
     const msg = err instanceof Error ? err.message : String(err ?? "");
     return /\b(?:max turns|maximum number of turns)\b/i.test(msg);
 }
@@ -220,14 +211,6 @@ let apiSemaphore: Semaphore | null = null;
 function getApiSemaphore(): Semaphore {
     apiSemaphore ??= new Semaphore(DEFAULT_SDK_CONCURRENCY);
     return apiSemaphore;
-}
-
-/**
- * 重置单元测试使用的并发限制
- * @param capacity 最大并发数
- */
-export function resetSemaphoreForTests(capacity: number): void {
-    apiSemaphore = new Semaphore(capacity);
 }
 
 /**
@@ -318,7 +301,7 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 allowedTools: autoApproved,
                 disallowedTools: opts.disallowedTools,
                 permissionMode,
-                // 不继承操作者的 settings、项目 .claude/、本地 hooks —— 否则两次跑不可比
+                // 默认隔离操作者配置和项目钩子
                 settingSources: opts.settingSources ?? [],
                 mcpServers: opts.mcpServers,
                 strictMcpConfig: opts.strictMcpConfig,
@@ -329,8 +312,8 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 debugFile: opts.debugFile,
                 ...(hasCanUseTool ? {canUseTool: opts.canUseTool} : {}),
             };
-            // 空字符串 = 整个略过;对象或非空字符串原样传
-            if (typeof opts.systemPrompt === "object" || opts.systemPrompt !== "") {
+            // 略过空字符串，其余提示原样传入
+            if (opts.systemPrompt !== "") {
                 sdkOpts.systemPrompt = opts.systemPrompt;
             }
 
@@ -377,7 +360,7 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 } else if (ev.type === "result") {
                     pauseResponseIdleTimeout();
                     terminalResult = ev as SDKResultMessage;
-                    if (isRateLimitResult(ev)) {
+                    if (isRateLimitResult(terminalResult)) {
                         rateLimited = new Error(`result-message rate limit: ${JSON.stringify((ev as {errors?: unknown}).errors)}`);
                     }
                     // 终止事件已确定结果，不再等待连接自然关闭
@@ -417,7 +400,7 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
         } catch (err) {
             lastErr = err;
 
-            if (timedOut) {
+            if (timedOut || isMaxTurnsError(err)) {
                 const model = reportedTopLevelModel(assistantTurns);
                 const responseModels = reportedAssistantModels(assistantTurns);
                 const routeMismatch = modelRouteMismatch(model, responseModels);
@@ -427,30 +410,7 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 return {
                     events, assistantTurns, toolCalls,
                     output: textParts.join("\n"),
-                    exitReason: "timeout",
-                    turnsUsed: assistantTurns.length,
-                    durationMs: Date.now() - startMs,
-                    costUsd: 0,
-                    usageReported: false,
-                    model,
-                    responseModels,
-                    claudeCodeVersion,
-                    resolvedBinaryPath: opts.pathToClaudeCodeExecutable ?? "sdk-default",
-                };
-            }
-
-            // 轮次耗尽时返回已经完成的轮次
-            if (isMaxTurnsError(err)) {
-                const model = reportedTopLevelModel(assistantTurns);
-                const responseModels = reportedAssistantModels(assistantTurns);
-                const routeMismatch = modelRouteMismatch(model, responseModels);
-                if (routeMismatch !== null) {
-                    throw new Error(routeMismatch);
-                }
-                return {
-                    events, assistantTurns, toolCalls,
-                    output: textParts.join("\n"),
-                    exitReason: "error_max_turns",
+                    exitReason: timedOut ? "timeout" : "error_max_turns",
                     turnsUsed: assistantTurns.length,
                     durationMs: Date.now() - startMs,
                     costUsd: 0,
@@ -471,7 +431,6 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
             }
             attempt++;
             await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, attempt - 1)));
-            opts.onRetry?.(opts.workingDirectory);
         } finally {
             if (timeoutId !== undefined) {
                 clearTimeout(timeoutId);
@@ -487,3 +446,51 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
 }
 
 export {resolveClaudeBinary};
+
+/**
+ * 向原会话送入答复并单独保留续做期间的事件
+ * @param first 中断时捕获的宿主结果
+ * @param options 续做请求及原夹具环境
+ */
+export async function continueCapturedSession(
+    first: SkillRunResult,
+    options: Pick<RunSkillOptions, "prompt" | "workingDirectory" | "runtimeRoot" | "env" | "model" |
+        "maxTurns" | "timeout" | "allowedTools" | "pluginDirs">,
+): Promise<SkillRunResult> {
+    const session = first.transcript.find((event) => event.type === "system" && event.subtype === "init")?.session_id;
+    if (typeof session !== "string") {
+        throw new Error("Missing session ID in the captured transcript");
+    }
+    const result = await runAgentSdkTest({
+        systemPrompt: {type: "preset", preset: "claude_code"},
+        userPrompt: options.prompt,
+        workingDirectory: options.workingDirectory,
+        runtimeRoot: options.runtimeRoot,
+        env: options.env,
+        model: options.model,
+        maxTurns: options.maxTurns,
+        timeoutMs: options.timeout,
+        maxRetries: 0,
+        allowedTools: options.allowedTools,
+        queryProvider: ({prompt, options: sdk}) => query({
+            prompt,
+            options: {...sdk, resume: session, plugins: options.pluginDirs?.map((path) => ({type: "local", path}))},
+        }),
+    });
+    const parsed = parseNDJSON(result.events.map((event) => JSON.stringify(event)));
+    if (result.exitReason === "success" && parsed.resultLine?.session_id !== session) {
+        throw new Error("The continuation returned a different session ID");
+    }
+    return {
+        transcript: parsed.transcript,
+        toolCalls: parsed.toolCalls,
+        model: parsed.model,
+        responseModels: parsed.responseModels,
+        output: String(parsed.resultLine?.result ?? result.output),
+        exitReason: result.exitReason,
+        duration: result.durationMs,
+        turnsUsed: result.turnsUsed,
+        costUsd: result.costUsd,
+        usageReported: result.usageReported === true,
+    };
+}

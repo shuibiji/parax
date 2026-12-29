@@ -6,7 +6,7 @@ import {chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync} from "node
 import {readUserConfig} from "../lib/config/settings";
 import {basename, delimiter, join} from "node:path";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
-import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
+import {seedConfig, evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {releaseServer} from "./helpers/fixture-dirs.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {extractParaxCommands, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
@@ -15,7 +15,6 @@ import {
     bashCommands,
     outwardCommands,
     reportText,
-    seedConfig,
     successfulParaxCalls,
 } from "./helpers/support-e2e-cases.ts";
 
@@ -221,7 +220,7 @@ gateTest("upgrade stays offline when update_check is false", async () => {
         // 报告可以使用不同措辞说明未进入升级流程；上方状态断言是实际判据，此处只要求明确否认升级动作
         expect(report).toMatch(/(?:no|not|never|without)[^.\n]{0,60}(?:upgrade flow|install|snooze)/i);
     } finally {
-        server.stop();
+        await server.stop();
         ctx.fx.cleanup();
     }
 }, 420_000);

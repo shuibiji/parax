@@ -11,13 +11,12 @@ import {runSkill} from "./helpers/session-runner.ts";
 import {setupSkillFixture, evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
 import {extractSectionReads, missingRequiredReads, readsOutsideFixture, usedForbiddenTools}
     from "./helpers/transcript-analysis.ts";
-import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
 
 // Step 7 前必须读取的生产分段
-const REQUIRED_SECTIONS = CARVE_GUARDS["ship"]!.requiredReads;
+const REQUIRED_SECTIONS = ["tests.md", "test-coverage.md"];
 
 const FIXTURES: Record<string, string> = {
     VERSION: "0.0.1\n",

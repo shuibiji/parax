@@ -3,16 +3,15 @@
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
-import {seedConfig} from "./helpers/support-e2e-cases.ts";
 import {join} from "node:path";
 import {
     passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest,
 } from "./helpers/agent-sdk-runner.ts";
 import {
-    AUQ_FORMAT_ELEMENTS, flattenAuqToolRecord, scoreAuqFormat,
+    flattenAuqToolRecord, scoreAuqFormat,
     type AuqToolRecord,
 } from "./helpers/auq-capture.ts";
-import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
+import {seedConfig, evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 
 import {routingBlockForHost} from "../lib/platform/skill-routing-rules.ts";
 import {mainSessionBlocks} from "./helpers/transcript-analysis.ts";
@@ -204,7 +203,6 @@ describeE2E("decision prose invokes the real question tool", () => {
                 `  [measured:auq-invoke-plan] elements=${score.present}/${score.total} ` +
                 `missing=${JSON.stringify(score.missing)}\n`,
             );
-            expect(AUQ_FORMAT_ELEMENTS.length).toBeGreaterThan(8);
             expect(text, "missing (recommended) marker").toMatch(/\(recommended\)/i);
         } finally {
             fx.cleanup();

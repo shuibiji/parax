@@ -7,9 +7,8 @@ import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {extractPlanBase} from "../lib/services/plan.ts";
 import {readPublishedPlan} from "./helpers/plan-case-fixture.ts";
-import {seedConfig} from "./helpers/support-e2e-cases.ts";
 import {
-    createEvalCollector,
+    seedConfig, createEvalCollector,
     evalsEnabled,
     evalsModel,
     finalizeEvalCollector,

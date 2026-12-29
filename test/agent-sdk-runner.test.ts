@@ -4,13 +4,8 @@
 import {describe, expect, test} from "bun:test";
 import type {Options, Query, SDKMessage} from "@anthropic-ai/claude-agent-sdk";
 import {
-    isMaxTurnsError,
-    isRateLimitEvent,
-    isRateLimitResult,
-    isRateLimitThrown,
     passThroughNonAskUserQuestion,
     RateLimitExhaustedError,
-    resetSemaphoreForTests,
     resolveClaudeBinary,
     runAgentSdkTest,
     type QueryProvider,
@@ -155,7 +150,6 @@ const BASE_OPTIONS = {
 
 describe("Agent SDK runner success paths", () => {
     test("collects events turns tool calls and result fields", async () => {
-        resetSemaphoreForTests(3);
         const stub: Stub = {
             calls: [],
             streams: [[
@@ -195,7 +189,6 @@ describe("Agent SDK runner success paths", () => {
     });
 
     test("does not report an error-marked success terminal as successful or retry it", async () => {
-        resetSemaphoreForTests(3);
         const error = "API Error: Stream error: error decoding response body";
         const terminal = successResult({is_error: true, result: error});
         const stub: Stub = {calls: [], streams: [[assistantText(error), terminal]]};
@@ -208,7 +201,6 @@ describe("Agent SDK runner success paths", () => {
     });
 
     test("attributes the model from the parent response only", async () => {
-        resetSemaphoreForTests(3);
         const init = {
             type: "system", subtype: "init", model: "fixture-init-label",
             claude_code_version: "1.2.3",
@@ -233,7 +225,6 @@ describe("Agent SDK runner success paths", () => {
     });
 
     test("rejects a child response routed to a different model", async () => {
-        resetSemaphoreForTests(3);
         const stub: Stub = {
             calls: [],
             streams: [[
@@ -247,14 +238,12 @@ describe("Agent SDK runner success paths", () => {
     });
 
     test("rejects a stream without a result event", async () => {
-        resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[systemInit(), assistantText("x")]]};
         await expect(runAgentSdkTest({...BASE_OPTIONS, queryProvider: makeStub(stub)}))
             .rejects.toThrow(/without a result event/);
     });
 
     test("timeout aborts the SDK query and returns partial evidence", async () => {
-        resetSemaphoreForTests(3);
         let calls = 0;
         let controller: AbortController | undefined;
         const provider: QueryProvider = ((params: {prompt: unknown; options: Options}) => {
@@ -291,7 +280,6 @@ describe("Agent SDK runner success paths", () => {
     });
 
     test("response idle timeout aborts after a tool result without another model response", async () => {
-        resetSemaphoreForTests(3);
         let controller: AbortController | undefined;
         const provider: QueryProvider = ((params: {prompt: unknown; options: Options}) => {
             controller = params.options.abortController;
@@ -324,7 +312,6 @@ describe("Agent SDK runner success paths", () => {
     });
 
     test("response idle timeout pauses while a tool is running", async () => {
-        resetSemaphoreForTests(3);
         let controller: AbortController | undefined;
         const provider: QueryProvider = ((params: {prompt: unknown; options: Options}) => {
             controller = params.options.abortController;
@@ -353,7 +340,6 @@ describe("Agent SDK runner success paths", () => {
 
 describe("Agent SDK option forwarding", () => {
     test("forwards model cwd turns tools settings and binary path", async () => {
-        resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({
             ...BASE_OPTIONS,
@@ -380,7 +366,6 @@ describe("Agent SDK option forwarding", () => {
     });
 
     test("MCP server options are passed only through the explicit SDK configuration", async () => {
-        resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[successResult()]]};
         const mcpServers = {
             repository: {
@@ -404,7 +389,6 @@ describe("Agent SDK option forwarding", () => {
     });
 
     test("omits an unspecified model without inventing attribution", async () => {
-        resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[successResult()]]};
         const result = await runAgentSdkTest({
             ...BASE_OPTIONS,
@@ -416,7 +400,6 @@ describe("Agent SDK option forwarding", () => {
     });
 
     test("omits an empty system prompt and forwards an object prompt", async () => {
-        resetSemaphoreForTests(3);
         const emptyPromptStub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({
             ...BASE_OPTIONS,
@@ -444,7 +427,6 @@ describe("Agent SDK option forwarding", () => {
 
     test("passes a complete isolated subprocess environment", async () => {
         // SDK 的 Options.env 会替换整个子进程环境，因此必须传入完整隔离环境以保留认证和命令解析
-        resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({
             ...BASE_OPTIONS,
@@ -471,7 +453,6 @@ describe("Agent SDK option forwarding", () => {
 describe("Agent SDK canUseTool safeguards", () => {
     test("uses default permission mode when canUseTool is present", async () => {
         // 必须使用 default 模式触发 canUseTool 回调，否则 AskUserQuestion 断言不会执行
-        resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({
             ...BASE_OPTIONS,
@@ -490,14 +471,12 @@ describe("Agent SDK canUseTool safeguards", () => {
     });
 
     test("keeps bypassPermissions when canUseTool is absent", async () => {
-        resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({...BASE_OPTIONS, queryProvider: makeStub(stub)});
         expect(stub.calls[0]!.options.permissionMode).toBe("bypassPermissions");
     });
 
     test("preserves an explicit permission mode", async () => {
-        resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({
             ...BASE_OPTIONS,
@@ -518,7 +497,6 @@ describe("Agent SDK canUseTool safeguards", () => {
 
     test("exposes AskUserQuestion without preapproving it", async () => {
         // AskUserQuestion 必须可用但不能预批准，否则 SDK 会跳过 canUseTool 回调
-        resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({
             ...BASE_OPTIONS,
@@ -546,7 +524,6 @@ describe("Agent SDK canUseTool safeguards", () => {
     });
 
     test("does not add AskUserQuestion without canUseTool", async () => {
-        resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({
             ...BASE_OPTIONS,
@@ -559,7 +536,6 @@ describe("Agent SDK canUseTool safeguards", () => {
     });
 
     test("forwards the canUseTool callback", async () => {
-        resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[successResult()]]};
         /**
          * 放行非提问工具
@@ -589,7 +565,6 @@ describe("Agent SDK canUseTool safeguards", () => {
 
 describe("Agent SDK rate-limit retries", () => {
     test("retries a thrown 429 and succeeds", async () => {
-        resetSemaphoreForTests(3);
         const stub: Stub = {
             calls: [],
             streams: [[], [successResult()]],
@@ -605,7 +580,6 @@ describe("Agent SDK rate-limit retries", () => {
     });
 
     test("retries a rate-limited result and succeeds", async () => {
-        resetSemaphoreForTests(3);
         const stub: Stub = {
             calls: [],
             streams: [[successResult({errors: ["rate limit exceeded"]})], [successResult()]],
@@ -619,7 +593,6 @@ describe("Agent SDK rate-limit retries", () => {
     });
 
     test("retries a midstream rate-limit event and succeeds", async () => {
-        resetSemaphoreForTests(3);
         const midStream = {
             type: "stream_event",
             rate_limit_info: {status: "rejected"},
@@ -634,7 +607,6 @@ describe("Agent SDK rate-limit retries", () => {
     });
 
     test("throws RateLimitExhaustedError after retries are exhausted", async () => {
-        resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [], throwAt: -1};
         // 每次调用都抛 429
         const provider: QueryProvider = ((params: {prompt: unknown; options: Options}) => {
@@ -650,43 +622,27 @@ describe("Agent SDK rate-limit retries", () => {
     });
 
     test("does not retry a non-rate-limit error", async () => {
-        resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[]], throwAt: 0, throwError: new Error("boom")};
         await expect(runAgentSdkTest({...BASE_OPTIONS, queryProvider: makeStub(stub)}))
             .rejects.toThrow("boom");
         expect(stub.calls.length, "non-rate-limit error was retried").toBe(1);
     });
 
-    test("calls onRetry before retrying", async () => {
-        resetSemaphoreForTests(3);
-        const retriedDirectories: string[] = [];
-        const stub: Stub = {
-            calls: [],
-            streams: [[], [successResult()]],
-            throwAt: 0,
-            throwError: new Error("429"),
-        };
-        await runAgentSdkTest({
-            ...BASE_OPTIONS,
-            queryProvider: makeStub(stub),
-            /**
-             * 记录重试工作目录
-             * @param directory 工作目录
-             */
-            onRetry: (directory) => retriedDirectories.push(directory),
-        });
-        // 前一次尝试可能已经修改工作区
-        expect(retriedDirectories).toEqual(["/tmp"]);
+    test.each([{status: "allowed_warning"}, {status: "allowed"}, {}])("keeps non-rejected rate info %j without retrying", async (info) => {
+        const event = {type: "rate_limit_event", rate_limit_info: info} as SDKMessage;
+        const stub: Stub = {calls: [], streams: [[event, successResult()]]};
+        const result = await runAgentSdkTest({...BASE_OPTIONS, queryProvider: makeStub(stub)});
+        expect(result.exitReason).toBe("success");
+        expect(stub.calls).toHaveLength(1);
     });
 
-    test("returns partial evidence when max turns are reached", async () => {
-        resetSemaphoreForTests(3);
+    test.each(["Max turns reached", "Reached maximum number of turns (16)", "max turns exceeded"])("returns partial evidence for %s", async (message) => {
         // 先收到的事件仍然是有效部分结果
         const provider: QueryProvider = (() =>
             (async function* (): AsyncGenerator<SDKMessage, void> {
                 yield systemInit();
                 yield assistantText("partial");
-                throw new Error("Reached maximum number of turns (16)");
+                throw new Error(message);
             })() as unknown as Query) as QueryProvider;
         const result = await runAgentSdkTest({
             ...BASE_OPTIONS,
@@ -699,46 +655,7 @@ describe("Agent SDK rate-limit retries", () => {
     });
 });
 
-describe("rate-limit and binary detection", () => {
-    test("detects each supported rate-limit shape", () => {
-        expect(isRateLimitThrown(new Error("HTTP 429"))).toBe(true);
-        expect(isRateLimitThrown(new Error("rate-limited"))).toBe(true);
-        expect(isRateLimitThrown(new Error("boom"))).toBe(false);
-        expect(isRateLimitResult(successResult({errors: ["429 slow down"]}))).toBe(true);
-        expect(isRateLimitResult(successResult())).toBe(false);
-        expect(isRateLimitResult(assistantText("x"))).toBe(false);
-        // 只有 rejected 表示真实限流，allowed_warning 仍允许请求继续
-        expect(isRateLimitEvent({
-            type: "x",
-            rate_limit_info: {status: "rejected"},
-        } as unknown as SDKMessage)).toBe(true);
-        expect(isRateLimitEvent({
-            type: "x",
-            rate_limit_info: {
-                status: "allowed_warning",
-                utilization: 0.55,
-            },
-        } as unknown as SDKMessage),
-        "allowed_warning is advisory and must not count as rate limiting").toBe(false);
-        expect(isRateLimitEvent({
-            type: "x",
-            rate_limit_info: {status: "allowed"},
-        } as unknown as SDKMessage)).toBe(false);
-        expect(isRateLimitEvent({
-            type: "x",
-            rate_limit_info: {},
-        } as unknown as SDKMessage),
-        "event without status was treated as rate limiting").toBe(false);
-        expect(isRateLimitEvent(assistantText("x"))).toBe(false);
-    });
-
-    test("detects max-turns errors", () => {
-        expect(isMaxTurnsError(new Error("Max turns reached"))).toBe(true);
-        expect(isMaxTurnsError(new Error("Reached maximum number of turns (16)"))).toBe(true);
-        expect(isMaxTurnsError(new Error("max turns exceeded"))).toBe(true);
-        expect(isMaxTurnsError(new Error("boom"))).toBe(false);
-    });
-
+describe("Claude binary detection", () => {
     test("resolves the Claude binary and honors environment overrides", () => {
         expect(resolveClaudeBinary(), "Claude binary is missing from PATH").toBeTruthy();
         // 无效覆盖值不能静默回落到 PATH

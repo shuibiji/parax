@@ -19,7 +19,7 @@ import {loadRuns} from "./eval-list.ts";
  * @param given 用户提供的路径
  * @returns 绝对文件路径
  */
-export function resolveEvalPath(dir: string, given: string): string {
+function resolveEvalPath(dir: string, given: string): string {
     return isAbsolute(given) ? given : join(dir, given);
 }
 
@@ -31,7 +31,7 @@ export function resolveEvalPath(dir: string, given: string): string {
  * @param argv 命令行参数
  * @returns 前后评测文件或空值
  */
-export function pickPair(dir: string, argv: readonly string[]): {before: string; after: string} | null {
+function pickPair(dir: string, argv: readonly string[]): {before: string; after: string} | null {
     if (argv.length >= 2) {
         return {before: resolveEvalPath(dir, argv[0]!), after: resolveEvalPath(dir, argv[1]!)};
     }
@@ -57,7 +57,7 @@ export function pickPair(dir: string, argv: readonly string[]): {before: string;
         timestamp = latest.timestamp;
     }
     const candidates = runs.filter(
-        (run) => run.tier === tier && join(dir, run.file) !== after && run.timestamp < timestamp,
+        (run) => run.tier === tier && run.timestamp < timestamp,
     );
     if (candidates.length === 0) {
         return null;
@@ -93,7 +93,7 @@ function main(): void {
         );
         process.exit(1);
     }
-    process.stdout.write(`${formatComparison(compareRuns(before, after, pair.before, pair.after))}\n`);
+    process.stdout.write(`${formatComparison(compareRuns(before, after))}\n`);
 }
 
 if (import.meta.main) {

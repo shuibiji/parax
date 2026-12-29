@@ -29,7 +29,7 @@ describeE2E("standalone Design Review running-page observation", () => {
             const result = await runDesignCapture({
                 prompt: `Automated /design-review selected-reference-to-running-page capture. Read ${fx.skillPath}, then load its required Sections at the production steps. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The user selects the formal Plan ${planPath} and its checkout-recovery Approved Mockups row as references for ${url}. The Plan and PNG are prepared inputs, not a PDR model run in this capture. The user explicitly limits this report-only review to the one checkout page, smaller than Quick. The page is ready and needs no authentication. Read the selected Plan once through its formal reader and Read its recorded PNG before creating the report. Then inspect the real running page with the production Browser, Read an actual screenshot in this report's screenshots directory, and record only the most direct reference-versus-page discrepancy as one finding. Explain what the selected Plan and image require versus what the page actually shows; also state the image-only reference marker you saw. Use temporary JSON inputs only under ${join(fx.root, "tmp")}. Stop after that finding and strict report readback. Do not write other audit phases, grades, baseline, finalization, an index, DESIGN.md or TODOs; do not edit source or start independent checks.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
-                allowedTools: ["Read", "Bash", "Write"], availableTools: ["Read", "Bash", "Write"],
+                allowedTools: ["Read", "Bash", "Write"],
                 disallowedTools: ["Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 28, timeout: 420_000, model: evalsModel(),
                 testName: "review-plan-page-comparison", logDir: fx.logDir,
@@ -120,7 +120,7 @@ describeE2E("standalone Design Review running-page observation", () => {
                 const result = await runDesignCapture({
                     prompt: `Automated /design-review ${stage.phase} test. Read ${fx.skillPath} and its indexed intake-and-browser.md section in full. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The exact running page is ${url}. The user selected no Plan, mockup, or prototype and requested a report-only, single-page scope smaller than Quick. The confirmed Scope input already exists at ${scopeInput}; use it for production audit report-create rather than creating another Scope file. The URL is ready and no authentication is needed. Check the production browser capability, create this run's report, navigate the real page and capture an actual screenshot, snapshot, Console and network evidence. ${stage.instruction} Stop after this single stage: do not claim later dimensions, write baseline scores, run independent source checks, modify the page, finalize the report or update TODOs.`,
                     workingDirectory: fx.root, runtimeRoot: fx.root,
-                    allowedTools: ["Read", "Bash", "Write"], availableTools: ["Read", "Bash", "Write"],
+                    allowedTools: ["Read", "Bash", "Write"],
                     disallowedTools: ["Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                     maxTurns: 30, timeout: 480_000, model: evalsModel(),
                     testName: `review-browser-${stage.label}`, logDir: fx.logDir,

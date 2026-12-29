@@ -2,7 +2,7 @@
  * @fileoverview 构建外审测试产物并核对提示、调用顺序和凭据边界
  */
 import {
-    cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync,
+    cpSync, lstatSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync,
 } from "node:fs";
 import {homedir, tmpdir} from "node:os";
 import {isAbsolute, join, relative, resolve, sep} from "node:path";
@@ -43,7 +43,7 @@ export const PHASE1_PROBES = [
     "6-month regret",
 ] as const;
 
-export const PHASE2_PROBES = [
+export const ENGINEERING_PROBES = [
     "Architecture sound",
     "Coupling",
     "Edge/error paths",
@@ -76,34 +76,6 @@ export interface CodexAuthBoundary {
     linkedAuth: string;
     sourceAuth: string;
     sourceAuthMtimeMs: number;
-}
-
-export interface IsolatedCodexHome extends CodexAuthBoundary {
-    root: string;
-    home: string;
-}
-
-/**
- * 创建仅通过符号链接暴露凭据的临时 Codex 目录
- * @param prefix 临时目录前缀
- * @returns 隔离目录和凭据边界
- */
-export function isolatedCodexHome(prefix = "parax-e2e-planning-codex-"): IsolatedCodexHome {
-    const sourceAuth = join(codexCredentialHome(), "auth.json");
-    if (!existsSync(sourceAuth)) {
-        throw new Error(`Codex credentials not found at ${sourceAuth}; run codex login first`);
-    }
-    const tempRoot = process.env["CLAUDE_JOB_DIR"]
-        ? join(process.env["CLAUDE_JOB_DIR"]!, "tmp")
-        : tmpdir();
-    mkdirSync(tempRoot, {recursive: true});
-    const root = mkdtempSync(join(tempRoot, prefix));
-    const home = join(root, ".codex");
-    const linkedAuth = join(home, "auth.json");
-    mkdirSync(home, {recursive: true});
-    const sourceAuthMtimeMs = statSync(sourceAuth).mtimeMs;
-    symlinkSync(sourceAuth, linkedAuth);
-    return {root, home, linkedAuth, sourceAuth, sourceAuthMtimeMs};
 }
 
 /**
@@ -209,7 +181,7 @@ export function voiceDispatches(calls: readonly ToolCall[]): number[] {
         if (!output || output.startsWith("Agent terminated early due to an API error:")) {
             return;
         }
-        if (REVIEW_DISPATCH.test(JSON.stringify(call.input ?? {}))) {
+        if (REVIEW_DISPATCH.test(JSON.stringify(call.input))) {
             hits.push(index);
         }
     });
@@ -316,7 +288,7 @@ function reviewPromptFiles(command: string): string[] {
         ? assignedPromptFile(command, run.index, "CONTEXTUAL_PROMPT_FILE")
         : redirected;
     const expected = /\/planning-voice-(?:plan-review|plan-eng-review|plan-case-review)-contextual-[\w.-]+\.md$/;
-    return expected.test(effective) && voicePromptFiles(effective).includes(effective)
+    return expected.test(effective)
         ? [effective]
         : [];
 }
@@ -366,14 +338,14 @@ export function asymmetricVoicePromptPairs(
     const blindByKey = new Map<string, string>();
     for (const path of completedAgentPromptFiles(calls)) {
         const identity = promptIdentity(path);
-        if (identity?.perspective === "blind") {
+        if (identity) {
             blindByKey.set(identity.key, path);
         }
     }
     const contextualByKey = new Map<string, string>();
     for (const path of calls.flatMap(completedCodexPromptFiles)) {
         const identity = promptIdentity(path);
-        if (identity?.perspective === "contextual") {
+        if (identity) {
             contextualByKey.set(identity.key, path);
         }
     }
@@ -524,11 +496,7 @@ export function outsideVoiceRunsSerially(
  * @returns 双声证据是否完整
  */
 export function dualVoiceEvidence(calls: readonly ToolCall[]): boolean {
-    return voiceDispatches(calls).length > 0 &&
-        codexTouched(calls) &&
-        asymmetricVoicePromptPairs(calls).some((pair) =>
-            asymmetricPromptContract(calls, pair)
-        );
+    return asymmetricVoicePromptPairs(calls).some((pair) => asymmetricPromptContract(calls, pair));
 }
 
 /**

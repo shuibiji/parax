@@ -23,7 +23,6 @@ import {codexCredentialHome, credentialBoundaryViolations} from "./helpers/autop
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {judgeArtifactQuality, makeAgentSdkCaller} from "./helpers/llm-judge.ts";
 import {parseNDJSON, type ToolCall} from "./helpers/session-runner.ts";
-import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
 import {missingRequiredReads} from "./helpers/transcript-analysis.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -247,7 +246,7 @@ async function generate(fx: ReturnType<typeof fixture>, source: string,
     expect(result.assistantTurns.length).toBeGreaterThan(0);
     expect(credentialBoundaryViolations(result, fx.root, fx.root, backend.env.CODEX_HOME)).toEqual([]);
     const parsed = parseNDJSON(ndjson);
-    expect(missingRequiredReads(parsed, CARVE_GUARDS["design-shotgun"]!.requiredReads)).toEqual([]);
+    expect(missingRequiredReads(parsed, ["exploration.md", "feedback-and-approval.md"])).toEqual([]);
     const calls = parsed.toolCalls;
     const workers = calls.filter(call => call.tool === "Agent" && !call.subagentOf);
     expect(workers).toHaveLength(1);

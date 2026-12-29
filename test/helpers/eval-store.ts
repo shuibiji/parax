@@ -8,10 +8,13 @@ import {spawnSync} from "node:child_process";
 import {deriveSlug, paraxStateRoot} from "../../lib/config/settings.ts";
 import {projectStateDir} from "../../lib/db";
 
+// 版本号与 Git 信息共用仓库根目录
+const REPO_ROOT = join(import.meta.dir, "..", "..");
+
 /**
  * 评测结果文件格式版本
  */
-export const EVAL_SCHEMA_VERSION = 2;
+const EVAL_SCHEMA_VERSION = 2;
 
 /**
  * ParaX 评测档位
@@ -80,7 +83,7 @@ function gitInfo(): {branch: string; sha: string} {
      * @returns 标准输出
      */
     const run = (...args: string[]): string => {
-        return (spawnSync("git", args, {encoding: "utf8", timeout: 5000}).stdout ?? "").trim();
+        return (spawnSync("git", args, {cwd: REPO_ROOT, encoding: "utf8", timeout: 5000}).stdout ?? "").trim();
     };
     return {
         branch: run("rev-parse", "--abbrev-ref", "HEAD") || "unknown",
@@ -90,12 +93,11 @@ function gitInfo(): {branch: string; sha: string} {
 
 /**
  * 读取仓库版本号
- * @param root 仓库根目录
  * @returns 版本号或 unknown
  */
-function repoVersion(root: string): string {
+function repoVersion(): string {
     try {
-        const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {version?: string};
+        const pkg = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as {version?: string};
         return pkg.version ?? "unknown";
     } catch {
         return "unknown";
@@ -168,15 +170,15 @@ export function findPreviousRun(
 /**
  * 单个用例在两次运行间的变化
  */
-export interface TestDelta {
+interface TestDelta {
     suite: string;
     name: string;
     before: {
-        passed: boolean | undefined; costUsd: number; turnsUsed?: number; durationMs?: number; tools: number;
+        passed: boolean | undefined; costUsd: number; turnsUsed?: number; durationMs?: number;
         usageReported: boolean;
     };
     after: {
-        passed: boolean | undefined; costUsd: number; turnsUsed?: number; durationMs?: number; tools: number;
+        passed: boolean | undefined; costUsd: number; turnsUsed?: number; durationMs?: number;
         usageReported: boolean;
     };
     change: "improved" | "regressed" | "unchanged";
@@ -185,11 +187,8 @@ export interface TestDelta {
 /**
  * 两次评测运行的完整对比
  */
-export interface Comparison {
-    beforeFile: string;
-    afterFile: string;
+interface Comparison {
     beforeBranch: string;
-    afterBranch: string;
     beforeTimestamp: string;
     deltas: TestDelta[];
     costDelta: number | null;
@@ -224,12 +223,10 @@ const hasReportedUsage = (entry: EvalTestEntry | undefined): boolean => {
  * 按套件和用例名比较两次评测运行
  * @param before 上一次结果
  * @param after 本次结果
- * @param beforeFile 上一次结果路径
- * @param afterFile 本次结果路径
  * @returns 完整对比结果
  */
 export function compareRuns(
-    before: EvalResult, after: EvalResult, beforeFile: string, afterFile: string,
+    before: EvalResult, after: EvalResult,
 ): Comparison {
     const deltas: TestDelta[] = [];
     let improved = 0, regressed = 0, unchanged = 0;
@@ -284,12 +281,12 @@ export function compareRuns(
             before: {
                 passed: b?.passed, costUsd: b?.costUsd ?? 0,
                 turnsUsed: hasReportedUsage(b) ? b?.turnsUsed : undefined,
-                durationMs: b?.durationMs, tools: bt, usageReported: hasReportedUsage(b),
+                durationMs: b?.durationMs, usageReported: hasReportedUsage(b),
             },
             after: {
                 passed: a.passed, costUsd: a.costUsd,
                 turnsUsed: hasReportedUsage(a) ? a.turnsUsed : undefined,
-                durationMs: a.durationMs, tools: at, usageReported: hasReportedUsage(a),
+                durationMs: a.durationMs, usageReported: hasReportedUsage(a),
             },
             change,
         });
@@ -305,9 +302,9 @@ export function compareRuns(
             before: {
                 passed: b.passed, costUsd: b.costUsd,
                 turnsUsed: hasReportedUsage(b) ? b.turnsUsed : undefined,
-                durationMs: b.durationMs, tools: bt, usageReported: hasReportedUsage(b),
+                durationMs: b.durationMs, usageReported: hasReportedUsage(b),
             },
-            after: {passed: undefined, costUsd: 0, tools: 0, usageReported: false},
+            after: {passed: undefined, costUsd: 0, usageReported: false},
             change: "unchanged",
         });
     }
@@ -320,8 +317,7 @@ export function compareRuns(
     }
 
     return {
-        beforeFile, afterFile,
-        beforeBranch: before.branch, afterBranch: after.branch,
+        beforeBranch: before.branch,
         beforeTimestamp: before.timestamp,
         deltas,
         costDelta: before.usageComplete === false || after.usageComplete === false ||
@@ -339,7 +335,7 @@ export function compareRuns(
  * @param comparison 评测对比结果
  * @returns 按优先级排列的结论
  */
-export function commentary(comparison: Comparison): string[] {
+function commentary(comparison: Comparison): string[] {
     const notes: string[] = [];
     for (const delta of comparison.deltas.filter((item) => item.change === "regressed")) {
         notes.push(`Regression: "${delta.name}" passed before and fails now. Check it first.`);
@@ -499,12 +495,10 @@ export class EvalCollector {
      * 创建指定档位的评测收集器
      * @param tier 评测档位
      * @param dir 评测结果目录
-     * @param repoRoot 仓库根目录
      */
     constructor(
         private readonly tier: EvalTier,
         private readonly dir: string = evalDir(),
-        private readonly repoRoot: string = join(import.meta.dir, "..", ".."),
     ) {}
 
     /**
@@ -526,8 +520,8 @@ export class EvalCollector {
             const tmp = `${path}.tmp`;
             writeFileSync(tmp, `${JSON.stringify(this.snapshot(true), null, 2)}\n`);
             renameSync(tmp, path);
-        } catch {
-            // 评测留痕失败不能拖垮被测流程
+        } catch (error) {
+            process.stderr.write(`Partial evaluation write failed: ${error}\n`);
         }
     }
 
@@ -541,7 +535,7 @@ export class EvalCollector {
         const passed = this.tests.filter((t) => t.passed).length;
         const base: EvalResult = {
             schemaVersion: EVAL_SCHEMA_VERSION,
-            version: repoVersion(this.repoRoot),
+            version: repoVersion(),
             branch: git.branch,
             gitSha: git.sha,
             timestamp: new Date().toISOString(),
@@ -589,7 +583,7 @@ export class EvalCollector {
             const prev = findPreviousRun(this.dir, this.tier, result.branch, file, result.tests);
             if (prev && existsSync(prev)) {
                 const before = JSON.parse(readFileSync(prev, "utf8")) as EvalResult;
-                process.stderr.write(`${formatComparison(compareRuns(before, result, prev, file))}\n`);
+                process.stderr.write(`${formatComparison(compareRuns(before, result))}\n`);
             } else {
                 process.stderr.write("\nNo previous run is available for comparison.\n");
             }
@@ -609,7 +603,7 @@ export class EvalCollector {
 export function formatSummary(result: EvalResult, file: string): string {
     const lines: string[] = [
         "",
-        `Evaluation results — v${result.version} @ ${result.branch} (${result.gitSha}) — ${result.tier}`,
+        `Evaluation results - v${result.version} @ ${result.branch} (${result.gitSha}) - ${result.tier}`,
     ];
     lines.push("═".repeat(72));
     for (const testEntry of result.tests) {

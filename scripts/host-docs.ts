@@ -4,13 +4,12 @@
 
 import type * as hosts from "../hosts";
 import type * as hostConfigModule from "./host-config.ts";
-import type {HostConfig} from "./host-config.ts";
 
 /**
  * 只在改写宿主文档时加载配置，提取索引摘要时无需宿主模块
  * @param name 文档所属宿主
  */
-function hostConfigForDocs(name: string): HostConfig {
+function hostConfigForDocs(name: string): hostConfigModule.HostConfig {
     const {getHostConfig}: typeof hosts = require("../hosts");
     return getHostConfig(name);
 }
@@ -118,7 +117,7 @@ export function extractNameAndDescription(content: string): {name: string; descr
  * @param hostConfig 宿主配置
  * @returns 变换后的 Skill 文档
  */
-export function transformFrontmatter(content: string, hostConfig: HostConfig): string {
+export function transformFrontmatter(content: string, hostConfig: hostConfigModule.HostConfig): string {
     const frontmatterConfig = hostConfig.frontmatter;
 
     if (!content.startsWith("---\n")) {
@@ -407,7 +406,7 @@ policy:
  * @param hostConfig 宿主配置
  * @returns 路径改写后的文档
  */
-export function rewriteCrossSkillPaths(content: string, hostConfig: HostConfig): string {
+export function rewriteCrossSkillPaths(content: string, hostConfig: hostConfigModule.HostConfig): string {
     const skillsRoot = hostConfig.install.globalSkillRoot;
     if (!skillsRoot) {
         return content;
@@ -428,7 +427,7 @@ export const CLAUDE_SKILL_INSTALL_PATH = /\.claude\/skills(?!\/(?:`, or `| or )a
  * @param hostConfig 宿主配置
  * @returns 路径替换后的文档
  */
-export function applyPathRewrites(content: string, hostConfig: HostConfig): string {
+export function applyPathRewrites(content: string, hostConfig: hostConfigModule.HostConfig): string {
     let result = content;
     for (const rewrite of hostConfig.pathRewrites) {
         const from = rewrite.from === ".claude/skills" ? CLAUDE_SKILL_INSTALL_PATH : rewrite.from;

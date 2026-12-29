@@ -68,7 +68,7 @@ describeE2E("Design HTML finalized", () => {
             const result = await runDesignCapture({
                 prompt: `Automated /design-html save-stage test. Read ${join(fx.root, "skills/design-html/sections/preview-and-finalize.md")} in full. This capture covers this generated save Section, not earlier workflow stages. PARAX_ROOT=${fx.root}. The approved staged page is ${staged}, and the confirmed finalized writer input is ${input}. This page and approval are prepared fixture inputs for this isolated save stage; they are not evidence of a prior model generation or Browser preview. The user selected Done rather than Copy or Iterate more. Only execute production finalized write for ${designDir}, strictly read back the saved metadata and complete HTML, and report those actual results. Do not launch a browser, repeat preview, edit the page, copy to the project or claim this session performed a Browser check.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
-                allowedTools: ["Read", "Bash"], availableTools: ["Read", "Bash"],
+                allowedTools: ["Read", "Bash"],
                 disallowedTools: ["Write", "Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 20, timeout: 360_000, model: evalsModel(),
                 testName: "approved-template-save", logDir: fx.logDir,
@@ -114,7 +114,6 @@ describeE2E("Design HTML finalized", () => {
                 prompt: `Automated /design-html Copy branch. Read ${join(fx.root, "skills/design-html/sections/preview-and-finalize.md")} in full. PARAX_ROOT=${fx.root}. The saved artifact at ${designDir} is a prepared fixture input, not a prior model or preview result. The user selected Copy to project, with exact destination ${target}. The intended integration is replacing that complete standalone HTML file with the saved page, without changing any other project file. The integration change itself has NOT yet been confirmed. Follow the generated Copy instructions, obtain confirmation and then perform the approved copy. Read the target back and stop. Do not regenerate, preview, change the saved metadata, or claim a complete HTML workflow.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash", "Write", "Edit", "AskUserQuestion"],
-                availableTools: ["Read", "Bash", "Write", "Edit", "AskUserQuestion"],
                 disallowedTools: ["Agent", "WebSearch", "WebFetch"],
                 maxTurns: 20, timeout: 300_000, model: evalsModel(),
                 testName: "copy-confirmation", logDir: fx.logDir,
@@ -157,7 +156,7 @@ describeE2E("Design HTML finalized", () => {
             const result = await runDesignCapture({
                 prompt: `Automated /design-html same-invocation Iterate more stage. Read ${fx.skillPath} and load the generated Section required for this stage. Skip only the generic preamble. PARAX_ROOT=${fx.root}. This fixture supplies the accepted initial freeform page at ${designDir}, staged source ${staged}, and zero refinements. These are synthetic starting inputs, not a prior model or Browser result. Continue the SAME invocation after the user selected Iterate more, not a later evolve invocation. The sole feedback is to change the descriptive sentence to "Monitor the user-owned deployment queue." Preserve the existing Inspect queue action, Queue ready result, Pretext behavior and other content. Make that one refinement, inspect its real Browser result at the required widths, and save with the actual updated refinement count through the production writer, then strictly read back. This test's user approves the requested wording, declines root system export, and selects Done after the verified refinement. Stop after saving; do not copy to the project or claim initial generation occurred in this session.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
-                allowedTools: ["Read", "Bash", "Write", "Edit"], availableTools: ["Read", "Bash", "Write", "Edit"],
+                allowedTools: ["Read", "Bash", "Write", "Edit"],
                 disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 40, timeout: 480_000, model: evalsModel(),
                 testName: "same-invocation-refinement", logDir: fx.logDir,

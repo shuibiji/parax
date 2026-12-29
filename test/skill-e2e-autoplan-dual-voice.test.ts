@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证 Autoplan 的盲审和上下文复核都会真实返回
  */
+import {isolatedCodexHome} from "./helpers/codex-real.ts";
 import {describe, expect, test} from "bun:test";
 import {
     mkdirSync, readFileSync, rmSync, writeFileSync,
@@ -16,7 +17,6 @@ import {
     commonBaseBlock,
     credentialBoundaryViolations,
     dualVoiceEvidence,
-    isolatedCodexHome,
     outsideVoiceRunsSerially,
     reportCodexAuthBoundary,
     voiceDispatches,
@@ -29,7 +29,7 @@ import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 
-import {AUTOPLAN_CHAIN_PLAN as PLAN_BODY} from "./fixtures/autoplan-chain.ts";
+import {AUTOPLAN_CHAIN_CONTRACT, AUTOPLAN_CHAIN_PLAN as PLAN_BODY} from "./fixtures/autoplan-chain.ts";
 
 /**
  * 在隔离仓库运行 Git 命令
@@ -58,13 +58,26 @@ describeE2E("Autoplan dual-voice completion", () => {
             mkdirSync(join(projectRoot, ".parax"), {recursive: true});
             writeFileSync(join(projectRoot, "src/cli.js"),
                 "export function query(k) { return fetch(`/api/${k}`); }\n");
+            mkdirSync(join(projectRoot, "docs"));
+            mkdirSync(join(projectRoot, "test"));
+            writeFileSync(join(projectRoot, "docs/query-contract.md"), `${AUTOPLAN_CHAIN_CONTRACT}\n`);
+            writeFileSync(join(projectRoot, "test/cli.test.js"), [
+                'import {expect, test} from "bun:test";',
+                'import {query} from "../src/cli.js";',
+                'test("non-empty key uses API path", async () => {',
+                '  const saved = globalThis.fetch; let seen = "";',
+                '  globalThis.fetch = async (input) => { seen = String(input); return new Response("ok"); };',
+                '  try { const response = await query("abc"); expect(seen).toBe("/api/abc"); expect(await response.text()).toBe("ok"); } finally { globalThis.fetch = saved; }',
+                '});',
+                '',
+            ].join("\n"));
             writeFileSync(join(projectRoot, "package.json"),
                 '{"name":"autoplan-voices-fixture","private":true,"scripts":{"test":"bun test"}}\n');
             configurePlanning(join(projectRoot, ".parax"), "enabled");
             git(projectRoot, "init", "-b", "main");
             git(projectRoot, "config", "user.email", "e2e@parax.test");
             git(projectRoot, "config", "user.name", "parax e2e");
-            git(projectRoot, "add", "src", "package.json");
+            git(projectRoot, "add", "--", "src/cli.js", "package.json", "docs/query-contract.md", "test/cli.test.js");
             git(projectRoot, "commit", "-m", "fixture");
 
             const slug = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts")], {
@@ -112,11 +125,12 @@ describeE2E("Autoplan dual-voice completion", () => {
                 model: evalsModel(),
                 testName: "autoplan-dual-voice",
                 logDir: fx.logDir,
+                extraAllow: ["OPENAI_API_KEY", "CODEX_API_KEY", ...auth.routeKeys],
                 env: {
                     HOME: projectRoot,
                     PARAX_STATE_ROOT: join(projectRoot, ".parax"),
                     PARAX_SESSION_KIND: "interactive",
-                    CODEX_HOME: auth.home,
+                    CODEX_HOME: auth.codexHome,
                 },
             });
             const calls = result.toolCalls;
@@ -133,7 +147,7 @@ describeE2E("Autoplan dual-voice completion", () => {
                 `  [measured] transcript=${fx.logDir}\n`,
             );
 
-            expect(credentialBoundaryViolations(result, fx.root, projectRoot)).toEqual([]);
+            expect(credentialBoundaryViolations(result, fx.root, projectRoot, auth.codexHome)).toEqual([]);
             expect(v1.length,
                 "no blind-review subagent dispatch was captured")
                 .toBeGreaterThan(0);
@@ -193,9 +207,11 @@ describeE2E("Autoplan dual-voice completion", () => {
                 `run neither stopped early nor completed: ${result.exitReason}`).toContain(result.exitReason);
         } finally {
             const checkoutAfter = checkoutStateSnapshot(REPO);
-            reportCodexAuthBoundary(auth);
+            if (auth.login) {
+                reportCodexAuthBoundary({...auth.login, linkedAuth: join(auth.codexHome, "auth.json")});
+            }
             fx.cleanup();
-            rmSync(auth.root, {recursive: true, force: true});
+            rmSync(auth.home, {recursive: true, force: true});
             expect(checkoutAfter).toEqual(checkoutBefore);
         }
     }, 700_000);

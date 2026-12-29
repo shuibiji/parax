@@ -1,7 +1,7 @@
 /**
  * @fileoverview 构建分段 Skill 的等价内联对照产物
  */
-import {readFileSync, existsSync, readdirSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {genSection, genSectionIndex} from "../../scripts/resolvers/gen-sections.ts";
 import type {BuildContext} from "../../scripts/resolvers";
@@ -11,19 +11,6 @@ import {rewriteClaudeSkillInvocations} from "../../scripts/host-docs.ts";
 
 // 仓库根目录
 const REPO = join(import.meta.dir, "..", "..");
-
-/**
- * 列出盘上全部分段 Skill
- * @returns 按名称排序的 Skill
- */
-export function sectionedSkills(): string[] {
-    const dir = join(REPO, "skills");
-    return readdirSync(dir, {withFileTypes: true})
-        .filter((d) => d.isDirectory())
-        .map((d) => d.name)
-        .filter((name) => existsSync(join(dir, name, "sections", "manifest.json")))
-        .sort();
-}
 
 /**
  * 构建只内联分段占位符的宿主上下文
@@ -80,9 +67,6 @@ function inlineReadInstructions(text: string): string {
  */
 export function buildInlinedSkill(skill: string): string {
     const tmplPath = join(REPO, "skills", skill, "SKILL.md.tmpl");
-    if (!existsSync(tmplPath)) {
-        throw new Error(`Cannot build inline Skill: ${tmplPath} does not exist`);
-    }
     const tmpl = readFileSync(tmplPath, "utf8");
     const rendered = renderTemplate(inlineSectionPlaceholders(tmpl, skill), skill);
     return rewriteClaudeSkillInvocations(inlineReadInstructions(rendered), templateDirectories(REPO));

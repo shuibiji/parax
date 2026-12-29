@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证付费 E2E 收尾时保留首个失败并记录结果
+ * @fileoverview 验证付费 E2E 收尾时保留首个失败
  */
 import {describe, expect, test} from "bun:test";
 

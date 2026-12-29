@@ -1,8 +1,5 @@
 {
   "tag": "v1.0.0-browse-r1",
-  "capturedAt": "2026-12-02T07:33:30.597Z",
-  "totalSkills": 29,
-  "totalCorpusBytes": 1855675,
   "skills": {
     "autoplan": {
       "skill": "autoplan",

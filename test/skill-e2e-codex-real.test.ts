@@ -18,7 +18,7 @@ import {randomBytes} from "node:crypto";
 import {tmpdir} from "node:os";
 import {delimiter, isAbsolute, join, relative} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
-import {chromium} from "playwright";
+import {BROWSER_EXECUTABLE} from "./helpers/install-browser-locator.ts";
 import {applyConfigChanges, currentConfigMenuSpecs} from "../lib/config/store.ts";
 import {withProjectRead} from "../lib/db";
 import {readUserConfig, writeProjectSettings} from "../lib/config/settings.ts";
@@ -32,11 +32,6 @@ import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {extractParaxCommands, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
-const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
-    ?? Bun.which("google-chrome")
-    ?? Bun.which("chromium")
-    ?? Bun.which("chromium-browser")
-    ?? chromium.executablePath();
 const EXPECTED_CODEX_SKILL_COUNT = 29;
 
 /**
@@ -233,7 +228,6 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
             maxTurns: 24,
             timeout: 720_000,
             model: evalsModel(),
-            extraAllow: ["ANTHROPIC_MODEL"],
             testName: `codex-skill-${mode}`,
             logDir: fx.logDir,
             env: {

@@ -29,10 +29,10 @@ export function successfulDesignCommands(calls: SkillRunResult["toolCalls"], run
  * @param options 当前短场景的输入、工具和隔离目录
  */
 export async function runDesignCapture(options: Pick<RunSkillOptions,
-    "prompt" | "workingDirectory" | "runtimeRoot" | "maxTurns" | "allowedTools" |
-    "availableTools" | "disallowedTools" | "timeout" | "model" | "env"
-> & {logDir: string; testName: string; answer?: (record: AuqToolRecord) => string | Promise<string>}): Promise<SkillRunResult> {
-    const tools = options.availableTools ?? options.allowedTools ?? [];
+    "prompt" | "workingDirectory" | "runtimeRoot" | "maxTurns" |
+    "disallowedTools" | "timeout" | "model" | "env"
+> & {allowedTools: string[]; logDir: string; testName: string; answer?: (record: AuqToolRecord) => string | Promise<string>}): Promise<SkillRunResult> {
+    const tools = options.allowedTools;
     const deniedToolUseIds = new Set<string>();
     const configDir = join(options.workingDirectory, "tmp", ".claude");
     mkdirSync(configDir, {recursive: true});

@@ -44,7 +44,7 @@ interface Accumulator {
  * @param tier 可选评测档位
  * @returns 按通过率升序排列的用例统计
  */
-export function aggregate(dir: string, tier?: string): TestStats[] {
+function aggregate(dir: string, tier?: string): TestStats[] {
     const accumulators = new Map<string, Accumulator>();
     for (const file of evalFiles(dir)) {
         let result: EvalResult;
@@ -112,7 +112,7 @@ export function aggregate(dir: string, tier?: string): TestStats[] {
  * @param filtered 是否带有档位筛选条件
  * @returns 终端表格
  */
-export function formatStats(stats: readonly TestStats[], filtered = false): string {
+function formatStats(stats: readonly TestStats[], filtered = false): string {
     if (stats.length === 0) {
         return filtered
             ? "No matching paid eval runs."
@@ -135,7 +135,7 @@ export function formatStats(stats: readonly TestStats[], filtered = false): stri
         );
     }
     lines.push("─".repeat(88));
-    const flaky = stats.filter((stat) => stat.runs >= 2 && stat.passRate > 0 && stat.passRate < 1);
+    const flaky = stats.filter((stat) => stat.passRate > 0 && stat.passRate < 1);
     if (flaky.length > 0) {
         lines.push(`  Flaky tests (${flaky.length}): ${flaky.map((stat) => stat.name).join(", ")}`);
         lines.push("  (A pass rate between 0 and 1 means the same test both passed and failed.)");

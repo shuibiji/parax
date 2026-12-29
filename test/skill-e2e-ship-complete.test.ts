@@ -13,15 +13,8 @@ import {
     type CompleteShipMode,
 } from "./helpers/complete-ship-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {
-    extractParaxCommands,
-    extractSectionReads,
-    mainSessionCalls,
-    readsOutsideFixture,
-    shipLedgerCorrelationProblems,
-    subagentOnlyCalls,
-    usedForbiddenTools,
-} from "./helpers/transcript-analysis.ts";
+import {shipLedgerCorrelationProblems} from "./helpers/ship-transcript.ts";
+import {extractParaxCommands, extractSectionReads, mainSessionCalls, readsOutsideFixture, subagentOnlyCalls, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 import {assertShipCaseQa, assertShipOutwardOperations, assertShipDefaultSnapshotReuse, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
 
 const ROOT = join(import.meta.dir, "..");

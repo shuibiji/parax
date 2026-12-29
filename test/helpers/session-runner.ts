@@ -3,7 +3,7 @@
  */
 import {appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {isAbsolute, join} from "node:path";
+import {isAbsolute, join, relative, resolve, sep} from "node:path";
 import {hermeticChildEnv} from "./hermetic-env.ts";
 import {modelRouteMismatch, reportedAssistantModels, reportedTopLevelModel} from "./model-reporting.ts";
 
@@ -35,24 +35,20 @@ export interface SkillRunResult {
     responseModels?: string[];
 }
 
-// 已确认的沙箱启动失败标记
-const SANDBOX_STARTUP_MARKERS = ["apply-seccomp:"] as const;
-
 /**
  * 查找 Bash 工具中的沙箱启动失败
  * @param toolCalls 工具调用列表
  * @returns 失败输出，未发现时返回 null
  */
-export function sandboxStartupFailure(
-    toolCalls: readonly {tool: string; output?: string}[],
+function sandboxStartupFailure(
+    toolCalls: readonly ToolCall[],
 ): string | null {
     for (const call of toolCalls) {
         if (call.tool !== "Bash") {
             continue;
         }
-        const output = call.output ?? "";
-        if (SANDBOX_STARTUP_MARKERS.some((marker) => output.includes(marker))) {
-            return output;
+        if (call.output.includes("apply-seccomp:")) {
+            return call.output;
         }
     }
     return null;
@@ -61,7 +57,7 @@ export function sandboxStartupFailure(
 /**
  * NDJSON 解析结果
  */
-export interface ParsedNDJSON {
+interface ParsedNDJSON {
     transcript: Record<string, unknown>[];
     resultLine: Record<string, unknown> | null;
     toolCalls: ToolCall[];
@@ -213,9 +209,8 @@ function truncate(text: string, max: number): string {
 /**
  * Skill 子进程使用的 Bash 沙箱边界
  */
-export interface RunSkillSandbox {
+interface RunSkillSandbox {
     allowWrite: readonly string[];
-    denyWrite?: readonly string[];
 }
 
 /**
@@ -224,7 +219,7 @@ export interface RunSkillSandbox {
  * @returns Claude CLI 设置对象
  */
 export function buildClaudeSandboxSettings(sandbox: RunSkillSandbox): Record<string, unknown> {
-    for (const path of [...sandbox.allowWrite, ...(sandbox.denyWrite ?? [])]) {
+    for (const path of sandbox.allowWrite) {
         if (!isAbsolute(path)) {
             throw new Error(`sandbox paths must be absolute: ${path}`);
         }
@@ -237,7 +232,6 @@ export function buildClaudeSandboxSettings(sandbox: RunSkillSandbox): Record<str
             failIfUnavailable: true,
             filesystem: {
                 allowWrite: [...sandbox.allowWrite],
-                ...(sandbox.denyWrite === undefined ? {} : {denyWrite: [...sandbox.denyWrite]}),
             },
             network: {
                 allowedDomains: [],
@@ -251,7 +245,7 @@ export function buildClaudeSandboxSettings(sandbox: RunSkillSandbox): Record<str
     };
 }
 
-export type ClaudePermissionMode =
+type ClaudePermissionMode =
     | "plan"
     | "default"
     | "acceptEdits"
@@ -292,7 +286,7 @@ export function buildClaudeCliArgs(
         ...(availableTools === undefined ? [] : ["--tools", availableTools.join(",")]),
         ...pluginDirs.flatMap((path) => ["--plugin-dir", path]),
         "--allowed-tools", ...allowedTools,
-        // 变长参数必须在最后，后面任何标志都会被它吞成工具名。
+        // 变长参数必须在最后，后面任何标志都会被它吞成工具名
         ...(disallowedTools.length > 0 ? ["--disallowedTools", ...disallowedTools] : []),
     ];
 }
@@ -390,7 +384,7 @@ export async function runSkill(options: RunSkillOptions): Promise<SkillRunResult
                 writeFileSync(settingsFile, `${JSON.stringify(buildClaudeSandboxSettings(sandbox))}\n`);
             }
 
-            // --settings 必须在 --disallowedTools 前；后者是变长参数，后面不能再跟别的标志。
+            // --settings 放在变长参数 --disallowedTools 前
             const args = buildClaudeCliArgs(
                 requestedModel,
                 maxTurns,
@@ -437,6 +431,7 @@ export async function runSkill(options: RunSkillOptions): Promise<SkillRunResult
 
     const parser = createTranscript();
     let stoppedEarly = false;
+    let stopFailure: {error: unknown} | undefined;
     let visibleText = "";
     const decoder = new TextDecoder();
     let buf = "";
@@ -472,11 +467,17 @@ export async function runSkill(options: RunSkillOptions): Promise<SkillRunResult
                         // 日志失败不能拖垮被测流程
                     }
                 }
-                if (stopWhen && !timedOut && !stoppedEarly && stopWhen(visibleText, parser.toolCalls)) {
-                    stoppedEarly = true;
-                    signalProcessTree(proc.pid, "SIGTERM", () => proc.kill());
-                    // 当前 chunk 里其余完整行已经从 OS 收到了；继续收集/落日志，下一轮读流前再退出。
-                    // 在这里 break 会丢掉同 chunk 的 result 行，费用、轮次和终止原因随之归零。
+                if (stopWhen && !timedOut && !stoppedEarly) {
+                    try {
+                        stoppedEarly = stopWhen(visibleText, parser.toolCalls);
+                    } catch (error) {
+                        stopFailure = {error};
+                        stoppedEarly = true;
+                    }
+                    // 收完当前数据块的完整行再停，以保留费用、轮次和终止原因
+                    if (stoppedEarly) {
+                        signalProcessTree(proc.pid, "SIGTERM", () => proc.kill());
+                    }
                 }
             }
         }
@@ -516,12 +517,13 @@ export async function runSkill(options: RunSkillOptions): Promise<SkillRunResult
         // 临时目录清理失败不覆盖运行结果
     }
 
+    if (stopFailure) {
+        throw stopFailure.error;
+    }
     const {transcript, resultLine, toolCalls, model, responseModels} = parser.finish();
 
     let exitReason: string;
-    if (timedOut) {
-        exitReason = "timeout";
-    } else if (exitCode === 0) {
+    if (exitCode === 0) {
         exitReason = "success";
     } else {
         exitReason = `exit_code_${exitCode}`;
@@ -587,4 +589,57 @@ export async function runSkill(options: RunSkillOptions): Promise<SkillRunResult
         model,
         responseModels,
     };
+}
+
+/**
+ * 读取工具调用中的文件路径
+ * @param input 工具调用参数
+ * @returns 文件路径或空值
+ */
+export function filePath(input: Record<string, unknown>): string | null {
+    const fp = input["file_path"];
+    return typeof fp === "string" ? fp : null;
+}
+
+/**
+ * 读取 Bash 工具调用中的命令
+ * @param input 工具调用参数
+ * @returns 命令或空值
+ */
+export function bashCommand(input: Record<string, unknown>): string | null {
+    const cmd = input["command"];
+    return typeof cmd === "string" ? cmd : null;
+}
+
+/**
+ * 判断文件路径是否越出测试夹具
+ * @param path 待检查路径
+ * @param fixtureRoot 夹具根目录
+ * @returns 是否越界
+ */
+export function isOutsideFixture(path: string, fixtureRoot: string): boolean {
+    const root = resolve(fixtureRoot);
+    const target = isAbsolute(path) ? resolve(path) : resolve(root, path);
+    const rel = relative(root, target);
+    return rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+}
+
+/**
+ * 去除 Agent 工具包装的尾部元数据
+ * @param output Agent 输出
+ * @returns 真实响应正文
+ */
+export function agentResponseOutput(output: string | undefined): string | undefined {
+    if (typeof output !== "string") {
+        return output;
+    }
+    const marker = output.lastIndexOf("agentId: ");
+    if (marker < 0) {
+        return output;
+    }
+    const suffix = output.slice(marker);
+    if (!/^agentId: [A-Za-z0-9-]+ \(use SendMessage[\s\S]*<usage>[\s\S]*<\/usage>\s*$/.test(suffix)) {
+        return output;
+    }
+    return output.slice(0, marker).trimEnd();
 }

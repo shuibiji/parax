@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证独立工程单份外审和 Autoplan 工程双声的输入边界
  */
+import {isolatedCodexHome} from "./helpers/codex-real.ts";
 import {afterAll, describe, expect, test} from "bun:test";
 import {
     mkdirSync, readFileSync, rmSync, writeFileSync,
@@ -10,12 +11,11 @@ import {spawnSync} from "node:child_process";
 
 import {seedPlan} from "./helpers/artifact-handoff.ts";
 import {
-    CODEX_REVIEW, REVIEW_PREFLIGHT, PHASE2_PROBES,
+    CODEX_REVIEW, REVIEW_PREFLIGHT, ENGINEERING_PROBES,
     asymmetricPromptContract,
     asymmetricVoicePromptPairs,
     credentialBoundaryViolations,
     dualVoiceEvidence,
-    isolatedCodexHome,
     outsideVoiceRunsSerially,
     reportCodexAuthBoundary,
     voiceDispatches,
@@ -245,15 +245,16 @@ async function execute(item: PhaseCase): Promise<void> {
             model: evalsModel(),
             testName: item.name,
             logDir: fx.logDir,
+            extraAllow: ["OPENAI_API_KEY", "CODEX_API_KEY", ...auth.routeKeys],
             env: {
                 HOME: projectRoot,
                 PARAX_STATE_ROOT: join(projectRoot, ".parax"),
                 PARAX_SESSION_KIND: "spawned",
-                CODEX_HOME: auth.home,
+                CODEX_HOME: auth.codexHome,
             },
         });
 
-        expect(credentialBoundaryViolations(result, fx.root, projectRoot, auth.home)).toEqual([]);
+        expect(credentialBoundaryViolations(result, fx.root, projectRoot, auth.codexHome)).toEqual([]);
         let promptEvidence: unknown;
         if (standalone) {
             const calls = mainSessionCalls(result);
@@ -375,9 +376,11 @@ async function execute(item: PhaseCase): Promise<void> {
     } finally {
         failure = captureFinalizationFailure(failure, () => {
             const checkoutAfter = checkoutStateSnapshot(ROOT);
-            reportCodexAuthBoundary(auth);
+            if (auth.login) {
+                reportCodexAuthBoundary({...auth.login, linkedAuth: join(auth.codexHome, "auth.json")});
+            }
             fx.cleanup();
-            rmSync(auth.root, {recursive: true, force: true});
+            rmSync(auth.home, {recursive: true, force: true});
             expect(checkoutAfter).toEqual(checkoutBefore);
         });
         if (result) {
@@ -404,7 +407,7 @@ periodic("planning outside-voice phases", () => {
             name: "plan-eng-review-single-voice",
             skill: "plan-eng-review",
             phase: "plan-eng-review",
-            probes: PHASE2_PROBES,
+            probes: ENGINEERING_PROBES,
         });
     }, 700_000);
 
@@ -414,7 +417,7 @@ periodic("planning outside-voice phases", () => {
             skill: "autoplan",
             phase: "plan-eng-review",
             extraSkills: ["plan-review", "plan-eng-review", "plan-case-review", "bdd"],
-            probes: PHASE2_PROBES,
+            probes: ENGINEERING_PROBES,
         });
     }, 700_000);
 });

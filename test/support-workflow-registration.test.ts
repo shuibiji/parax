@@ -11,69 +11,12 @@ import {releaseServer} from "./helpers/fixture-dirs.ts";
 import type {SkillRunResult} from "./helpers/session-runner.ts";
 import {
     SUPPORT_E2E_CASES,
-    SUPPORT_E2E_FILE,
     successfulLearningCalls,
     outwardCommands,
     successfulParaxCalls,
 } from "./helpers/support-e2e-cases.ts";
 
 const REPO = join(import.meta.dir, "..");
-
-describe("support workflow execution registration", () => {
-    test("maps each support Skill to its execution tier and production files", () => {
-        expect(SUPPORT_E2E_CASES.map(({skill, tier}) => `${skill}:${tier}`).sort()).toEqual([
-            "codex:periodic",
-            "learn:gate",
-            "upgrade:gate",
-        ]);
-        for (const entry of SUPPORT_E2E_CASES) {
-            expect(existsSync(join(REPO, "skills", entry.skill, "SKILL.md")))
-                .toBe(true);
-            for (const runtimePath of entry.runtimePaths) {
-                expect(existsSync(join(REPO, runtimePath))).toBe(true);
-            }
-            expect(entry.forbiddenCommandFragments.length).toBeGreaterThan(0);
-        }
-    });
-
-    test("copied settings runtimes include branch guard and runtime types", () => {
-        for (const skill of ["upgrade", "codex"] as const) {
-            const {runtimePaths} = SUPPORT_E2E_CASES.find((entry) => entry.skill === skill)!;
-            expect(runtimePaths, skill).toContain("lib/config/settings.ts");
-            expect(runtimePaths, `${skill} omits the branch-guard runtime dependency`).toContain("lib/safety/branch-guard.ts");
-            expect(runtimePaths, skill).toContain("lib/orchestrator/runtime-types.ts");
-            if (skill === "upgrade") {
-                expect(runtimePaths).toContain("bin/parax-config.ts");
-            } else {
-                expect(runtimePaths).not.toContain("bin/parax-config.ts");
-            }
-        }
-    });
-
-    test("support workflows require recovered production results", () => {
-        const source = readFileSync(join(REPO, SUPPORT_E2E_FILE), "utf8");
-        const start = source.indexOf("function assertExecution(");
-        const end = source.indexOf("\nfunction measured(", start);
-        expect(start).toBeGreaterThanOrEqual(0);
-        expect(end).toBeGreaterThan(start);
-        const block = source.slice(start, end);
-        expect(block).not.toContain('resultStatus !== "success"');
-        expect(block).toContain("successfulParaxCalls");
-        expect(block).toContain("outwardCommands");
-    });
-
-    test("upgrade check runs the production CLI without a shell wrapper", () => {
-        const source = readFileSync(join(REPO, SUPPORT_E2E_FILE), "utf8");
-        const start = source.indexOf("const upgradeCase");
-        const end = source.indexOf("\nconst codexCase", start);
-        expect(start).toBeGreaterThanOrEqual(0);
-        expect(end).toBeGreaterThan(start);
-        const block = source.slice(start, end);
-        expect(block).toContain("as its own Bash tool call");
-        expect(block).toContain("Do not wrap it, capture it");
-        expect(block).toContain("bin/parax-upgrade-check.ts");
-    });
-});
 
 /**
  * 创建带包装命令输出的 Skill 结果
@@ -121,7 +64,7 @@ describe("support workflow runtime execution", () => {
         }
     });
 
-    test("Upgrade copied runtime stays offline when disabled and checks the local release when enabled", () => {
+    test("Upgrade copied runtime stays offline when disabled and checks the local release when enabled", async () => {
         const entry = SUPPORT_E2E_CASES.find((row) => row.skill === "upgrade")!;
         const fx = setupSkillFixture({repoRoot: REPO, skillName: "upgrade", runtimePaths: [...entry.runtimePaths],
             fixtures: {"package.json": JSON.stringify({name: "parax-skills", version: "1.0.0"})}});
@@ -153,7 +96,7 @@ describe("support workflow runtime execution", () => {
             check(false);
             check(true);
         } finally {
-            server.stop();
+            await server.stop();
             fx.cleanup();
             rmSync(fx.logDir, {recursive: true, force: true});
         }

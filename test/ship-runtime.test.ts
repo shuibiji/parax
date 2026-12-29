@@ -376,6 +376,20 @@ test("writes and repairs only the selected manifest and its existing npm locks",
     expect(JSON.parse(cli("version-bump", "classify", "--base", "main", ...args).out).state).toBe("ALREADY_BUMPED");
 });
 
+test("rejects a whitespace-only evidence command before creating databases", () => {
+    const stateRoot = mkdtempSync(join(tmpdir(), "parax-evidence-"));
+    try {
+        const result = Bun.spawnSync([
+            process.execPath, join(import.meta.dir, "../bin/parax-evidence.ts"), "run", "--label", "unit", "--", " \t ",
+        ], {env: {...process.env, PARAX_STATE_ROOT: stateRoot}});
+        expect(result.exitCode).toBe(2);
+        expect(existsSync(join(stateRoot, "parax.db"))).toBe(false);
+        expect(existsSync(join(stateRoot, "projects"))).toBe(false);
+    } finally {
+        rmSync(stateRoot, {recursive: true, force: true});
+    }
+});
+
 test("rejects relative state roots before starting a suite or reading its ledger", () => {
     for (const args of [["run", "--label", "unit", "--", "touch started"], ["check", "--all"]]) {
         const result = exec(["env", "PARAX_STATE_ROOT=relative", process.execPath, join(bin, "parax-evidence.ts"), ...args]);

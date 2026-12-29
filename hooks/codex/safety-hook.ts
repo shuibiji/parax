@@ -92,10 +92,14 @@ function pass(): void {
  * @param path 会话文件路径
  */
 function readState(path: string): string | null {
+    const stat = lstatSync(path, {throwIfNoEntry: false});
+    if (!stat) {
+        return null;
+    }
+    if (!stat.isFile()) {
+        throw new Error("Careful session state is invalid");
+    }
     try {
-        if (!lstatSync(path).isFile()) {
-            throw new Error("Careful session state is invalid");
-        }
         return readFileSync(path, "utf8");
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {

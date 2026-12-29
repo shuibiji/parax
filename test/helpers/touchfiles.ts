@@ -29,7 +29,7 @@ const suiteDependencies: Record<string, string[]> = {
         "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "skills/case-review/**", "skills/bdd/**", "bin/parax-case-validate.ts", "bin/parax-plan.ts", "skills/plan-case-review/SKILL.md",
         "bin/parax-review-log.ts", "lib/services/plan.ts", "lib/services/case.ts", "lib/git-repo.ts",
-        "test/helpers/case-review-fixture.ts", "test/helpers/transcript-analysis.ts", "test/helpers/agent-sdk-runner.ts",
+        "test/helpers/case-review-fixture.ts", "test/helpers/agent-sdk-runner.ts",
     ],
     "test/skill-e2e-design-continuation.test.ts": [
         "test/helpers/design-plan-e2e-fixture.ts",
@@ -60,14 +60,12 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/agent-sdk-runner.ts",
     ],
     "test/skill-e2e-config.test.ts": [
-        "test/helpers/support-e2e-cases.ts",
         "skills/config/**", "bin/parax-config.ts", "bin/parax-branch-guard.ts", "bin/parax-slug.ts",
         "lib/config/settings.ts", "lib/safety/branch-guard.ts", "lib/file-write.ts", "scripts/host-docs.ts",
         "lib/agents/catalog.ts", "lib/agents/driver.ts", "lib/agents/routes.ts", "lib/orchestrator/runtime-types.ts",
         "test/helpers/agent-sdk-runner.ts", "test/helpers/claude-bin.ts", "test/helpers/auq-capture.ts",
     ],
     "test/skill-e2e-upgrade.test.ts": [
-        "test/helpers/support-e2e-cases.ts",
         "skills/upgrade/**", "bin/parax-upgrade.ts", "bin/parax-upgrade-check.ts", "lib/platform/host-install.ts",
         "bin/parax-config.ts", "lib/file-write.ts", "lib/config/settings.ts", "lib/safety/branch-guard.ts", "lib/services/version.ts",
         "lib/agents/catalog.ts", "lib/agents/driver.ts", "lib/agents/routes.ts", "lib/orchestrator/runtime-types.ts",
@@ -79,7 +77,6 @@ const suiteDependencies: Record<string, string[]> = {
     ],
     // AUQ 格式契约依赖提问格式生成器
     "test/skill-e2e-auq-format.test.ts": [
-        "test/helpers/support-e2e-cases.ts",
         "scripts/resolvers/gen-plan-selection-policy.ts",
         "lib/safety/branch-guard.ts",
         "skills/plan-eng-review/**", "skills/plan-case-review/**", "skills/autoplan/**",
@@ -93,7 +90,6 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/auq-capture.ts", "test/helpers/agent-sdk-runner.ts", "test/helpers/claude-bin.ts",
     ],
     "test/skill-e2e-auq-fallback.test.ts": [
-        "test/helpers/support-e2e-cases.ts",
         "test/helpers/transcript-analysis.ts",
         "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-slug.ts", "lib/services/plan.ts",
         "bin/parax-config.ts", "lib/agents/catalog.ts", "lib/agents/driver.ts", "lib/agents/routes.ts",
@@ -106,7 +102,6 @@ const suiteDependencies: Record<string, string[]> = {
     // AUQ 工具调用依赖代理运行器、SDK 和提问记录
     "test/skill-e2e-auq-invocation.test.ts": [
         "hosts/index.ts", "hosts/claude.ts",
-        "test/helpers/support-e2e-cases.ts",
         "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "test/helpers/transcript-analysis.ts",
         "skills/case-review/**", "skills/context-restore/**", "skills/context-save/**",
@@ -166,7 +161,7 @@ const suiteDependencies: Record<string, string[]> = {
         "lib/services/plan.ts", "test/helpers/design-plan-e2e-fixture.ts",
         "bin/parax-agent.ts",
         "scripts/resolvers/gen-planning-voice-protocol.ts",
-        "lib/design/design-system.ts", "test/helpers/transcript-analysis.ts", "test/helpers/command-file-operands.ts",
+        "lib/design/design-system.ts", "test/helpers/command-file-operands.ts",
         "bin/parax-evidence.ts",
         "skills/ship/**", "scripts/resolvers/gen-design-review-lite.ts",
         "scripts/resolvers/gen-design-review-policy.ts", "bin/parax-design.ts",
@@ -195,7 +190,6 @@ const suiteDependencies: Record<string, string[]> = {
         "lib/design/design-daemon-client.ts", "lib/design/design-daemon-state.ts", "test/helpers/plan-case-fixture.ts",
         "test/helpers/generated-host-products.ts", "hosts/codex.ts", "hosts/index.ts", "scripts/host-config.ts",
         "scripts/host-docs.ts", "scripts/gen-llms-txt.ts", "scripts/resolvers/index.ts",
-        "test/helpers/skill-coverage-registry.ts",
         "scripts/models.ts", "scripts/resolvers/preamble/gen-model-overlay.ts", "model-overlays/gpt.md",
         "scripts/resolvers/gen-planning-voice-protocol.ts",
         "test/helpers/command-file-operands.ts",
@@ -214,7 +208,6 @@ const suiteDependencies: Record<string, string[]> = {
         "lib/browser/browser-chromium.ts",
         "test/helpers/design-plan-e2e-fixture.ts",
         "test/helpers/plan-case-fixture.ts", "lib/services/plan.ts", "lib/image-metadata.ts",
-        "test/helpers/skill-coverage-registry.ts",
         "test/helpers/command-file-operands.ts",
         "test/helpers/transcript-analysis.ts",
         "skills/design-shotgun/**", "scripts/resolvers/gen-design-runtime.ts",
@@ -230,7 +223,6 @@ const suiteDependencies: Record<string, string[]> = {
     "test/skill-e2e-design-html.test.ts": [
         "bin/parax-browser.ts",
         "scripts/resolvers/gen-design-runtime.ts",
-        "test/helpers/skill-coverage-registry.ts",
         "test/helpers/transcript-analysis.ts",
         "test/helpers/design-html-review-capture.ts", "test/helpers/agent-sdk-runner.ts", "test/helpers/autoplan-dual-voice.ts",
         "test/helpers/command-file-operands.ts",
@@ -292,7 +284,7 @@ const suiteDependencies: Record<string, string[]> = {
     ],
     "test/skill-e2e-design-review.test.ts": [
         "bin/parax-browser.ts",
-        "test/helpers/design-html-e2e-fixture.ts", "test/helpers/skill-coverage-registry.ts",
+        "test/helpers/design-html-e2e-fixture.ts",
         "test/helpers/transcript-analysis.ts",
         "test/helpers/design-html-review-capture.ts", "test/helpers/agent-sdk-runner.ts", "test/helpers/autoplan-dual-voice.ts",
         "test/helpers/command-file-operands.ts",
@@ -384,7 +376,7 @@ const suiteDependencies: Record<string, string[]> = {
         "bin/parax-config.ts", "bin/parax-plan.ts",
         "bin/parax-test-plan.ts", "lib/services/test-plan.ts",
         "test/helpers/command-file-operands.ts",
-        "test/helpers/plan-case-fixture.ts", "test/helpers/skill-coverage-registry.ts",
+        "test/helpers/plan-case-fixture.ts",
         "skills/qa/**", "skills/qa-only/**", "scripts/resolvers/gen-qa-methodology.ts",
         "scripts/resolvers/gen-todos-policy.ts", "bin/parax-qa-run.ts", "bin/parax-review-log.ts", "lib/git-repo.ts",
         "lib/services/qa.ts", "lib/services/qa-execution.ts", "lib/services/plan.ts",
@@ -459,7 +451,6 @@ const suiteDependencies: Record<string, string[]> = {
 
     // 分段对照依赖内联夹具和生成器
     "test/skill-e2e-carve-ab.test.ts": [
-        "test/helpers/support-e2e-cases.ts",
         "bin/parax-config.ts", "lib/agents/catalog.ts", "lib/agents/driver.ts", "lib/agents/routes.ts",
         "lib/config/settings.ts", "lib/orchestrator/runtime-types.ts", "lib/safety/branch-guard.ts",
         "test/helpers/transcript-analysis.ts",
@@ -467,7 +458,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/plan-case-fixture.ts", "bin/parax-plan.ts", "lib/services/plan.ts",
         "test/helpers/review-finding-floor.ts", "test/helpers/agent-sdk-runner.ts", "bin/parax-review-log.ts", "lib/git-repo.ts",
         "skills/plan-review/**",
-        "test/fixtures/carve-ab-plan.ts", "test/helpers/carve-inline.ts",
+        "test/helpers/carve-inline.ts",
         "test/helpers/llm-judge.ts", "scripts/resolvers/gen-sections.ts",
         "scripts/host-docs.ts", "scripts/resolvers/index.ts", "hosts/claude.ts", "hosts/index.ts",
     ],
@@ -511,7 +502,7 @@ const suiteDependencies: Record<string, string[]> = {
     // 既有学习必须改变一个下游交付阶段
     "test/skill-e2e-learning-consumption.test.ts": [
         "test/helpers/pipeline-gates.ts",
-        "test/helpers/plan-case-fixture.ts", "test/helpers/support-e2e-cases.ts",
+        "test/helpers/plan-case-fixture.ts",
         "scripts/resolvers/gen-plan-sections.ts",
         "scripts/resolvers/gen-plan-selection-policy.ts",
         "test/helpers/checkout-state.ts", "test/helpers/autoplan-dual-voice.ts",
@@ -532,7 +523,7 @@ const suiteDependencies: Record<string, string[]> = {
     "test/skill-e2e-main-workflows.test.ts": [
         "bin/parax-test-plan.ts", "lib/services/test-plan.ts",
         "scripts/resolvers/preamble/gen-preamble-bash.ts",
-        "test/helpers/skill-coverage-registry.ts", "test/helpers/autoplan-chain.ts",
+        "test/helpers/autoplan-chain.ts",
         "test/helpers/transcript-analysis.ts",
         "test/helpers/artifact-handoff.ts",
         "skills/plan/**", "skills/autoplan/**", "skills/plan-case-review/**",
@@ -567,7 +558,6 @@ const suiteDependencies: Record<string, string[]> = {
     ],
     "test/skill-e2e-exception-branches.test.ts": [
         "test/helpers/command-file-operands.ts", "bin/parax-branch-guard.ts",
-        "test/helpers/support-e2e-cases.ts",
         "bin/parax-config.ts", "lib/agents/catalog.ts", "lib/agents/driver.ts", "lib/agents/routes.ts",
         "lib/config/settings.ts", "lib/orchestrator/runtime-types.ts", "lib/safety/branch-guard.ts",
         "test/helpers/transcript-analysis.ts",
@@ -634,7 +624,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // Ship 变更日志覆盖同时依赖质量判定
     "test/skill-e2e-ship-changelog-coverage.test.ts": [
-        "skills/ship/**", "test/helpers/ship-changelog-cases.ts", "test/helpers/llm-judge.ts",
+        "skills/ship/**", "test/helpers/llm-judge.ts",
         "test/helpers/transcript-analysis.ts",
     ],
     // 真实代理外发到本地远端并通过伪造的 gh 创建一次 PR
@@ -672,7 +662,6 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/ship-outward.ts",
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
         "bin/**", "lib/**", "test/helpers/complete-ship-fixture.ts",
-        "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-ship-changelog-partial-recovery.test.ts": [
         "skills/ship/**", "bin/parax-version-bump.ts", "lib/services/version.ts",
@@ -688,7 +677,6 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/artifact-handoff.ts",
         "scripts/resolvers/gen-ship-subagent-protocol.ts",
         "scripts/resolvers/gen-sections.ts",
-        "test/helpers/skill-coverage-registry.ts",
         "test/helpers/transcript-analysis.ts",
         "bin/parax-slug.ts", "lib/config/settings.ts",
         "skills/ship/**", "bin/parax-evidence.ts", "test/helpers/command-file-operands.ts",
@@ -699,7 +687,7 @@ const suiteDependencies: Record<string, string[]> = {
         "scripts/resolvers/gen-ship-subagent-protocol.ts",
         "scripts/resolvers/gen-review-completion-audit.ts",
         "scripts/resolvers/gen-review-adversarial-step.ts", "scripts/resolvers/gen-planning-voice-protocol.ts",
-        "test/helpers/plan-case-fixture.ts", "test/helpers/ship-subagent-steps.ts",
+        "test/helpers/plan-case-fixture.ts",
         "test/helpers/transcript-analysis.ts",
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
         "scripts/resolvers/gen-plan-selection-policy.ts",
@@ -742,7 +730,7 @@ const suiteDependencies: Record<string, string[]> = {
     ],
     "test/skill-e2e-codex-recovery.test.ts": [
         "bin/parax-config.ts", "test/helpers/command-file-operands.ts",
-        "test/helpers/skill-coverage-registry.ts", "test/helpers/checkout-state.ts",
+        "test/helpers/checkout-state.ts",
         "test/helpers/e2e-finalization.ts", "test/helpers/autoplan-dual-voice.ts",
         "skills/codex/**", "bin/parax-agent.ts", "bin/parax-slug.ts", "lib/**",
         "test/helpers/transcript-analysis.ts",
@@ -779,7 +767,7 @@ const suiteDependencies: Record<string, string[]> = {
     ],
     "test/skill-e2e-planning-question-contract.test.ts": [
         "test/helpers/checkout-state.ts", "test/helpers/e2e-finalization.ts",
-        "test/helpers/command-file-operands.ts", "test/helpers/transcript-analysis.ts",
+        "test/helpers/command-file-operands.ts",
         "test/helpers/plan-case-fixture.ts", "bin/parax-plan.ts", "lib/services/plan.ts",
         "skills/plan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
         "scripts/resolvers/gen-plan-question-format.ts",

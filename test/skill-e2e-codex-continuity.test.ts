@@ -19,7 +19,7 @@ import {spawnSync} from "node:child_process";
 import {afterAll, describe, expect, test} from "bun:test";
 
 import {reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
-import {runCodexAdapter, type CodexResult} from "./helpers/codex-real.ts";
+import {testRoute, runCodexAdapter, type CodexResult} from "./helpers/codex-real.ts";
 import {
     createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, recordEval,
 } from "./helpers/e2e-fixture.ts";
@@ -44,45 +44,6 @@ interface CapturedCall {
     args: string[];
     cwd: string;
     stdin: string;
-}
-
-/**
- * 把本轮实际模型和供应商路由写入测试专用的 Codex 主目录
- * @param source 当前 Codex 主目录
- * @param target 隔离的 Codex 主目录
- * @param override 用户指定的评测模型
- */
-function installTestRoute(source: string, target: string, override?: string): void {
-    const file = join(source, "config.toml");
-    const config = existsSync(file) ? Bun.TOML.parse(readFileSync(file, "utf8")) as Record<string, unknown> : {};
-    const provider = config.model_provider as string | undefined;
-    const providers = config.model_providers as Record<string, Record<string, unknown> & {env_key?: string; env_http_headers?: Record<string, string>}> | undefined;
-    const selected = provider ? providers?.[provider] : undefined;
-    const lines: string[] = [];
-    /**
-     * 以点分键写入选定的路由配置
-     * @param key 配置键路径
-     * @param value 配置值
-     */
-    function append(key: string, value: unknown): void {
-        if (value && typeof value === "object" && !Array.isArray(value)) {
-            for (const [name, child] of Object.entries(value)) {
-                append(`${key}.${JSON.stringify(name)}`, child);
-            }
-        } else if (value !== undefined) {
-            lines.push(`${key} = ${JSON.stringify(value)}`);
-        }
-    }
-    append("model", override ?? config.model);
-    append("model_provider", provider);
-    if (provider && selected) {
-        for (const key of ["name", "base_url", "wire_api", "env_key", "env_http_headers", "requires_openai_auth", "supports_websockets"]) {
-            append(`model_providers.${JSON.stringify(provider)}.${key}`, selected[key]);
-        }
-    }
-    if (lines.length) {
-        writeFileSync(join(target, "config.toml"), lines.join("\n") + "\n", {mode: 0o600});
-    }
 }
 
 /**
@@ -188,7 +149,10 @@ periodic("real Codex production continuity", () => {
             }
 
             const sourceCodexHome = process.env.CODEX_HOME?.trim() || join(homedir(), ".codex");
-            installTestRoute(sourceCodexHome, codexHome, evalsModel());
+            const {lines} = testRoute(sourceCodexHome, evalsModel());
+            if (lines.length) {
+                writeFileSync(join(codexHome, "config.toml"), lines.join("\n") + "\n", {mode: 0o600});
+            }
             const key = process.env.CODEX_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim() || "";
             const linkedAuth = join(codexHome, "auth.json");
             let login: {sourceAuth: string; sourceAuthMtimeMs: number} | undefined;

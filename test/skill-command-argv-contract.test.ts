@@ -49,6 +49,18 @@ describe("Markdown command arguments", () => {
         });
     });
 
+    test("parses each inline command independently of apostrophes and surrounding prose", () => {
+        const dir = mkdtempSync(join(tmpdir(), "skill-inline-"));
+        try {
+            const doc = join(dir, "SKILL.md");
+            writeFileSync(doc, "It's `bun bin/parax-config.ts get external_reviews` or " +
+                '"`bun bin/parax-config.ts list`", not bun bin/parax-config.ts reset.');
+            expect(extractInvocations(dir, [doc]).map((call) => call.args)).toEqual([["get", "external_reviews"], ["list"]]);
+        } finally {
+            rmSync(dir, {recursive: true, force: true});
+        }
+    });
+
     test("validates literal search values beside runtime placeholders", () => {
         const calls = markdownArgs(
             'bun "${PARAX_ROOT}/bin/parax-learning.ts" search --type "<type>" --limit "<limit>" --query "$QUERY"',

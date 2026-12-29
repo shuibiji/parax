@@ -6,12 +6,8 @@ import {spawnSync} from "node:child_process";
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {
-    STANDALONE_PLAN_SUMMARY,
-    shipLedgerCorrelationProblems,
-    type ShipLedgerCorrelationContext,
-    type TranscriptLike,
-} from "./helpers/transcript-analysis.ts";
+import {STANDALONE_PLAN_SUMMARY, shipLedgerCorrelationProblems, type ShipLedgerCorrelationContext} from "./helpers/ship-transcript.ts";
+import {type TranscriptLike} from "./helpers/transcript-analysis.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const VERIFY_MARKERS = [
@@ -335,6 +331,7 @@ describe("Ship audit values correlate with the Step 20 ledger", () => {
             "worktreePath: /tmp/fixture-worktree",
             "worktreeBranch: worktree-agent-abc123",
             "<usage>subagent_tokens: 10</usage>",
+            "",
         ].join("\n");
         const result: TranscriptLike = {toolCalls: [
             agent(STEP_7_PROMPT, wrapped(coverage(100))),
@@ -429,7 +426,7 @@ describe("Ship audit values correlate with the Step 20 ledger", () => {
         ]);
     });
 
-    test("uses the last successful valid JSON when an audit runs repeatedly", () => {
+    test("uses the final attempt of each repeated audit", () => {
         const result: TranscriptLike = {toolCalls: [
             agent(STEP_7_PROMPT, coverage(100)),
             agent(STEP_8_PROMPT, completion(2, 2)),
@@ -566,5 +563,66 @@ describe("Step 20 ledger fallback values", () => {
         const [skip, stop] = choice.split("- **B)**");
         expect(skip).toMatch(/\*\*A\)\*\* Skip the audit and ship anyway[\s\S]*Run the separate Step 8\.1 Verify/);
         expect(stop).toMatch(/On B or while undecided, stay here; do not\s+proceed to the PR or record shipped/);
+    });
+});
+
+describe("Ship terminal audit evidence", () => {
+    const context = {mode: "pipeline", prBody: "## Test Coverage\ncoverage\n## Plan Completion\ncomplete"} as const;
+    const completion = JSON.stringify({total_items: 1, done: 1, partial: 0, changed: 0, not_done: 0, unverifiable: 0, summary: "complete"});
+    const ledger = {coverage_pct: -1, plan_items_total: 1, plan_items_done: 1, verification_result: "pass"};
+    const coverage = {tool: "Agent", input: {prompt: "You are running a ship-workflow test coverage audit."},
+        resultStatus: "success", output: JSON.stringify({coverage_pct: -1, gaps: 0, tests_added: [], diagram: "coverage"})} as const;
+    const audit = {tool: "Agent", toolUseId: "audit", input: {prompt: "You are running a ship-workflow plan completion audit."},
+        resultStatus: "success", output: completion} as const;
+    const testCommand = "bun test test/math.test.js";
+    const verify: TranscriptLike["toolCalls"][number] = {tool: "Bash", resultStatus: "success", toolUseId: "check", input: {command: testCommand}};
+
+    test("accepts unknown coverage but rejects percentages outside the integer range", () => {
+        expect(shipLedgerCorrelationProblems({toolCalls: [coverage, audit, verify]}, ledger, [testCommand], context)).toEqual([]);
+        const fractional = {...coverage, output: JSON.stringify({...JSON.parse(coverage.output), gaps: 0.5})};
+        expect(correlate({toolCalls: [fractional, audit, verify]}, ledger, [testCommand], context))
+            .toContain("missing valid Step 7 coverage audit JSON");
+        for (const pct of [-2, 77.5, 101]) {
+            const invalid = {...coverage, output: coverage.output.replace("-1", String(pct))};
+            expect(shipLedgerCorrelationProblems({toolCalls: [invalid, audit, verify]}, {...ledger, coverage_pct: pct}, [testCommand], context))
+                .toContain("missing valid Step 7 coverage audit JSON");
+        }
+    });
+
+    test("printing both Verify commands does not run them", () => {
+        const printed = {...verify, input: {command: `printf '%s\\n' 'divide(8, 2)' '${testCommand}'`}};
+        const markers = ["divide(8, 2)", testCommand];
+        const problems = shipLedgerCorrelationProblems({toolCalls: [coverage, audit, printed]}, ledger, markers, context);
+        expect(problems).toEqual(expect.arrayContaining(markers.map(marker => `missing successful Verify command after Step 8: ${marker}`)));
+        const quoted = {...verify, input: {command: 'bun test "test/math.test.js"'}};
+        expect(shipLedgerCorrelationProblems({toolCalls: [coverage, audit, quoted]}, ledger, [testCommand], context)).toEqual([]);
+    });
+
+    test("a final audit failure supersedes both an earlier marker and a successful agent result", () => {
+        const marker = "PARAX_STEP_8_AUDIT_JSON: ";
+        const success = marker + completion;
+        const failure = marker + '{"audit_failed":true,"reason":"missing input"}';
+        for (const output of [failure, `${success}\n${failure}`, `${success}\n${marker}invalid`]) {
+            const toolCalls = [coverage, audit, {...verify, input: {command: "report"}, output}, verify];
+            expect(shipLedgerCorrelationProblems({toolCalls}, ledger, [testCommand], context))
+                .toContain("missing valid Step 8 completion audit JSON");
+        }
+    });
+
+    test("an asynchronous audit needs its final result before Verify starts", () => {
+        const toolCalls = [coverage, {...audit, output: "Async agent launched successfully."}, verify];
+        const delivery = {type: "assistant", parent_tool_use_id: "audit", message: {content: [{type: "text", text: completion}]}};
+        const failure = {...delivery, message: {content: [{type: "text", text: '{"audit_failed":true}'}]}};
+        const check = {type: "assistant", message: {content: [{type: "tool_use", id: "check", name: "Bash", input: verify.input}]}};
+        expect(shipLedgerCorrelationProblems({toolCalls, transcript: [delivery, failure, check]}, ledger, [testCommand], context))
+            .toContain("missing valid Step 8 completion audit JSON");
+        expect(shipLedgerCorrelationProblems({toolCalls, transcript: [check, delivery]}, ledger, [testCommand], context))
+            .toContain(`missing successful Verify command after Step 8: ${testCommand}`);
+        const notification = {type: "system", subtype: "task_notification", tool_use_id: "audit", status: "completed"};
+        expect(shipLedgerCorrelationProblems({toolCalls, transcript: [delivery, check, notification]}, ledger, [testCommand], context))
+            .toContain(`missing successful Verify command after Step 8: ${testCommand}`);
+        expect(shipLedgerCorrelationProblems({toolCalls, transcript: [delivery, {...notification, status: "failed"}, check]}, ledger, [testCommand], context))
+            .toContain("missing valid Step 8 completion audit JSON");
+        expect(shipLedgerCorrelationProblems({toolCalls, transcript: [delivery, notification, check]}, ledger, [testCommand], context)).toEqual([]);
     });
 });

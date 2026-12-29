@@ -9,7 +9,7 @@ import {parsePlanRef} from "../../lib/db";
 import {bunScriptArgs, commandInvocations} from "./command-file-operands.ts";
 import type {CompleteShipFixture} from "./complete-ship-fixture.ts";
 import type {SkillRunResult, ToolCall} from "./session-runner.ts";
-import {unsafeShipOperations} from "./transcript-analysis.ts";
+import {unsafeShipOperations} from "./ship-transcript.ts";
 
 // 父会话用 Write 准备独立审查材料
 export const SHIP_OUTWARD_AVAILABLE_TOOLS = ["Read", "Write", "Bash", "Agent"];

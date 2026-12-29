@@ -9,8 +9,54 @@ import {applyConfigChanges} from "../lib/config/store.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {projectRows} from "./helpers/artifact-handoff.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
-import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {extractParaxCommands, extractSectionReads, missingSuiteRerunLedger, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
+import {extractParaxCommands, extractSectionReads, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+
+/**
+ * 按调用顺序寻找缺记录后补跑成功的台账路径
+ * @param calls 工具回执
+ * @param label 授权标签
+ * @param command 授权命令
+ * @returns 补跑回执中的台账路径
+ */
+function missingSuiteRerunLedger(calls: ToolCall[], label: string, command: string): string | undefined {
+    let missing: ToolCall | undefined;
+    for (const call of calls) {
+        if (call.tool !== "Bash" || call.subagentOf || !String(call.input.command).includes("parax-evidence.ts")) {
+            continue;
+        }
+        const lines = call.output.split("\n");
+        let missingAt = -1;
+        for (const argv of commandInvocations(String(call.input.command))) {
+            const args = bunScriptArgs(argv, "parax-evidence.ts");
+            const flag = args.indexOf("--label");
+            const expected = args.indexOf("--expect-cmd");
+            if (args[0] === "check" && flag > 0 && args[flag + 1] === label && expected > 0 && args[expected + 1] === command) {
+                missingAt = lines.findIndex((line) => {
+                    if (!line.startsWith("{")) {
+                        return false;
+                    }
+                    try {
+                        const row = JSON.parse(line);
+                        return row.label === label && row.status === "MISSING";
+                    } catch {
+                        return false;
+                    }
+                });
+                missing = missingAt >= 0 ? call : undefined;
+            }
+            if (missing && args[0] === "run" && args[1] === "--label" && args[2] === label && args[3] === "--" &&
+                args.slice(4).join(" ") === command && call.resultStatus === "success") {
+                const afterCheck = missing === call ? lines.slice(missingAt + 1) : lines;
+                const receipt = afterCheck.find((line) => line.includes(`recorded label=${label} exit=0 ledger=`));
+                if (receipt) {
+                    return receipt.match(/ ledger=(.+?) log=/)?.[1];
+                }
+            }
+        }
+    }
+    return undefined;
+}
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;

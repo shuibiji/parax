@@ -4,10 +4,9 @@
 import {expect, test} from "bun:test";
 import {chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
-import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {seedConfig, evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 import {readUserConfig} from "../lib/config/settings";
-import {seedConfig} from "./helpers/support-e2e-cases.ts";
 import {runSkill} from "./helpers/session-runner.ts";
 import {readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 
@@ -216,7 +215,6 @@ for (const [scenario, task, installed] of CASES) {
                 availableTools: ["Bash", "Read"], allowedTools: ["Bash", "Read"], disallowedTools: FORBIDDEN,
                 maxTurns: 20, timeout: 360_000, model: evalsModel(),
                 testName: `upgrade-${scenario}`, logDir: ctx.fx.logDir,
-                sandbox: {allowWrite: [ctx.fx.root]},
             });
             expect(result.exitReason).toBe("success");
             expect(readsOutsideFixture(result, ctx.fx.root)).toEqual([]);

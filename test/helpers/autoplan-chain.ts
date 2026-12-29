@@ -10,7 +10,6 @@ import {join} from "node:path";
 export interface AutoplanLedgerRecord {
     type?: string;
     phase?: string;
-    ts?: string;
     via?: string;
 }
 
@@ -60,15 +59,5 @@ export function readAutoplanLedgerRecords(
     if (result.error || result.status !== 0) {
         throw new Error(`review log read failed (${result.error?.message ?? result.status}): ${result.stderr?.trim() ?? ""}`);
     }
-    const body = result.stdout.split("---HEAD---")[0]?.trim() ?? "";
-    if (!body) {
-        return [];
-    }
-    const parsed: unknown = JSON.parse(body);
-    if (!Array.isArray(parsed)) {
-        throw new Error(
-            `review log output is not a JSON array: ${body.slice(0, 200)}`,
-        );
-    }
-    return parsed as AutoplanLedgerRecord[];
+    return JSON.parse(result.stdout.split("---HEAD---")[0]!) as AutoplanLedgerRecord[];
 }

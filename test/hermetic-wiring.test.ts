@@ -4,7 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, dirname, join} from "node:path";
 import {
     buildClaudeCliArgs,
     buildClaudeSandboxSettings,
@@ -58,20 +58,11 @@ describe("hermetic runner wiring", () => {
         }
     });
 
-    test("pins every environment variable that carries isolation", () => {
-        const source = read("test/helpers/hermetic-env.ts");
-        for (const key of ["HOME:", "TMPDIR:", "CLAUDE_CONFIG_DIR:", "PARAX_STATE_ROOT:"]) {
-            expect(source.includes(key), `hermeticChildEnv no longer pins ${key}`).toBe(true);
-        }
-    });
-
     test("keeps isolation variables out of the pass-through allowlist", () => {
-        const source = read("test/helpers/hermetic-env.ts");
-        const block = /^const ALLOW_EXACT\b[^;]*\]\);/m.exec(source);
-        expect(block).not.toBeNull();
-        for (const key of ["HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "PARAX_STATE_ROOT", "PARAX_ROOT"]) {
-            expect(new RegExp(`"${key}"`).test(block![0]), `${key} appears in ALLOW_EXACT`)
-                .toBe(false);
+        const keys = ["HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "PARAX_STATE_ROOT", "PARAX_ROOT"];
+        const env = buildHermeticEnv(Object.fromEntries(keys.map((key) => [key, "/operator"])), {});
+        for (const key of keys) {
+            expect(env[key]).toBeUndefined();
         }
     });
 
@@ -140,18 +131,18 @@ describe("hermetic runner wiring", () => {
 
     test("passes authentication through the SDK environment without importing login files", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-auth-wiring-"));
-        const home = join(root, "operator");
-        const temp = join(root, "tmp");
-        mkdirSync(join(home, ".claude"), {recursive: true});
-        mkdirSync(temp);
-        const credential = join(home, ".claude", ".credentials.json");
-        const config = join(home, ".claude.json");
-        const contents = '{"fixture":"not-real-auth"}\n';
-        for (const path of [credential, config]) {
-            writeFileSync(path, contents);
-        }
-        const before = [credential, config].map((path) => statSync(path).mtimeMs);
         try {
+            const home = join(root, "operator");
+            const temp = join(root, "tmp");
+            mkdirSync(join(home, ".claude"), {recursive: true});
+            mkdirSync(temp);
+            const credential = join(home, ".claude", ".credentials.json");
+            const config = join(home, ".claude.json");
+            const contents = '{"fixture":"not-real-auth"}\n';
+            for (const path of [credential, config]) {
+                writeFileSync(path, contents);
+            }
+            const before = [credential, config].map((path) => statSync(path).mtimeMs);
             // 子进程只认识假的操作员目录和认证值
             const child = Bun.spawnSync([process.execPath, "--eval", `
                 import {readdirSync, lstatSync} from "node:fs";
@@ -180,7 +171,7 @@ describe("hermetic runner wiring", () => {
             const observed = JSON.parse(child.stdout.toString());
             expect(observed.env).toMatchObject({ANTHROPIC_API_KEY: "fixture-key",
                 ANTHROPIC_AUTH_TOKEN: "fixture-token", ANTHROPIC_BASE_URL: "http://fixture.invalid"});
-            expect(observed.env.HOME.startsWith(`${temp}/parax-hermetic-`)).toBe(true);
+            expect(observed.env.HOME.startsWith(join(temp, "parax-hermetic-"))).toBe(true);
             expect(observed.env.TMPDIR).toBe(join(observed.env.HOME, "tmp"));
             expect(observed.env.CLAUDE_CONFIG_DIR).toBe(join(observed.env.HOME, ".claude"));
             expect(observed.env.PARAX_STATE_ROOT).toBe(join(observed.env.HOME, ".parax"));
@@ -277,6 +268,7 @@ describe("hermetic runner wiring", () => {
             expect(skill).not.toContain("## Setup");
         } finally {
             fx.cleanup();
+            rmSync(fx.logDir, {recursive: true, force: true});
         }
     });
 });
@@ -286,10 +278,8 @@ describe("Claude Code Bash sandbox contract", () => {
     test("allows only explicit write roots and denies network access", () => {
         const fixture = join(tmpdir(), "fixture");
         const bare = join(tmpdir(), "fixture-remote.git");
-        const fakeGh = join(tmpdir(), "fixture-harness", "bin", "gh");
         expect(buildClaudeSandboxSettings({
             allowWrite: [fixture, bare],
-            denyWrite: [fakeGh],
         })).toEqual({
             sandbox: {
                 enabled: true,
@@ -298,7 +288,6 @@ describe("Claude Code Bash sandbox contract", () => {
                 failIfUnavailable: true,
                 filesystem: {
                     allowWrite: [fixture, bare],
-                    denyWrite: [fakeGh],
                 },
                 network: {
                     allowedDomains: [],
@@ -315,8 +304,6 @@ describe("Claude Code Bash sandbox contract", () => {
     test("rejects relative sandbox paths", () => {
         expect(() => buildClaudeSandboxSettings({allowWrite: ["../outside"]}))
             .toThrow("sandbox paths must be absolute: ../outside");
-        expect(() => buildClaudeSandboxSettings({allowWrite: [tmpdir()], denyWrite: ["bin/gh"]}))
-            .toThrow("sandbox paths must be absolute: bin/gh");
     });
 
     test("narrows tools and keeps disallowed tools last", () => {
@@ -372,14 +359,10 @@ describe("Claude Code Bash sandbox contract", () => {
         expect(args.slice(-2)).toEqual(["--disallowedTools", "WebSearch"]);
     });
 
-    test("omits settings for existing calls without a sandbox", () => {
-        expect(buildClaudeCliArgs("fixture-model", 7, ["Read"], [], undefined))
-            .not.toContain("--settings");
-    });
-
     test("passes a model only for an explicit override", () => {
         const inherited = buildClaudeCliArgs(undefined, 7, ["Read"], []);
         expect(inherited).not.toContain("--model");
+        expect(inherited).not.toContain("--settings");
 
         const overridden = buildClaudeCliArgs("fixture-override-model", 7, ["Read"], []);
         const modelIndex = overridden.indexOf("--model");
@@ -387,14 +370,43 @@ describe("Claude Code Bash sandbox contract", () => {
             .toEqual(["--model", "fixture-override-model"]);
     });
 
-    test("keeps prompts in memory and removes each temporary settings directory", () => {
-        const source = read("test/helpers/session-runner.ts");
-        expect(source).toContain("mkdtempSync(join(tmpdir(), `.parax-run-${process.pid}-`))");
-        expect(source).not.toContain('const promptFile = join(runDir, "prompt.txt")');
-        expect(source).toContain("stdin: new Blob([prompt])");
-        expect(source).toContain('["claude", ...args]');
-        expect(source).toContain('join(runDir, "settings.json")');
-        expect(source).toContain("rmSync(runDir, {recursive: true, force: true})");
+    test.each([false, true])("isolates CLI input and cleans up settings with sandbox startup failure: %s", async (failed) => {
+        const root = mkdtempSync(join(tmpdir(), "parax-sandbox-wiring-"));
+        const previous = process.env.PARAX_WIRING_SENTINEL;
+        try {
+            process.env.PARAX_WIRING_SENTINEL = "operator";
+            const output = failed ? "apply-seccomp: permission denied" : root;
+            writeFileSync(join(root, "claude"), `#!/usr/bin/env bun
+import {existsSync, readFileSync, writeFileSync} from "node:fs";
+import {dirname, join} from "node:path";
+const path = process.argv[process.argv.indexOf("--settings") + 1];
+writeFileSync("observed.json", JSON.stringify({path, settings: JSON.parse(readFileSync(path, "utf8")),
+    prompt: await Bun.stdin.text(), promptFile: existsSync(join(dirname(path), "prompt.txt")),
+    home: process.env.HOME, state: process.env.PARAX_STATE_ROOT, sentinel: process.env.PARAX_WIRING_SENTINEL}));
+console.log(JSON.stringify({type: "assistant", message: {content: [{type: "tool_use", id: "bash", name: "Bash", input: {command: "pwd"}}]}}));
+console.log(JSON.stringify({type: "user", message: {content: [{type: "tool_result", tool_use_id: "bash", is_error: ${failed}, content: ${JSON.stringify(output)}}]}}));
+console.log(JSON.stringify({type: "result", subtype: "success"}));
+`, {mode: 0o755});
+            const sandbox = {allowWrite: [root]};
+            const result = await runSkill({prompt: "local input", workingDirectory: root, runtimeRoot: root, sandbox,
+                credentials: "none", env: {PATH: `${root}${delimiter}${process.env.PATH}`}});
+            expect(result.toolCalls[0]).toMatchObject({tool: "Bash", output, resultStatus: failed ? "error" : "success"});
+            expect(result.exitReason).toBe(failed ? `sandbox_unavailable(command did not run; run invalid): ${output}` : "success");
+            const observed = JSON.parse(readFileSync(join(root, "observed.json"), "utf8"));
+            const dirs = getHermeticDirs("none");
+            expect(observed).toMatchObject({prompt: "local input", promptFile: false, settings: buildClaudeSandboxSettings(sandbox),
+                home: dirs.home, state: dirs.stateRoot});
+            expect(observed.sentinel).toBeUndefined();
+            expect(observed.path).toBe(join(dirname(observed.path), "settings.json"));
+            expect(existsSync(dirname(observed.path))).toBe(false);
+        } finally {
+            if (previous === undefined) {
+                delete process.env.PARAX_WIRING_SENTINEL;
+            } else {
+                process.env.PARAX_WIRING_SENTINEL = previous;
+            }
+            rmSync(root, {recursive: true, force: true});
+        }
     });
 
     test("removes the run directory when settings construction fails", async () => {

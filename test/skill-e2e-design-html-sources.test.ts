@@ -141,7 +141,7 @@ describeE2E("Design HTML source decisions", () => {
                 const result = await runDesignCapture({
                     prompt: `Automated /design-html source-selection stage. Read the generated Skill at ${fx.skillPath} and follow its source discovery rules; skip only the generic preamble. PARAX_ROOT=${fx.root}, SLUG=${prepared.slug}. The user wants to turn the current design work into HTML but has not named a source path. Discover actual sources before selecting or asking. This fixture contains real reader-compatible artifacts, not an earlier model session. Execute only source discovery and selection. Stop after identifying the applicable source, or after the first unresolved source decision is answered. Do not generate, prepare a new output directory, preview, finalize, choose framework/language, or claim a complete HTML workflow.`,
                     workingDirectory: fx.root, runtimeRoot: fx.root,
-                    allowedTools: ["Read", "Bash", "AskUserQuestion"], availableTools: ["Read", "Bash", "AskUserQuestion"],
+                    allowedTools: ["Read", "Bash", "AskUserQuestion"],
                     disallowedTools: ["Agent", "Write", "Edit", "WebSearch", "WebFetch"],
                     maxTurns: 24, timeout: 300_000, model: evalsModel(),
                     testName: `source-${scenario}`, logDir: fx.logDir,

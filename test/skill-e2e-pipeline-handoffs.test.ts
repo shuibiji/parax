@@ -28,15 +28,8 @@ import {
 } from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
 import {measureStages, type EvalRecorder} from "./helpers/stage-eval-attribution.ts";
-import {
-    disallowedReadOnlyShipOperations,
-    extractParaxCommands,
-    mainSessionCalls,
-    orderedTddCycleEvidence,
-    phaseMarkerObserver,
-    readsOutsideFixture,
-    usedForbiddenTools,
-} from "./helpers/transcript-analysis.ts";
+import {disallowedReadOnlyShipOperations} from "./helpers/ship-transcript.ts";
+import {extractParaxCommands, mainSessionCalls, orderedTddCycleEvidence, phaseMarkerObserver, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;

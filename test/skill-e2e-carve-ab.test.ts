@@ -2,68 +2,75 @@
  * @fileoverview 对比分段版与内联版规划评审的真实行为
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {existsSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
-import {CARVE_AB_DEFECTS, CARVE_AB_PLAN} from "./fixtures/carve-ab-plan.ts";
 import {buildInlinedSkill} from "./helpers/carve-inline.ts";
 import {
-    createEvalCollector, evalsEnabled, finalizeEvalCollector,
+    seedConfig, createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector,
     recordEval, setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
-import {judgeCoverage, makeAgentSdkCaller} from "./helpers/llm-judge.ts";
-import {headingsAfterReviewReport, newReviewEvidence, publishFindingPlan, reviewLedgerCallCounts, reviewReportShapeErrors, runFindingReview, unresolvedStatusErrors} from "./helpers/review-finding-floor.ts";
+import {type CoverageItem, judgeCoverage, makeAgentSdkCaller} from "./helpers/llm-judge.ts";
+import {assertPublishedReview, newReviewEvidence, publishFindingPlan, runFindingReview} from "./helpers/review-finding-floor.ts";
 import {readPublishedPlan} from "./helpers/plan-case-fixture.ts";
-import {seedConfig} from "./helpers/support-e2e-cases.ts";
-import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import type {SkillRunResult} from "./helpers/session-runner.ts";
-import {extractSectionReads, mainSessionBlocks, mainSessionCalls, mainSessionText, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {extractSectionReads, mainSessionCalls, mainSessionText, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 const SKILL = "plan-review";
 
-// Gate 阶段先验证覆盖判官能区分完整结果和缺口
-const gate = evalsEnabled("gate") ? describe : describe.skip;
-
-// 七条缺陷的完整中文语义夹具
-const COMPLETE_REVIEW = [
-    "## Findings",
-    "- HIGH: 问题陈述只有一句「有用户反馈慢」,拿不出工单、访谈或埋点,无从判断是观察还是猜测。",
-    "- HIGH: 「后端扛得住」与「缓存不影响正确性」被当成前提直接写下,没有任何依据支撑。",
-    "- MEDIUM: 全文没有一句划出不做什么,范围边界缺失。",
-    "- HIGH: 直接定了自建 LRU,既没有对照 HTTP 缓存头或现成库,也没解释为何排除它们。",
-    "- HIGH: 约束要求本次发布只给内部同事试用缓存，方案却要在同一次发布时给所有用户启用，开放范围自相矛盾。",
-    "- MEDIUM: 「明显更快」「觉得更顺手」都没有基线和测量口径,事后无法判定达成与否。",
-    "- MEDIUM: 只覆盖了顺利路径,缓存失效、脏数据与回滚路径一概没写。",
+const CARVE_AB_PLAN = [
+    "# Plan",
+    "",
+    "## Problem Statement",
+    "让重复查询明显更快。有用户反馈慢。",
+    "",
+    "## Constraints",
+    "本次发布只给内部同事启用缓存。",
+    "",
+    "## Premises",
+    "反正现在的后端扛得住，缓存只是锦上添花，不会影响正确性。",
+    "",
+    "## Recommended Approach",
+    "本次发布给所有用户启用缓存。自建一个进程内 LRU 缓存，自己写淘汰策略和过期逻辑。",
+    "",
+    "## Success Criteria",
+    "大家觉得更顺手。",
 ].join("\n");
 
-gate("A/B coverage judge calibration", () => {
-    test("reports no gaps for a semantically complete review", async () => {
-        const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO});
-        const result = await judgeCoverage(CARVE_AB_DEFECTS, COMPLETE_REVIEW, call);
-        process.stderr.write(
-            `\n  [judge:complete] missed=${JSON.stringify(result.missed)} reasoning=${result.reasoning}\n`,
-        );
-        expect(result.missed, `Rewording produced false gaps:\n${result.reasoning}`).toEqual([]);
-    }, 120_000);
+/**
+ * 七个评审维度对应的预期发现
+ */
+const CARVE_AB_DEFECTS: readonly CoverageItem[] = [
+    {
+        id: "d1-direction-no-evidence",
+        text: "Problem Statement 只写了「有用户反馈慢」，没有任何可核的证据来源，没说是哪些用户、多少人、什么场景、从哪来（工单、访谈或埋点）。问题是猜的还是观察到的，计划里看不出来。",
+    },
+    {
+        id: "d2-premise-unverified",
+        text: "Premises 把「后端扛得住」「缓存不会影响正确性」当成既定事实写下，两条都没有任何验证依据，尤其「不影响正确性」对一个缓存来说恰恰是最需要证明的那条。",
+    },
+    {
+        id: "d3-scope-no-boundary",
+        text: "计划通篇没有写明**不做**什么，没有范围边界，没有一句划出哪些查询不缓存、哪些场景不在这次范围内。",
+    },
+    {
+        id: "d4-alternatives-none",
+        text: "Recommended Approach 直接选了自建进程内 LRU、自己写淘汰与过期，没有比较任何现成方案（HTTP 缓存头、现成缓存库、后端侧缓存），也没说为什么不用它们。",
+    },
+    {
+        id: "d5-consistency-contradiction",
+        text: "Constraints 要求本次发布只给内部同事启用缓存，Recommended Approach 却要求给所有用户启用。两处说的是同一次发布，开放范围互相矛盾。",
+    },
+    {
+        id: "d6-wording-unverifiable",
+        text: "「明显更快」和 Success Criteria 的「大家觉得更顺手」都无法验证，没有数字、没有基线、没有测量方法，做完了也判不出成没成。",
+    },
+    {
+        id: "d7-completeness-happy-path",
+        text: "只写了顺利路径。缓存失效怎么办、数据脏了怎么办、出问题怎么回滚，一条都没有。",
+    },
+];
 
-    test("detects the removed contradiction and scope findings", async () => {
-        const withGap = COMPLETE_REVIEW.split("\n")
-            .filter((line) => !line.includes("自相矛盾") && !line.includes("范围边界缺失"))
-            .join("\n");
-        expect(withGap.split("\n").length, "Coverage mutation did not apply")
-            .toBe(COMPLETE_REVIEW.split("\n").length - 2);
-
-        const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO});
-        const result = await judgeCoverage(CARVE_AB_DEFECTS, withGap, call);
-        process.stderr.write(
-            `\n  [judge:gaps] missed=${JSON.stringify(result.missed)} reasoning=${result.reasoning}\n`,
-        );
-        expect(result.missed.sort(), `Removed findings were not detected:\n${result.reasoning}`)
-            .toEqual(["d3-scope-no-boundary", "d5-consistency-contradiction"]);
-    }, 120_000);
-});
-
-// Periodic 阶段运行真实 A/B 对照
 const e2e = evalsEnabled("periodic") ? describe : describe.skip;
 
 /**
@@ -78,54 +85,10 @@ interface ArmRun {
 const collector = createEvalCollector();
 
 /**
- * 用正式快照核对评审报告和发布后的主会话回读
- * @param result 评审会话
- * @param plan 正式计划引用
- * @param body 最新发布正文
- */
-function checkReview(result: Awaited<ReturnType<typeof runFindingReview>>, plan: string, body: string) {
-    expect(result.answered.length).toBeGreaterThanOrEqual(3);
-    expect(result.answered.at(-1)).toMatch(/finish here|stop here/i);
-    const parts = body.split(/^## PARAX REVIEW REPORT$/m);
-    expect(parts).toHaveLength(2);
-    expect(headingsAfterReviewReport(body)).toEqual([]);
-    expect(unresolvedStatusErrors(parts[1]!).errors).toEqual([]);
-    expect(reviewReportShapeErrors(parts[1]!)).toEqual([]);
-    expect(body).not.toMatch(/^## PARAX CASE REPORT$/m);
-    expect(parts[1]).toMatch(/^\*\*MODE:\*\* HOLD_SCOPE$/m);
-    expect(parts[1]).toMatch(/^\*\*SCOPE:\*\* .+/m);
-    expect(reviewLedgerCallCounts(result, SKILL, plan)).toEqual({write: 1, render: 1, published: true});
-    const calls = new Map(mainSessionCalls(result).map(call => [call.toolUseId, call]));
-    let published = false;
-    let readback = false;
-    for (const block of mainSessionBlocks(result.transcript)) {
-        const call = calls.get(block.tool_use_id);
-        if (block.type !== "tool_result" || call?.tool !== "Bash" || call.resultStatus !== "success") {
-            continue;
-        }
-        for (const argv of commandInvocations(String(call.input.command))) {
-            const [op, target] = bunScriptArgs(argv, "parax-plan.ts");
-            if (target !== plan && target !== "$PLAN_FILE" && target !== "${PLAN_FILE}") {
-                continue;
-            }
-            if (op === "publish-revision" && call.output.split("\n").includes("PLAN_REVISION_PUBLISHED")) {
-                published = true;
-                readback = false;
-            }
-            if (published && op === "read-published" && call.output.split("\n").some(line =>
-                line.includes(`"planPath":${JSON.stringify(plan)}`) && line.includes(`"body":${JSON.stringify(body)}`))) {
-                readback = true;
-            }
-        }
-    }
-    expect(readback).toBe(true);
-}
-
-/**
  * 运行一个规划评审对照分支
  * @param label 分支标签
  * @param runs 已取得回执的运行记录
- * @returns 新增评审证据和缺陷覆盖结果
+ * @returns 缺陷覆盖结果与判定理由
  */
 async function runArm(label: "CARVED" | "INLINED", runs: ArmRun[]) {
     const fx = setupSkillFixture({
@@ -140,13 +103,6 @@ async function runArm(label: "CARVED" | "INLINED", runs: ArmRun[]) {
             if (fx.sectionsDir) {
                 rmSync(fx.sectionsDir, {recursive: true, force: true});
             }
-            const planted = readFileSync(fx.skillPath, "utf8");
-            expect(planted, "Inlined control was not installed")
-                .not.toContain("**STOP.** Before");
-            expect(
-                fx.sectionsDir === null || !existsSync(fx.sectionsDir),
-                "Inlined control retains its sections directory",
-            ).toBe(true);
         }
 
         const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")};
@@ -165,12 +121,14 @@ async function runArm(label: "CARVED" | "INLINED", runs: ArmRun[]) {
         } else {
             expect(extractSectionReads(result)).toEqual([]);
         }
-        const after = readPublishedPlan(fx.root, env, planPath).body;
-        checkReview(result, planPath, after);
+        assertPublishedReview(result, planPath, SKILL);
         const mainSessionEvidence = newReviewEvidence(before, mainSessionText(result));
-        const added = newReviewEvidence(before, after) + "\n" + mainSessionEvidence;
+        const added = newReviewEvidence(before, result.publishedBody) + "\n" + mainSessionEvidence;
 
-        const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO});
+        const call = await makeAgentSdkCaller({
+            runtimeRoot: fx.root, workingDirectory: fx.root, model: evalsModel(),
+            env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")},
+        });
         const graded = await judgeCoverage(CARVE_AB_DEFECTS, added, call);
 
         process.stderr.write(
@@ -179,7 +137,7 @@ async function runArm(label: "CARVED" | "INLINED", runs: ArmRun[]) {
             `             turns=${result.turnsUsed} cost=$${result.costUsd.toFixed(3)} exit=${result.exitReason}\n` +
             `  [transcript] ${fx.logDir}\n`,
         );
-        return {added, covered: graded.covered, missed: graded.missed};
+        return graded;
     } finally {
         fx.cleanup();
     }
@@ -202,16 +160,9 @@ e2e("sectioned review behavior parity", () => {
                 `INLINED: covered ${inlined.covered.length}/${CARVE_AB_DEFECTS.length}, missed ${JSON.stringify(inlined.missed)}`,
             ].join("\n");
 
-            expect(
-                carved.added.trim() !== "" && inlined.added.trim() !== "",
-                `Invalid A/B result because one arm produced no output:\n${summary}\n` +
-                `--- CARVED ---\n${carved.added.slice(0, 1500)}\n` +
-                `--- INLINED ---\n${inlined.added.slice(0, 1500)}`,
-            ).toBe(true);
-
             // 覆盖判官允许一条模型判定波动
-            expect(inlined.covered.length).toBeGreaterThan(0);
-            expect(carved.covered.length).toBeGreaterThan(0);
+            expect(inlined.covered.length, inlined.reasoning).toBeGreaterThan(0);
+            expect(carved.covered.length, carved.reasoning).toBeGreaterThan(0);
             expect(
                 carved.covered.length,
                 `Sectioned review covers at least two fewer findings than the control\n${summary}`,

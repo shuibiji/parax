@@ -3,8 +3,8 @@
  */
 import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
-import {DEFAULT_EXTERNAL_AGENT, type AgentName} from "../../lib/agents/driver";
-import {parseAgentArgv} from "../../bin/parax-agent";
+import {DEFAULT_EXTERNAL_AGENT, type AgentName} from "../../lib/agents/driver.ts";
+import {parseAgentArgv} from "../../bin/parax-agent.ts";
 import {parseConfigArgv} from "../../bin/parax-config.ts";
 import {parseLearningArgv} from "../../bin/parax-learning.ts";
 import {parseNextVersionArgv} from "../../bin/parax-next-version.ts";
@@ -53,15 +53,7 @@ const ARGV_PARSERS: Record<string, (args: readonly string[]) => {ok: boolean; er
      * @param args 命令参数
      * @returns 参数校验结果
      */
-    "parax-learning": (args) => parseLearningArgv(args.map((value, index) => {
-        if (isPlaceholder(value) && args[index - 1] === "--limit") {
-            return "1";
-        }
-        if (isPlaceholder(value) && args[index - 1] === "--type") {
-            return "pattern";
-        }
-        return value;
-    })),
+    "parax-learning": (args) => parseLearningArgv(args),
     // 工程评审的数组按一组真实的未决项参数展开
     "parax-review-log": (args) => parseReviewLogArgv(args.flatMap((arg) =>
         args[0] === "render-report" && arg === "${ENG_OPEN_ARGS[@]}" ? ["--unresolved", "Open item"] : [arg])),
@@ -169,9 +161,6 @@ function tokenizeLine(line: string): string[] {
 export function discoverSkillDocs(root: string): string[] {
     const output: string[] = [];
     const skillsDir = join(root, "skills");
-    if (!existsSync(skillsDir)) {
-        return output;
-    }
     for (const directory of readdirSync(skillsDir, {withFileTypes: true})) {
         if (!directory.isDirectory()) {
             continue;
@@ -218,7 +207,9 @@ export function extractInvocations(root: string, files: string[]): Invocation[] 
                 line = line.slice(0, -1) + lines[++i]!;
             }
             // 单独解析管道右侧的 Bun 命令，避免跨行提示词的引号吞掉参数
-            const tokens = line.split(/(?=\|\s*(?:\w+=\S+\s+)*bun\s+)/).flatMap(tokenizeLine);
+            const tokens = inBash
+                ? line.split(/(?=\|\s*(?:\w+=\S+\s+)*bun\s+)/).flatMap(tokenizeLine)
+                : [...line.matchAll(/`([^`]+)`/g)].flatMap((match) => [...tokenizeLine(match[1]!), "`"]);
             for (let index = 0; index < tokens.length; index += 1) {
                 if (tokens[index] !== "bun" && !tokens[index]!.endsWith("$(bun")) {
                     continue;

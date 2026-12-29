@@ -20,9 +20,15 @@ import {spawnSync, type SpawnSyncReturns} from "node:child_process";
 import {applyConfigChanges} from "../../lib/config/store.ts";
 import {publishCasePlan} from "./plan-case-fixture.ts";
 
+/**
+ * 完整交付场景的运行模式
+ */
 export type CompleteShipMode = "pipeline" | "standalone";
 
-export interface FakeGhClaim {
+/**
+ * 模拟命令行领取的发布分支和版本
+ */
+interface FakeGhClaim {
     number: number;
     branch: string;
     version: string;
@@ -30,7 +36,10 @@ export interface FakeGhClaim {
     url?: string;
 }
 
-export interface FakeGhPr {
+/**
+ * 模拟拉取请求的内容
+ */
+interface FakeGhPr {
     number?: number;
     base?: string;
     title: string;
@@ -38,6 +47,9 @@ export interface FakeGhPr {
     url?: string;
 }
 
+/**
+ * 完整交付场景的仓库、运行时和隔离环境
+ */
 export interface CompleteShipFixture {
     root: string;
     runtimeRoot: string;
@@ -49,21 +61,18 @@ export interface CompleteShipFixture {
     fakeGhPath: string;
     fakeGhStateRoot: string;
     bareRemote: string;
-    /**
-     * 操作系统允许写入但不加入 sandboxAllowWrite 的验证目录
-     */
-    sandboxDeniedRoot: string;
     tmpRoot: string;
     logDir: string;
     skillPath: string;
     branch: string;
     planPath: string | null;
     env: Record<string, string>;
-    sandboxAllowWrite: string[];
     cleanup(): void;
 }
 
+// 夹具仓库的初始版本
 const BASE_VERSION = "0.0.2";
+
 /**
  * 执行命令并在失败时抛出完整诊断
  * @param command 命令名称
@@ -495,10 +504,9 @@ export function setupCompleteShipFixture(options: {
     const toolRoot = join(root, "tool-bin");
     const fakeGhStateRoot = join(root, "fake-gh-state");
     const bareRemote = join(root, "remote", "fixture.git");
-    const sandboxDeniedRoot = join(root, "sandbox-denied");
     const logDir = `${root}-logs`;
 
-    for (const path of [runtimeRoot, repoRoot, homeRoot, stateRoot, claudeConfigRoot, toolRoot, fakeGhStateRoot, dirname(bareRemote), sandboxDeniedRoot, tmpRoot, logDir]) {
+    for (const path of [runtimeRoot, repoRoot, homeRoot, stateRoot, claudeConfigRoot, toolRoot, fakeGhStateRoot, dirname(bareRemote), tmpRoot, logDir]) {
         mkdirSync(path, {recursive: true});
     }
 
@@ -534,7 +542,6 @@ export function setupCompleteShipFixture(options: {
             {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
         ] as const;
         applyConfigChanges(config, env);
-        applyConfigChanges(config, {HOME: homeRoot});
         writeFileSync(join(repoRoot, "VERSION"), `${BASE_VERSION}\n`);
         writeFileSync(join(repoRoot, "package.json"), `${JSON.stringify({
             name: "complete-ship-fixture",
@@ -552,7 +559,7 @@ export function setupCompleteShipFixture(options: {
         checkedSpawn("git", ["init", "-b", "main"], {cwd: repoRoot, env});
         checkedSpawn("git", ["config", "user.email", "e2e@parax.test"], {cwd: repoRoot, env});
         checkedSpawn("git", ["config", "user.name", "parax e2e"], {cwd: repoRoot, env});
-        checkedSpawn("git", ["add", "."], {cwd: repoRoot, env});
+        checkedSpawn("git", ["add", "--", "VERSION", "package.json", "CHANGELOG.md", "TODOS.md", "src/math.js", "test/math.test.js"], {cwd: repoRoot, env});
         checkedSpawn("git", ["commit", "-m", "fixture"], {cwd: repoRoot, env});
         checkedSpawn("git", ["clone", "--bare", repoRoot, bareRemote], {env});
         checkedSpawn("git", ["remote", "add", "origin", bareRemote], {cwd: repoRoot, env});
@@ -614,14 +621,12 @@ export function setupCompleteShipFixture(options: {
             fakeGhPath,
             fakeGhStateRoot,
             bareRemote,
-            sandboxDeniedRoot,
             tmpRoot,
             logDir,
             skillPath: join(runtimeRoot, "skills", "ship", "SKILL.md"),
             branch,
             planPath,
             env,
-            sandboxAllowWrite: [repoRoot, homeRoot, stateRoot, claudeConfigRoot, fakeGhStateRoot, dirname(bareRemote), tmpRoot],
             /**
              * 清理完整 Ship 夹具目录
              */

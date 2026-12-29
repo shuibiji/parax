@@ -3,10 +3,9 @@
  */
 import {describe, expect, test} from "bun:test";
 import {withParaxDbReadOnly} from "../lib/db";
-import {seedConfig} from "./helpers/support-e2e-cases.ts";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {seedConfig, evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 

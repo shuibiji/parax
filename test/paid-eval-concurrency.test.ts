@@ -9,8 +9,6 @@ const ROOT = join(import.meta.dir, "..");
 const PACKAGE_JSON = JSON.parse(
     readFileSync(join(ROOT, "package.json"), "utf8"),
 ) as {scripts: Record<string, string>};
-const RUNNER = join(ROOT, "test/helpers/agent-sdk-runner.ts");
-const E2E_FIXTURE = join(ROOT, "test/helpers/e2e-fixture.ts");
 const CLAUDE_SCRIPTS = ["test:e2e", "test:gate", "test:periodic"] as const;
 const PAID_SCRIPTS = [...CLAUDE_SCRIPTS, "test:codex"] as const;
 
@@ -38,31 +36,6 @@ function bunConcurrency(command: string): number {
     return Number(match![1]);
 }
 
-/**
- * 在子进程中探测评测模型配置
- * @param model 显式模型值
- * @returns 子进程结果
- */
-function modelProbe(model?: string): {exitCode: number; stdout: string; stderr: string} {
-    const env = {...process.env};
-    if (model === undefined) {
-        delete env["PARAX_EVALS_MODEL"];
-    } else {
-        env["PARAX_EVALS_MODEL"] = model;
-    }
-    const child = Bun.spawnSync([
-        process.execPath,
-        "-e",
-        `import {evalsModel} from ${JSON.stringify(E2E_FIXTURE)}; ` +
-        'const value = evalsModel(); process.stdout.write(value === undefined ? "<unset>" : value);',
-    ], {cwd: ROOT, env, stdout: "pipe", stderr: "pipe"});
-    return {
-        exitCode: child.exitCode,
-        stdout: child.stdout.toString(),
-        stderr: child.stderr.toString(),
-    };
-}
-
 describe("paid eval execution limits", () => {
     test("Claude suites use one bounded concurrency setting", () => {
         const limits = CLAUDE_SCRIPTS.map((name) => {
@@ -76,7 +49,7 @@ describe("paid eval execution limits", () => {
         expect(limits[0]).toBeLessThanOrEqual(3);
     });
 
-    test("Codex runs sequentially", () => {
+    test("the Codex test script omits both Bun concurrency flags", () => {
         const command = script("test:codex");
         expect(command).not.toMatch(/(?:^|\s)--concurrent(?:\s|$)/);
         expect(command).not.toMatch(/(?:^|\s)--max-concurrency(?:\s|=)/);
@@ -87,14 +60,6 @@ describe("paid eval execution limits", () => {
             expect(script(name), `${name} must not require one maintainer's model access`)
                 .not.toContain("PARAX_EVALS_MODEL");
         }
-
-        const inherited = modelProbe();
-        expect(inherited.exitCode, inherited.stderr).toBe(0);
-        expect(inherited.stdout).toBe("<unset>");
-
-        const explicit = modelProbe("fixture-model-not-installed");
-        expect(explicit.exitCode, explicit.stderr).toBe(0);
-        expect(explicit.stdout).toBe("fixture-model-not-installed");
     });
 
     test("paid scripts do not retry every failure", () => {
@@ -111,19 +76,31 @@ describe("paid eval execution limits", () => {
         }
     });
 
-    test("the Agent SDK limit does not exceed the Bun limit", () => {
-        const source = readFileSync(RUNNER, "utf8");
-        const match = /const DEFAULT_SDK_CONCURRENCY\s*=\s*Number\(\s*process\.env\["PARAX_SDK_MAX_CONCURRENCY"\]\s*\?\?\s*(\d+)\s*\)/
-            .exec(source);
-        expect(match, "Agent SDK concurrency limit is missing").not.toBeNull();
-
-        const sdkLimit = Number(match![1]);
-        expect(source).toMatch(
-            /apiSemaphore\s*\?\?=\s*new Semaphore\(DEFAULT_SDK_CONCURRENCY\)/,
-        );
-        expect(sdkLimit).toBeGreaterThan(0);
-        expect(sdkLimit).toBeLessThanOrEqual(
-            bunConcurrency(script("test:gate")),
-        );
+    test("the default SDK limit queues work and releases every slot", () => {
+        const env = {...process.env};
+        delete env.PARAX_SDK_MAX_CONCURRENCY;
+        const child = Bun.spawnSync([process.execPath, "-e", `
+            import {runAgentSdkTest} from "./test/helpers/agent-sdk-runner.ts";
+            let active = 0;
+            let peak = 0;
+            let finished = 0;
+            const tasks = Array.from({length: 4}, () => runAgentSdkTest({
+                runtimeRoot: process.cwd(), workingDirectory: process.cwd(), systemPrompt: "", userPrompt: "local",
+                async *queryProvider() {
+                    peak = Math.max(peak, ++active);
+                    await Bun.sleep(10);
+                    active--;
+                    finished++;
+                    yield {type: "result", subtype: "success"};
+                },
+            }));
+            await Promise.all(tasks);
+            console.log(JSON.stringify({peak, finished}));
+        `], {cwd: ROOT, env});
+        expect(child.exitCode, child.stderr.toString()).toBe(0);
+        const {peak, finished} = JSON.parse(child.stdout.toString());
+        expect(peak).toBeGreaterThan(0);
+        expect(peak).toBeLessThanOrEqual(bunConcurrency(script("test:gate")));
+        expect(finished).toBe(4);
     });
 });

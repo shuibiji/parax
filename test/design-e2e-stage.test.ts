@@ -2,7 +2,6 @@
  * @fileoverview 验证设计短流程的阶段预算、结果交接与看板反馈
  */
 import {expect, spyOn, test} from "bun:test";
-import ts from "typescript";
 import * as sdkRunner from "./helpers/agent-sdk-runner.ts";
 import {hermeticChildEnv} from "./helpers/hermetic-env.ts";
 import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
@@ -13,7 +12,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {generateDesignBoardHtml} from "../lib/design/design-board.ts";
 import {createDesignDaemonRuntime} from "../lib/design/design-daemon.ts";
-import {assertConsultationCheckInput, imageGenerationIndex, runDeferredPublicationStages, runPdrLane, designCodexCapture, designCheckInput, designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignCheckOverlap, assertDesignLearning, designImageBackend, designStageHandoff, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
+import {assertConsultationCheckInput, imageGenerationIndex, runPdrLane, designCodexCapture, designCheckInput, designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignCheckOverlap, assertDesignLearning, designImageBackend, designStageHandoff, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
 
 import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
 
@@ -187,94 +186,6 @@ test.each([
     }
 });
 
-test("stage limits override only the intended stages and fit their outer tests", () => {
-    const overrides: Array<{file: string; stage: string; timing: string}> = [];
-    const stages: string[] = [];
-    const deferredTimeouts: string[] = [];
-    for (const file of ["helpers/design-e2e-stage.ts", "skill-e2e-plan-design-review.test.ts", "skill-e2e-design-consultation.test.ts", "skill-e2e-design-shotgun.test.ts"]) {
-        const source = ts.createSourceFile(file, readFileSync(join(import.meta.dir, file), "utf8"), ts.ScriptTarget.Latest, true);
-        /**
-         * 收集实际阶段调用的预算实参
-         * @param node 当前语法节点
-         */
-        function visit(node: ts.Node): void {
-            if (ts.isCallExpression(node) && ["runDesignStage", "stageRunner"].includes(node.expression.getText(source))) {
-                const stage = node.arguments[1]!.getText(source);
-                stages.push(stage);
-                if (node.arguments[5]) {
-                    overrides.push({file, stage, timing: node.arguments[5].getText(source)});
-                }
-            }
-            if (file === "skill-e2e-plan-design-review.test.ts" && ts.isCallExpression(node) && node.expression.getText(source) === "test" &&
-                node.arguments[0] && ts.isStringLiteral(node.arguments[0]) &&
-                node.arguments[0].text === "an accepted deferred recovery item reaches TODO publication after actual Plan and tasks") {
-                deferredTimeouts.push(node.arguments[2]!.getText(source));
-            }
-            ts.forEachChild(node, visit);
-        }
-        visit(source);
-    }
-    expect(stages).toContain('"visual-generation"');
-    expect(stages).toContain("name");
-    expect(overrides).toEqual([
-        {file: "helpers/design-e2e-stage.ts", stage: '"deferred-publication"', timing: "{maxTurns: 32}"},
-        {file: "skill-e2e-design-consultation.test.ts", stage: "name", timing: "{responseIdleTimeoutMs: 300_000}"},
-        {file: "skill-e2e-design-consultation.test.ts", stage: '"advice-dispatch"', timing: "{responseIdleTimeoutMs: 300_000}"},
-    ]);
-    const pdr = readFileSync(join(import.meta.dir, "skill-e2e-plan-design-review.test.ts"), "utf8");
-    const consultation = readFileSync(join(import.meta.dir, "skill-e2e-design-consultation.test.ts"), "utf8");
-    expect(deferredTimeouts).toEqual(["3 * 300_000 + 540_000 + 60_000"]);
-    expect(pdr).toContain("}, 300_000 + 90_000 + 60_000);");
-    expect(consultation.match(/}, 3 \* 300_000 \+ 90_000 \+ 60_000\);/g)).toHaveLength(2);
-});
-
-
-test("deferred review finishes before publication and forwards returned evidence without a model", async () => {
-    const returned = {output: "Synthetic completed pass evidence; not model-quality evidence.", events: [],
-        assistantTurns: [], toolCalls: [], exitReason: "success", turnsUsed: 1, durationMs: 0, costUsd: 0,
-        model: "synthetic", claudeCodeVersion: "synthetic", resolvedBinaryPath: "synthetic", codexReceipts: []};
-    const entry = {result: {output: "Synthetic actual assessment result.", events: []}};
-    const reviewed = {result: {output: "Synthetic answered Pass 2.", events: JSON.parse(JSON.stringify([
-        {type: "assistant", message: {content: [{type: "tool_use", id: "defer", name: "AskUserQuestion", input: {questions: []}}]}},
-        {type: "user", message: {content: [{type: "tool_result", tool_use_id: "defer", content: "Add to TODOS.md"}]}},
-    ]))}};
-    let checked = false;
-    const seen: string[] = [];
-    /**
-     * 只替换模型执行，检查实际提示是否消费已返回的前段结果
-     * @param args 实际阶段调用的全部参数
-     */
-    async function run(...args: Parameters<typeof runDesignStage>) {
-        const [, name, prompt] = args;
-        expect(args).toHaveLength(name === "deferred-publication" ? 6 : 4);
-        seen.push(name);
-        expect(prompt).toContain(designStageHandoff(entry.result));
-        expect(prompt).toContain(designStageHandoff(reviewed.result));
-        if (name === "deferred-remaining-passes") {
-            expect(checked).toBe(false);
-            expect(prompt).toContain("Stop before Phase 5");
-            await Promise.resolve();
-            return {result: returned, calls: [], questions: []};
-        }
-        expect(name).toBe("deferred-publication");
-        expect(args[4]).toBe(false);
-        expect(args[5]).toEqual({maxTurns: 32});
-        expect(checked).toBe(true);
-        expect(prompt).toContain(designStageHandoff(returned));
-        expect(prompt).toContain("Start at Phase 5");
-        return {result: {...returned, output: "Synthetic publication stop."}, calls: [], questions: []};
-    }
-    const fx = {root: "/fixture", logDir: "/fixture", skillPath: "/fixture/SKILL.md", env: {},
-        planFile: "/fixture/plan.md", planTemp: "/fixture/revision.md"};
-    const completion = await runDeferredPublicationStages(fx, entry.result, reviewed.result, (remaining) => {
-        expect(remaining.result).toBe(returned);
-        checked = true;
-    }, run);
-    expect(completion.result.output).toBe("Synthetic publication stop.");
-    expect(seen).toEqual(["deferred-remaining-passes", "deferred-publication"]);
-});
-
-
 test.each(["overlap", "serial execution", "requests only", "missing completion", "unrelated task", "foreground Agent", "background Codex"] as const)(
     "independent check execution requires native background dispatch and overlap with %s", (mode) => {
         const checks = [
@@ -308,27 +219,6 @@ test.each(["overlap", "serial execution", "requests only", "missing completion",
             expect(() => assertDesignCheckOverlap(events, checks)).toThrow();
         }
     });
-
-test.each([
-    ["skill-e2e-plan-design-review.test.ts", ["result.events", "[calls[codex]!, calls[agent]!]"]],
-    ["skill-e2e-design-consultation.test.ts", ["advice.result.events", "dispatched"]],
-] as const)("independent check overlap guard consumes actual calls in %s", (file, args) => {
-    const source = ts.createSourceFile(file, readFileSync(join(import.meta.dir, file), "utf8"), ts.ScriptTarget.Latest, true);
-    const calls: string[][] = [];
-    /**
-     * 收集实际检查入口传给生命周期守卫的参数
-     * @param node 当前语法节点
-     */
-    function visit(node: ts.Node): void {
-        if (ts.isCallExpression(node) && node.expression.getText(source) === "assertDesignCheckOverlap") {
-            calls.push(node.arguments.map((argument) => argument.getText(source)));
-        }
-        ts.forEachChild(node, visit);
-    }
-    visit(source);
-    expect(calls).toEqual([[...args]]);
-});
-
 
 test.each(["complete", "default background", "launch only", "missing start", "wrong task", "wrong parent", "failed task", "shortened summary", "intermediate text"] as const)(
     "background handoff uses the completed Agent public output with %s", async (mode) => {

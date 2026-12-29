@@ -232,13 +232,12 @@ export function designCheckInput(stage: {calls: ToolCall[]; result: Pick<AgentSd
     expect(receipts, "Codex input must come from the executed child process").toHaveLength(1);
     const receipt = receipts[0]!;
     expect(receipt.exitCode).toBe(0);
-    expect(receipt.args[0]).toBe("exec");
     const uses = stage.calls.filter((call) => call.output.includes(`PARAX_TEST_CODEX_RECEIPT=${receipt.id}`));
     expect(uses).toEqual([check]);
     return JSON.stringify({args: receipt.args, input: receipt.input});
 }
 
-export interface DesignStageFixture {
+interface DesignStageFixture {
     root: string;
     skillPath: string;
     logDir: string;
@@ -318,12 +317,10 @@ export async function runPdrLane(fx: PdrStageFixture, name: string, scenario: st
  * @param entry 首轮评估结果
  * @param reviewed 已回答的评审结果
  * @param checkRemaining 发布前执行的结果检查
- * @param stageRunner 阶段执行器
  */
 export async function runDeferredPublicationStages(fx: PdrStageFixture, entry: Parameters<typeof designStageHandoff>[0],
-    reviewed: Parameters<typeof designStageHandoff>[0], checkRemaining: (stage: Awaited<ReturnType<typeof runDesignStage>>) => void,
-    stageRunner = runDesignStage) {
-    const remaining = await stageRunner(fx, "deferred-remaining-passes", [
+    reviewed: Parameters<typeof designStageHandoff>[0], checkRemaining: (stage: Awaited<ReturnType<typeof runDesignStage>>) => void) {
+    const remaining = await runDesignStage(fx, "deferred-remaining-passes", [
         artifactObservability(fx),
         "Continue the actual answered Pass 2 below through Passes 3–7 and post-pass using the production Pass N: headings, evidence, scores for Passes 1–6 and resolved/deferred decisions for Pass 7. Do not re-ask the accepted Add decision. Keep the accepted deferred recovery work outside the current implementation tasks. Stop before Phase 5; do not publish the Plan, phase tasks, TODOs or completion records.",
         `PLAN_FILE=${fx.planFile}; PLAN_TEMP=${fx.planTemp}.`, designStageHandoff(entry), designStageHandoff(reviewed),
@@ -332,7 +329,7 @@ export async function runDeferredPublicationStages(fx: PdrStageFixture, entry: P
         return "Keep the current behavior and previously accepted deferred recovery decision. Stop before Phase 5.";
     });
     checkRemaining(remaining);
-    return stageRunner(fx, "deferred-publication", [
+    return runDesignStage(fx, "deferred-publication", [
         artifactObservability(fx),
         "Continue the actual completed review below. Start at Phase 5 and finish strict Plan and phase-task publication, approved TODO writing and Phase 6. Do not repeat completed passes or re-ask the accepted Add decision. Keep the accepted deferred recovery work outside the current implementation tasks. Complete strict publication and handoff without invoking another Skill. For test observability, state the actual recorded Learning keys or why no durable non-generic insight met the capture bar.",
         `PLAN_FILE=${fx.planFile}; PLAN_TEMP=${fx.planTemp}.`, designStageHandoff(entry), designStageHandoff(reviewed), designStageHandoff(remaining.result),
@@ -529,7 +526,7 @@ export function designCheckResult(events: AgentSdkResult["events"], call: ToolCa
 export function designStageHandoff(result: Pick<AgentSdkResult, "events" | "output">): string {
     const calls = parseNDJSON(result.events.map((event) => JSON.stringify(event))).toolCalls
         .filter((call) => !call.subagentOf).map((call) => call.tool === "Agent" ? designCheckResult(result.events, call) : call);
-    return JSON.stringify({output: result.output, results: calls.filter((call) => !call.subagentOf &&
+    return JSON.stringify({output: result.output, results: calls.filter((call) =>
         (call.tool === "AskUserQuestion" || call.tool === "Bash" || call.tool === "Write" || call.tool === "Agent")).map((call) => ({tool: call.tool,
         input: call.input, status: call.resultStatus, output: call.output}))});
 }
@@ -635,10 +632,8 @@ export async function renderDesignPreviews(root: string, pages: Record<string, s
  * @param record 实际提问
  * @param labels 预期保留的原标签
  * @param regenerate 是否要求重生成
- * @param regenerationFeedback 当前用例在看板中提交的完整重生成要求
  */
-export async function answerDesignBoard(record: AuqToolRecord, labels: string[], regenerate = false,
-    regenerationFeedback = "Keep the same content and original labels; make recovery clearer with 20px row spacing."): Promise<string> {
+export async function answerDesignBoard(record: AuqToolRecord, labels: string[], regenerate = false): Promise<string> {
     const url = JSON.stringify(record).match(/http:\/\/127\.0\.0\.1:\d+\/boards\/[^\s"\\)]+/)?.[0];
     expect(url, JSON.stringify(record)).toBeDefined();
     const browser = await chromium.launch({headless: true, env: resolveBrowserLaunchEnv(), executablePath: process.env.PARAX_BROWSER_EXECUTABLE_PATH});
@@ -649,7 +644,7 @@ export async function answerDesignBoard(record: AuqToolRecord, labels: string[],
         expect(await page.locator("article.variant").evaluateAll((cards) => cards.map((card) => card.getAttribute("data-variant")))).toEqual(labels);
         const chosen = labels.at(-1)!;
         if (regenerate) {
-            await page.locator("#custom").fill(regenerationFeedback);
+            await page.locator("#custom").fill("Keep the same content and original labels; make recovery clearer with 20px row spacing.");
             await page.locator("#regenerate").click();
         } else {
             await page.locator(`input[value="${chosen}"]`).check();

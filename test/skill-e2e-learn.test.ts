@@ -8,7 +8,8 @@ import {join} from "node:path";
 import {createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, recordEval, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {continueCapturedSession, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {continueCapturedSession} from "./helpers/agent-sdk-runner.ts";
+import {readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
 
 import {successfulLearningCalls} from "./helpers/support-e2e-cases.ts";

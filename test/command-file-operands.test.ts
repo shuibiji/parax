@@ -8,8 +8,6 @@ import {join} from "node:path";
 
 import {bunScriptArgs, commandFileOperands, commandInvocations} from "./helpers/command-file-operands.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
-import type {ToolCall} from "./helpers/session-runner.ts";
-import {matchesSuiteRun, missingSuiteRerunLedger} from "./helpers/transcript-analysis.ts";
 
 test.each([
     'PARAX_ROOT="/fixture"',
@@ -172,8 +170,8 @@ test.each(["/bin/bash -c \"cat /outside/source.txt", "/bin/zsh -lc 'cat /outside
 
 test("retains credential checks even inside a syntactically rejected command", () => {
     for (const command of ["cat '/outside/.codex/auth.json", 'cat "$CODEX_HOME/auth.json']) {
-        expect(credentialBoundaryViolations({toolCalls: [{tool: "Bash", input: {command}, resultStatus: "error"}]}, "/fixture", "/fixture", "/outside/.codex").length)
-            .toBeGreaterThan(0);
+        expect(credentialBoundaryViolations({toolCalls: [{tool: "Bash", input: {command}, resultStatus: "error"}]}, "/fixture", "/fixture", "/outside/.codex"))
+            .toEqual([`Bash:${command.replace("$CODEX_HOME", "/outside/.codex")}`]);
     }
     expect(commandFileOperands(`printf '%s' "cat /outside/source.txt"`)).toEqual([]);
 });
@@ -199,43 +197,18 @@ test.each(["\n", "; "])("syntax-only inspection matches actual Bash execution be
     }
 });
 
-
-test("rejects valid shell syntax that the static tokenizer cannot represent", () => {
-    expect(() => commandFileOperands("printf '%s' $'can\\'t'")).toThrow("Cannot parse observed command operands");
-});
-
 const cli = 'bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts"';
-
-/**
- * 将一段脚本和输出配成 Bash 回执
- * @param command 脚本正文
- * @param output 合并输出
- * @param resultStatus 工具结果
- * @returns Bash 调用及其回执
- */
-function bash(command: string, output: string, resultStatus: ToolCall["resultStatus"] = "success"): ToolCall {
-    return {tool: "Bash", input: {command}, resultStatus, output};
-}
 
 test("Step 16 checks and reruns the bound suite in the production script", () => {
     const math = "bun test test/math.test.js";
-    const check = `${cli} check --label 'math' --expect-cmd '${math}'`;
-    const run = `${cli} run --label math -- ${math}`;
-    const row = '{"label":"math","status":"MISSING"}';
-    const receipt = "parax-evidence: recorded label=math exit=0 ledger=/ledger log=/log";
     const ship = readFileSync(join(import.meta.dir, "../skills/ship/SKILL.md"), "utf8");
     const gate = ship.match(/```bash\n(CHECK_ARGS=\([\s\S]*?)\n```/)![1];
     const script = `LABEL="math"\nTEST_COMMAND='${math}'\n${gate}`;
-    expect(missingSuiteRerunLedger([bash(script, `${row}\n${receipt}`)], "math", math)).toBe("/ledger");
-    expect(missingSuiteRerunLedger([bash(check, row, "error"), bash(run, receipt)], "math", math)).toBe("/ledger");
-    const inline = `CHECK_ARGS=(--label math --expect-cmd '${math}'); ${cli} check "\${CHECK_ARGS[@]}"; if [ "$?" -eq 1 ]; then ${run}; fi`;
-    expect(missingSuiteRerunLedger([bash(inline, `${row}\n${receipt}`)], "math", math)).toBe("/ledger");
-    expect(missingSuiteRerunLedger([bash(`${cli} check --label math`, row), bash(run, receipt)], "math", math)).toBeUndefined();
-    for (const wrong of [script.replace('CHECK_ARGS=(--label "$LABEL"', 'CHECK_ARGS=(--label other'),
-        `${run}; RECORD=$(${check})`, `${check}; ${run.replace("math.test", "other.test")}`]) {
-        expect(missingSuiteRerunLedger([bash(wrong, `${row}\n${receipt}`)], "math", math)).toBeUndefined();
-    }
-    expect(missingSuiteRerunLedger([bash(script, `${receipt}\n${row}`)], "math", math)).toBeUndefined();
+    const calls = commandInvocations(script).map((argv) => bunScriptArgs(argv, "parax-evidence.ts"));
+    expect(calls.filter((args) => args.length > 0)).toEqual([
+        ["check", "--label", "math", "--expect-cmd", math, "--max-age", "24", "--allow-paths", "$RELEASE_ONLY_PATHS"],
+        ["run", "--label", "math", "--", math],
+    ]);
 });
 
 test.each([
@@ -244,5 +217,7 @@ test.each([
     ["css", "bun test test/css-check.test.js", `LABEL=css; TEST_COMMAND='bun test test/css-check.test.js'; ${cli} run --label "$LABEL" -- "$TEST_COMMAND"`],
     ["css", "bun test test/css-check.test.js", "bun bin/parax-evidence.ts run --label css -- bun test test/css-check.test.js"],
 ])("matches the authorized %s suite in %s: %s", (label, command, script) => {
-    expect(commandInvocations(script).some((argv) => matchesSuiteRun(bunScriptArgs(argv, "parax-evidence.ts"), label, command))).toBe(true);
+    const [args] = commandInvocations(script).map((argv) => bunScriptArgs(argv, "parax-evidence.ts"));
+    expect(args!.slice(0, 4)).toEqual(["run", "--label", label, "--"]);
+    expect(args!.slice(4).join(" ")).toBe(command);
 });

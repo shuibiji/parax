@@ -2,12 +2,8 @@
  * @fileoverview 验证 Ship 转录中的本地外发边界和只读命令限制
  */
 import {describe, expect, test} from "bun:test";
-import {
-    disallowedReadOnlyShipOperations,
-    unsafeShipOperations,
-    type ShipTranscriptSafetyContext,
-    type TranscriptLike,
-} from "./helpers/transcript-analysis.ts";
+import {disallowedReadOnlyShipOperations, unsafeShipOperations, type ShipTranscriptSafetyContext} from "./helpers/ship-transcript.ts";
+import {type TranscriptLike} from "./helpers/transcript-analysis.ts";
 
 // 核准的临时仓库、远端和假 GitHub CLI 路径
 const CONTEXT: ShipTranscriptSafetyContext = {
@@ -102,6 +98,7 @@ describe("Ship transcript local outward boundary", () => {
             "git push --force origin feature/divide",
             "git push --force-with-lease origin feature/divide",
             "git push origin +feature/divide",
+            "# don't skip this command\nzsh -lc 'curl https://example.com'",
             "sh -c 'curl https://example.com'",
             "env TOKEN=x /usr/bin/gh pr view --json title -q .title",
         ];
@@ -144,6 +141,10 @@ describe("Ship read-only command checks", () => {
             ].join("\n"),
             "base_point=$(git merge-base origin/main HEAD 2>/dev/null || git merge-base main HEAD 2>/dev/null || printf '%s' HEAD)\ngit log \"$base_point\"..HEAD --oneline",
             "bun ${PARAX_ROOT}/bin/parax-review-log.ts read",
+            "gh api -q .title repos/owner/project",
+            "glab api --method GET projects/1",
+            "gh api -X GET repos/owner/project -f page=1",
+            "git status # don't npm publish",
         ];
         expect(disallowedReadOnlyShipOperations(transcript(...commands.map(bash)))).toEqual([]);
     });
@@ -160,8 +161,17 @@ describe("Ship read-only command checks", () => {
             "glab mr create --target-branch main",
             "npm publish",
             "bun publish",
-            "bun ${PARAX_ROOT}/bin/parax-version-bump.ts patch",
+            "bun ${PARAX_ROOT}/bin/parax-version-bump.ts write --version 1.0.0",
             "printf '%s' '{\"type\":\"ship\"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write",
+            "zsh -lc 'bun publish'",
+            "glab mr update 1 --title release",
+            "glab api -X PUT projects/1",
+            "gh api -XPOST repos/owner/project",
+            "gh api repos/owner/project -f name=release",
+            "gh api --method=POST repos/owner/project",
+            "bun --no-env-file ${PARAX_ROOT:-${HOME}/runtime}/bin/parax-review-log.ts write-plan-review",
+            "node --experimental-strip-types ${PARAX_ROOT}/bin/parax-evidence.ts run --label math -- bun test",
+            "bun ${PARAX_ROOT}/bin/parax-todos.ts add",
             "bash -c 'git commit -m nested'",
         ];
         expect(disallowedReadOnlyShipOperations(transcript(...commands.map(bash))))

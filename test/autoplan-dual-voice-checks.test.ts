@@ -9,7 +9,7 @@ import {genPlanningVoicePass} from "../scripts/resolvers/gen-planning-voice-prot
 import {genReviewAdversarialStep} from "../scripts/resolvers/gen-review-adversarial-step.ts";
 import {
     PHASE1_PROBES,
-    PHASE2_PROBES,
+    ENGINEERING_PROBES,
     asymmetricPromptContract,
     asymmetricVoicePromptPairs,
     claudeProductRoot,
@@ -122,7 +122,7 @@ describe("autoplan dual-voice checks", () => {
             join(REPO, "skills", "autoplan", "SKILL.md"),
             "utf8",
         );
-        for (const probe of [...PHASE1_PROBES, ...PHASE2_PROBES]) {
+        for (const probe of [...PHASE1_PROBES, ...ENGINEERING_PROBES]) {
             expect(skill).toContain(probe);
         }
     });

@@ -17,8 +17,52 @@ import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {configurePlanning, evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
-import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
-import {missingFocusedRequiredReads, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {mainSessionCalls, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+
+/**
+ * 聚焦文件中的生产分段
+ */
+interface FocusedReadSource {
+    path: string;
+    body: string;
+}
+
+/**
+ * 提取未进入聚焦读取的必需生产分段
+ * @param result 代理转录
+ * @param focusedPath 聚焦文件路径
+ * @param focusedBody 聚焦文件正文
+ * @param requiredSources 必需生产分段
+ * @returns 未读取或未逐字内联的分段文件名
+ */
+function missingFocusedRequiredReads(
+    result: SkillRunResult,
+    focusedPath: string,
+    focusedBody: string,
+    requiredSources: readonly FocusedReadSource[],
+): string[] {
+    const ranges = mainSessionCalls(result)
+        .filter(call => call.tool === "Read" && call.resultStatus === "success" && call.input.file_path === focusedPath)
+        .map(({input}) => ({start: Math.max(1, Number(input.offset ?? 1)), limit: Number(input.limit ?? 2000)}))
+        .sort((a, b) => a.start - b.start);
+    return requiredSources.filter(source => {
+        const excerpt = `<!-- Source excerpt: ${source.path} -->\n${source.body}`;
+        const offset = focusedBody.indexOf(excerpt);
+        if (offset < 0) {
+            return true;
+        }
+        // 允许分次读取，但中间缺行的片段仍算漏读
+        let next = focusedBody.slice(0, offset).split("\n").length;
+        const end = next + excerpt.trimEnd().split("\n").length;
+        for (const {start, limit} of ranges) {
+            if (start > next) {
+                break;
+            }
+            next = Math.max(next, start + limit);
+        }
+        return next < end;
+    }).map(source => basename(source.path));
+}
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -330,7 +374,9 @@ function checkScenario(item: ReturnType<typeof finalizedRuns>[number]): void {
  */
 function missingFocusedQaReads(execution: Execution): string[] {
     const skill = execution.skill;
-    const required = new Set(CARVE_GUARDS[skill]!.requiredReads);
+    const required = new Set(skill === "qa"
+        ? ["intake.md", "execute-and-evidence.md", "repair-and-regression.md", "report-and-todos.md"]
+        : ["intake.md", "execute-and-report.md"]);
     const sources = QA_APPEND_PATHS[skill]
         .filter((path) => required.has(path.split("/").at(-1)!))
         .map((path) => ({path, body: readFileSync(join(ROOT, path), "utf8")}));

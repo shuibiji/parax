@@ -62,6 +62,7 @@ export function setupSkillFixture(options: {
         return targetSkillDir;
     };
 
+    const stagedPaths = ["skills"];
     const targetSkillDir = copySkill(options.skillName);
     if (options.skillStartHeading) {
         // 仅保留当前场景会执行的生成后 Skill 正文
@@ -84,9 +85,6 @@ export function setupSkillFixture(options: {
         const targetSkill = join(targetSkillDir, "SKILL.md");
         const excerpts = options.skillAppendPaths!.map((relativePath) => {
             const source = join(options.repoRoot, relativePath);
-            if (!existsSync(source)) {
-                throw new Error(`Cannot append missing Skill source: ${source}`);
-            }
             return `<!-- Source excerpt: ${relativePath} -->\n${readFileSync(source, "utf8")}`;
         });
         writeFileSync(
@@ -110,12 +108,14 @@ export function setupSkillFixture(options: {
         const dst = join(root, relativePath);
         mkdirSync(dirname(dst), {recursive: true});
         cpSync(source, dst, {recursive: true});
+        stagedPaths.push(relativePath);
     }
 
     for (const [relativePath, content] of Object.entries(options.fixtures ?? {})) {
         const path = join(root, relativePath);
         mkdirSync(dirname(path), {recursive: true});
         writeFileSync(path, content);
+        stagedPaths.push(relativePath);
     }
 
     /**
@@ -128,7 +128,7 @@ export function setupSkillFixture(options: {
     git("init", "-b", "main");
     git("config", "user.email", "e2e@parax.test");
     git("config", "user.name", "parax e2e");
-    git("add", ".");
+    git("add", "--", ...stagedPaths);
     git("commit", "-m", "fixture");
 
     // 转录目录保留在夹具根之外供失败后检查
@@ -145,6 +145,20 @@ export function setupSkillFixture(options: {
          */
         cleanup: () => rmSync(root, {recursive: true, force: true}),
     };
+}
+
+/**
+ * 用夹具中的配置命令设置当前用户的偏好
+ * @param root 运行时根目录
+ * @param settings 要设置的键值对
+ * @param env 夹具的用户目录和状态目录
+ */
+export function seedConfig(root: string, settings: Record<string, string>, env: NodeJS.ProcessEnv = {}) {
+    for (const [key, value] of Object.entries(settings)) {
+        execFileSync(process.execPath, [join(root, "bin/parax-config.ts"), "set", key, value], {
+            cwd: root, env: {...process.env, HOME: root, PARAX_STATE_ROOT: join(root, ".parax"), ...env},
+        });
+    }
 }
 
 /**
@@ -166,7 +180,7 @@ export function configurePlanning(state: string, reviews: "enabled" | "disabled"
  */
 export function publishedPlans(cwd: string, state = join(cwd, ".parax")): string[] {
     const output = execFileSync(process.execPath, [join(import.meta.dir, "../../bin/parax-plan.ts"), "list"], {
-        cwd, env: {...process.env, HOME: dirname(state), PARAX_STATE_ROOT: state}, encoding: "utf8",
+        cwd, env: {...process.env, HOME: dirname(state), PARAX_STATE_ROOT: state, PARAX_PROJECT_SLUG: ""}, encoding: "utf8",
     });
     return [...output.matchAll(/^PLAN_CANDIDATE=(.+)$/gm)].map((match) => match[1]!);
 }
@@ -183,14 +197,14 @@ function paidEvalsRequested(): boolean {
 
 /**
  * 判断指定评测层级是否启用
- * @param tier 可选评测层级
+ * @param tier 评测层级
  * @returns 是否启用
  */
-export function evalsEnabled(tier?: EvalsTier): boolean {
+export function evalsEnabled(tier: EvalsTier): boolean {
     if (!paidEvalsRequested()) {
         return false;
     }
-    if (!tier || process.env["PARAX_EVALS_ALL"] === "1") {
+    if (process.env["PARAX_EVALS_ALL"] === "1") {
         return true;
     }
     const selected = process.env["PARAX_EVALS_TIER"];

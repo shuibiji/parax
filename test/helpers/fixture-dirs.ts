@@ -1,7 +1,7 @@
 /**
  * @fileoverview 准备隔离的发布归档与本地下载站点
  */
-import {cpSync, existsSync, mkdirSync, readFileSync} from "node:fs";
+import {cpSync, existsSync, mkdirSync, readFileSync, rmSync} from "node:fs";
 import {packRelease} from "../../scripts/pack-release.ts";
 import manifest from "../../package.json";
 import {tmpdir} from "node:os";
@@ -41,6 +41,7 @@ export function packFixture(dist: string, env: NodeJS.ProcessEnv): string {
 export function releaseServer(root: string) {
     mkdirSync(root, {recursive: true});
     const ready = join(root, "server-url");
+    rmSync(ready, {force: true});
     const child = Bun.spawn([process.execPath, "-e", `
         import {appendFileSync, renameSync, writeFileSync} from "node:fs";
         import {join, basename} from "node:path";
@@ -57,5 +58,18 @@ export function releaseServer(root: string) {
     while (!existsSync(ready) && Date.now() < deadline) {
         Bun.sleepSync(5);
     }
-    return {baseUrl: readFileSync(ready, "utf8"), stop: () => child.kill()};
+    if (!existsSync(ready)) {
+        child.kill();
+        throw new Error("Local release server did not start within 5 seconds");
+    }
+    return {
+        baseUrl: readFileSync(ready, "utf8"),
+        /**
+         * 停止本地服务并等待子进程退出
+         */
+        stop() {
+            child.kill();
+            return child.exited;
+        },
+    };
 }

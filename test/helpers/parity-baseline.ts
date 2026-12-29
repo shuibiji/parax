@@ -8,7 +8,7 @@ import {extractNameAndDescription} from "../../scripts/host-docs.ts";
 /**
  * 单个 Skill 的基线条目
  */
-export interface SkillBaselineEntry {
+interface SkillBaselineEntry {
     skill: string;
     skeletonBytes: number;
     unionBytes: number;
@@ -22,9 +22,6 @@ export interface SkillBaselineEntry {
  */
 export interface ParityBaseline {
     tag: string;
-    capturedAt: string;
-    totalSkills: number;
-    totalCorpusBytes: number;
     skills: Record<string, SkillBaselineEntry>;
 }
 
@@ -48,7 +45,7 @@ export function discoverSkills(root: string): string[] {
  * @param skill Skill 名称
  * @returns 比对正文和尺寸
  */
-export function readSkillForParity(root: string, skill: string): {
+function readSkillForParity(root: string, skill: string): {
     text: string;
     unionBytes: number;
     skeletonBytes: number;
@@ -81,12 +78,9 @@ export function readSkillForParity(root: string, skill: string): {
  */
 export function captureBaseline(root: string, tag: string): ParityBaseline {
     const skills: Record<string, SkillBaselineEntry> = {};
-    let totalCorpusBytes = 0;
     for (const skill of discoverSkills(root)) {
         const {text, unionBytes, skeletonBytes, sectioned} = readSkillForParity(root, skill);
-        const {description} = extractNameAndDescription(
-            readFileSync(join(root, "skills", skill, "SKILL.md"), "utf8"),
-        );
+        const {description} = extractNameAndDescription(text);
         skills[skill] = {
             skill,
             skeletonBytes,
@@ -95,13 +89,9 @@ export function captureBaseline(root: string, tag: string): ParityBaseline {
             descriptionBytes: Buffer.byteLength(description, "utf8"),
             sectioned,
         };
-        totalCorpusBytes += unionBytes;
     }
     return {
         tag,
-        capturedAt: new Date().toISOString(),
-        totalSkills: Object.keys(skills).length,
-        totalCorpusBytes,
         skills,
     };
 }
@@ -120,8 +110,7 @@ export interface ParityInvariant {
 /**
  * 单个 Skill 的基线检查结果
  */
-export interface ParityCheckResult {
-    skill: string;
+interface ParityCheckResult {
     failures: string[];
 }
 
@@ -143,7 +132,6 @@ export function checkSkillParity(
         read = readSkillForParity(root, invariant.skill);
     } catch (error) {
         return {
-            skill: invariant.skill,
             failures: [`Cannot read Skill product: ${(error as Error).message}`],
         };
     }
@@ -181,5 +169,5 @@ export function checkSkillParity(
             failures.push(`Required heading is missing: "${heading}"`);
         }
     }
-    return {skill: invariant.skill, failures};
+    return {failures};
 }

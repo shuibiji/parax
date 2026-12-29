@@ -73,9 +73,6 @@ describe("complete Ship split-root fixture", () => {
         expect(value.env.GIT_ALLOW_PROTOCOL).toBe("file");
         expect(value.env.GIT_TERMINAL_PROMPT).toBe("0");
         expect(value.env.PATH?.split(delimiter)[0]).toBe(value.toolRoot);
-        expect(value.sandboxAllowWrite).not.toContain(value.root);
-        expect(value.sandboxAllowWrite).not.toContain(value.runtimeRoot);
-        expect(value.sandboxAllowWrite).not.toContain(value.toolRoot);
         expect(statSync(value.runtimeRoot).mode & 0o222).toBe(0);
         expect(statSync(value.toolRoot).mode & 0o222).toBe(0);
         expect(existsSync(join(value.claudeConfigRoot, ".credentials.json"))).toBe(false);

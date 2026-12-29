@@ -224,11 +224,28 @@ describe("paid test selection by changed files", () => {
         }
     });
 
+    test("selects only the six Ship transcript consumers", () => {
+        const selected = selectTests(["test/helpers/ship-transcript.ts"]).selected;
+        expect(selected.sort()).toEqual([
+            "pipeline-handoffs", "ship-complete", "ship-interruption-recovery", "ship-ledger-recovery",
+            "ship-mode-routing", "ship-outward",
+        ].map((name) => `test/skill-e2e-${name}.test.ts`));
+        expect(selected).not.toContain("test/skill-e2e-ship-subagent-steps.test.ts");
+    });
+
+    test("keeps QA on shared transcript analysis and drops the four detached suites", () => {
+        const selected = selectTests(["test/helpers/transcript-analysis.ts"]).selected;
+        expect(selected).toContain("test/skill-e2e-qa.test.ts");
+        for (const name of ["case-review", "design-review-lite", "ship-ledger-recovery", "planning-question-contract"]) {
+            expect(selected).not.toContain(`test/skill-e2e-${name}.test.ts`);
+        }
+    });
+
     test("selects Plan Review recovery for checkout and finalization changes but not Ship steps", () => {
         const suite = "test/skill-e2e-plan-review-interruption-recovery.test.ts";
         expect(selectTests(["test/helpers/checkout-state.ts"]).selected).toContain(suite);
         expect(selectTests(["test/helpers/e2e-finalization.ts"]).selected).toContain(suite);
-        expect(selectTests(["test/helpers/ship-subagent-steps.ts"]).selected).not.toContain(suite);
+        expect(selectTests(["test/helpers/ship-outward.ts"]).selected).not.toContain(suite);
     });
 
     test("selects the direct consumers of each learning generator", () => {

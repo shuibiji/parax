@@ -12,10 +12,70 @@ import {genPlanIndependentReview} from "../scripts/resolvers/gen-plan-independen
 import {genReviewParallelChecklists} from "../scripts/resolvers/gen-review-parallel-checklists.ts";
 import {genShipSubagentProtocol} from "../scripts/resolvers/gen-ship-subagent-protocol.ts";
 import type {BuildContext} from "../scripts/resolvers";
-import {
-    claudeAgentSyntaxViolations,
-    generatedCodexSkillDocuments,
-} from "./helpers/codex-agent-contract.ts";
+import {templateDirectories} from "../scripts/gen-llms-txt.ts";
+import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
+
+/**
+ * 生成后的 Skill 文档
+ */
+interface GeneratedSkillDocument {
+    skill: string;
+    body: string;
+}
+
+/**
+ * Claude 代理语法违规位置
+ */
+interface AgentSyntaxViolation {
+    kind: string;
+    line: number;
+    match: string;
+}
+
+// Claude 宿主专用的代理调用语法
+const CLAUDE_AGENT_SYNTAX = [
+    {kind: "agent-tool", pattern: /\bAgent tool\b/gi},
+    {kind: "subagent-type", pattern: /\bsubagent_type\b/g},
+    {kind: "agent-type", pattern: /\bagent_type\b/g},
+    {kind: "worktree-isolation", pattern: /\bisolation\s*:\s*["']worktree["']/g},
+    {kind: "background-parameter", pattern: /\brun_in_background\b/g},
+    {kind: "call-agent", pattern: /\bcall an Agent\b/gi},
+    {kind: "claude-subagent", pattern: /\bClaude sub-?agent\b/gi},
+] as const;
+
+/**
+ * 生成全部受支持的 Codex Skill 文档
+ * @param root 仓库根目录
+ * @returns 按名称排序的 Skill 文档
+ */
+function generatedCodexSkillDocuments(root: string): GeneratedSkillDocument[] {
+    const host = getHostConfig("codex");
+    return templateDirectories(root).map((skill) => {
+        const tmplPath = join(root, "skills", skill, "SKILL.md.tmpl");
+        const generated = buildExternalSkill(host, skill, tmplPath, root);
+        return {skill, body: generated.files[0]!.content};
+    });
+}
+
+/**
+ * 查找文档中的 Claude 代理专用语法
+ * @param body Skill 文档正文
+ * @returns 按行号排序的违规位置
+ */
+function claudeAgentSyntaxViolations(body: string): AgentSyntaxViolation[] {
+    const violations: AgentSyntaxViolation[] = [];
+    for (const rule of CLAUDE_AGENT_SYNTAX) {
+        for (const match of body.matchAll(rule.pattern)) {
+            const offset = match.index;
+            violations.push({
+                kind: rule.kind,
+                line: body.slice(0, offset).split("\n").length,
+                match: match[0],
+            });
+        }
+    }
+    return violations.sort((a, b) => a.line - b.line || a.kind.localeCompare(b.kind));
+}
 
 const ROOT = join(import.meta.dir, "..");
 const DOCUMENTS = generatedCodexSkillDocuments(ROOT);
@@ -139,35 +199,6 @@ describe("Codex generated skills use the native agent protocol", () => {
             expect(document).not.toContain("hooks/claude");
             expect(document).not.toContain("hooks/hooks.json");
         }
-    });
-
-    test("Agent Skills standard names are not treated as Claude tool calls", () => {
-        expect(claudeAgentSyntaxViolations([
-            "Follows the Agent Skills standard.",
-            "See agentskills.io/specification.",
-        ].join("\n"))).toEqual([]);
-    });
-
-    test("detects every forbidden Claude parameter", () => {
-        const bad = [
-            "Use the Agent tool.",
-            '`subagent_type: "general-purpose"`',
-            '`agent_type: "general-purpose"`',
-            '`isolation: "worktree"`',
-            "Set run_in_background to false.",
-            "Do not call an Agent here.",
-            "Use a Claude sub-agent.",
-        ];
-        const found = bad.flatMap((line) => claudeAgentSyntaxViolations(line));
-        expect(found.map((item) => item.kind).sort()).toEqual([
-            "agent-tool",
-            "subagent-type",
-            "agent-type",
-            "worktree-isolation",
-            "background-parameter",
-            "call-agent",
-            "claude-subagent",
-        ].sort());
     });
 
     test("ship dispatches and waits for both independent audits with fresh context", () => {

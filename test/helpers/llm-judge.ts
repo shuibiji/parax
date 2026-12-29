@@ -8,7 +8,7 @@ import type {QueryProvider, RunAgentSdkOptions} from "./agent-sdk-runner.ts";
  * @param prompt 模型题面
  * @returns 模型回复
  */
-export type JudgeCaller = (prompt: string) => Promise<string>;
+type JudgeCaller = (prompt: string) => Promise<string>;
 
 /**
  * 创建使用 Agent SDK 的模型题面调用函数
@@ -47,7 +47,7 @@ export async function makeAgentSdkCaller(opts: {
         }
         if (opts.outputFormat !== undefined) {
             const terminal = r.events.findLast((event) => event.type === "result");
-            if (terminal?.type !== "result" || terminal.subtype !== "success" || terminal.structured_output === undefined) {
+            if (!terminal || terminal.subtype !== "success" || terminal.structured_output === undefined) {
                 throw new Error("Judge completed without the requested structured output");
             }
             return JSON.stringify(terminal.structured_output);
@@ -72,7 +72,7 @@ export const ARTIFACT_QUALITY_OUTPUT_FORMAT: NonNullable<RunAgentSdkOptions["out
     },
 };
 
-export interface ArtifactQualityScore {
+interface ArtifactQualityScore {
     passed: boolean;
     score: number;
     issues: string[];
@@ -85,7 +85,7 @@ export interface ArtifactQualityScore {
  * @param options 产物类型、预期合同和正文
  * @returns 模型题面
  */
-export function buildArtifactQualityPrompt(options: {
+function buildArtifactQualityPrompt(options: {
     artifactKind: string;
     intendedContract: string;
     artifact: string;
@@ -120,7 +120,7 @@ Set passed=true only for score 4 or 5.`;
  * @param text 模型回复
  * @returns 可解析的产物质量评分
  */
-export function parseArtifactQualityReply(text: string): Omit<ArtifactQualityScore, "calledModel"> | undefined {
+function parseArtifactQualityReply(text: string): Omit<ArtifactQualityScore, "calledModel"> | undefined {
     const match = /\{[\s\S]*\}/.exec(text);
     if (!match) {
         return undefined;
@@ -188,8 +188,6 @@ export async function judgeArtifactQuality(
     }
 }
 
-// 写作内容对预期清单的覆盖完整性评分
-
 /**
  * 覆盖完整性清单项
  */
@@ -198,7 +196,7 @@ export interface CoverageItem {
     text: string;
 }
 
-export interface CoverageScore {
+interface CoverageScore {
     // 已覆盖的清单编号
     covered: string[];
     // 遗漏的清单编号
@@ -224,7 +222,7 @@ const defuse = (text: string): string =>
  * @param text 被评正文
  * @returns 模型题面
  */
-export function buildCoveragePrompt(items: readonly CoverageItem[], text: string): string {
+function buildCoveragePrompt(items: readonly CoverageItem[], text: string): string {
     return `Decide which of the items below are represented in the write-up.
 
 An item counts as COVERED if the write-up describes the same change, **even if the
@@ -258,7 +256,7 @@ Rules:
  * @param items 预期清单
  * @returns 可解析的覆盖结果
  */
-export function parseCoverageReply(
+function parseCoverageReply(
     text: string,
     items: readonly CoverageItem[],
 ): Omit<CoverageScore, "calledModel"> | undefined {

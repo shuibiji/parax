@@ -8,11 +8,10 @@ import {dirname, join} from "node:path";
 import {currentConfigMenuSpecs} from "../lib/config/store.ts";
 import {withParaxDbReadOnly} from "../lib/db";
 import {readUserConfig} from "../lib/config/settings";
-import {seedConfig} from "./helpers/support-e2e-cases.ts";
 import {claudeRuntimePaths} from "../scripts/host-docs.ts";
 import {passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
-import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {seedConfig, evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {parseNDJSON} from "./helpers/session-runner.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -76,7 +75,7 @@ async function session(action: "save" | "cancel" | "pending") {
         const result = await runAgentSdkTest({
             systemPrompt: {type: "preset", preset: "claude_code"},
             userPrompt: action === "pending" ? "Use /parax:config." : "Use /parax:config update_check.",
-            workingDirectory: fx.root, runtimeRoot: fx.root, model: evalsModel(), env, extraAllow: ["ANTHROPIC_MODEL"],
+            workingDirectory: fx.root, runtimeRoot: fx.root, model: evalsModel(), env,
             settingSources: ["user"], allowedTools: ["Skill", "Bash", "AskUserQuestion"],
             maxTurns: 14,
             ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),

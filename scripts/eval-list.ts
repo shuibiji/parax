@@ -21,7 +21,7 @@ interface Args {
  * @param argv 命令行参数
  * @returns 分支档位和数量限制
  */
-export function parseListArgs(argv: readonly string[]): Args {
+function parseListArgs(argv: readonly string[]): Args {
     const output: Args = {branch: null, tier: null, limit: 20};
     for (let index = 0; index < argv.length; index++) {
         const next = argv[index + 1];
@@ -111,7 +111,7 @@ export function loadRuns(dir: string, filter: Partial<Args> = {}): RunSummary[] 
  * @param filtered 是否带有筛选条件
  * @returns 终端表格
  */
-export function formatRuns(runs: readonly RunSummary[], limit: number, filtered = false): string {
+function formatRuns(runs: readonly RunSummary[], limit: number, filtered = false): string {
     if (runs.length === 0) {
         return filtered
             ? "No matching paid eval runs."

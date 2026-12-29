@@ -19,7 +19,7 @@ import {
     type CompleteShipFixture,
 } from "./helpers/complete-ship-fixture.ts";
 import {runSkill} from "./helpers/session-runner.ts";
-import {lastShipVerify} from "./helpers/transcript-analysis.ts";
+import {lastShipVerify} from "./helpers/ship-transcript.ts";
 import {assertShipCaseQa, assertShipOutwardOperations, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
 
 const ROOT = join(import.meta.dir, "..");

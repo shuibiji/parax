@@ -28,7 +28,7 @@ describeE2E("standalone Design Review browser audit", () => {
             const result = await runDesignCapture({
                 prompt: `Automated /design-review browser audit stage. Read ${fx.skillPath} and its indexed audit-and-fix.md section in full. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The running page is ${url}. The production report at ${report.reportPath} was created with the confirmed report-only single-page Scope. This is an isolated Phase 3–5 capture; Phase 1/2 are not in this report, so do not claim a complete audit. Use the actual production Browser to navigate the running URL and take separate screenshots at 375, 768 and 1280 under this report directory, inspect the DOM and the Pay now action, its actual height, keyboard behavior, Console and network. Read actual screenshot pixels. Record a finding with the saved and displayed per-page annotated screenshot if the button target really measures below 44px; write the applicable Interaction Flows and Cross-Page Consistency sections through the production CLI, then strictly read back the real report. Stop before Phase 6: do not write baseline or final scores, edit the page, assign fix outcomes, run the independent source check, finalize the report, update TODOs or claim a complete Review.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
-                allowedTools: ["Read", "Bash", "Write"], availableTools: ["Read", "Bash", "Write"],
+                allowedTools: ["Read", "Bash", "Write"],
                 disallowedTools: ["Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 42, timeout: 660_000, model: evalsModel(),
                 testName: "review-browser-audit", logDir: fx.logDir,

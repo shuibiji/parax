@@ -8,7 +8,7 @@ import {spawnSync} from "node:child_process";
 /**
  * 工作区路径的类型、权限和内容
  */
-export interface CheckoutFileSnapshot {
+interface CheckoutFileSnapshot {
     path: string;
     kind: "file" | "symlink" | "other" | "missing";
     mode?: number;
@@ -20,7 +20,7 @@ export interface CheckoutFileSnapshot {
 /**
  * Git 引用、索引和工作区文件快照
  */
-export interface CheckoutStateSnapshot {
+interface CheckoutStateSnapshot {
     head: string;
     symbolicHead: string;
     refs: string;

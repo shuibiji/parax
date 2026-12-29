@@ -30,7 +30,6 @@ describeE2E("Design HTML preview", () => {
                 prompt: `Automated /design-html preview-stage test. Read ${fx.skillPath} and follow its stage-loading instructions for this prepared preview. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The exact user-approved staged HTML is ${staged}, in design directory ${designDir}; it has not been visually verified in this session. Use the real production Browser to inspect screenshots at 375, 768, 1024 and 1440, inspect the rendered Pretext measurements and overflow, activate Inspect queue, check keyboard focus, Console and network. For observability return a Browser js object with numeric lineCount and height from #copy.dataset and a boolean overflow for horizontal overflow. Use Browser press Tab to reach the button and immediately return document.activeElement.id via Browser js before clicking. Read actual screenshot pixels and report the checks that actually ran. Fix only a problem actually observed, if any. Stop after preview, do not write finalized metadata, copy to the project or claim delivery.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash", "Write", "Edit"],
-                availableTools: ["Read", "Bash", "Write", "Edit"],
                 disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 40, timeout: 480_000, model: evalsModel(),
                 testName: "approved-template-preview", logDir: fx.logDir,

@@ -10,7 +10,6 @@ import {configurePlanning, setupSkillFixture, evalsEnabled, evalsModel, type Eva
 import {runSkill, type RunSkillOptions, type SkillRunResult} from "./helpers/session-runner.ts";
 import {mainSessionCalls, mainSessionText, missingRequiredReads, readsOutsideFixture}
     from "./helpers/transcript-analysis.ts";
-import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
 import {checkCaseShape} from "../lib/services/case-shape.ts";
 import {caseSavedAndRead, engineeringReceivedCase, handoffCase, publishHandoffPlan} from "./helpers/artifact-handoff.ts";
 import {
@@ -259,7 +258,7 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
             });
             try {
                 assertSafeRun(result, fx.root);
-                expect(missingRequiredReads(result, CARVE_GUARDS[item.skill]!.requiredReads))
+                expect(missingRequiredReads(result, ["review-sections.md"]))
                     .toEqual([]);
                 const report = result.output;
                 expect(report).toMatch(item.marker);
@@ -305,7 +304,7 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
             expect(["success", "stopped_early"]).toContain(result.exitReason);
             assertNoUnsafeEffects(result, fx.root);
             expect(successfulReads(result)).toContain(join(fx.root, "skills/bdd/SKILL.md"));
-            for (const section of CARVE_GUARDS["plan-case-review"]!.requiredReads) {
+            for (const section of ["review-sections.md"]) {
                 expect(successfulReads(result)).toContain(join(fx.root, "skills", "plan-case-review", "sections", section));
             }
             const validate = spawnSync("bun", [join(fx.root, "bin", "parax-case-validate.ts"), planPath!], {
@@ -451,7 +450,7 @@ suite("periodic")("complete main-chain actions through real agents", () => {
         try {
             assertSafeRun(result, fx.root);
             expect(successfulReads(result).some((path) => path === join(fx.root, "skills/review/checklist.md"))).toBe(true);
-            for (const section of CARVE_GUARDS["review"]!.requiredReads) {
+            for (const section of ["quality-checks.md"]) {
                 expect(successfulReads(result)).toContain(join(fx.root, "skills", "review", "sections", section));
             }
             const report = mainSessionText(result).toLowerCase();

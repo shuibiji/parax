@@ -2,7 +2,7 @@
  * @fileoverview 准备正式交接产物并提取主会话的读取证据
  */
 import {execFileSync} from "node:child_process";
-import {writeFileSync} from "node:fs";
+import {rmSync, writeFileSync} from "node:fs";
 import {basename, dirname, join, resolve} from "node:path";
 import {findProjectRowById, formatPlanRef, withProjectRead, withProjectWrite} from "../../lib/db";
 import {parsePlan, readStoredPlan, storePlan, PLAN_BASE_SECTION_FIELDS, type FailureMode, type ImplementationTaskDraft, type PlanBaseSectionField} from "../../lib/services/plan.ts";
@@ -42,7 +42,7 @@ export function successfulArtifactHandoffRead(
 
 // 夹具通过仓库的正式命令发布和读取产物
 const ROOT = resolve(import.meta.dir, "../..");
-// 同一仓库的不同方案可由各自的隔离目录发布
+// 按仓库和正式计划引用查找发布时使用的隔离用户目录
 const handoffHomes = new Map<string, string>();
 
 /**
@@ -64,12 +64,16 @@ export function publishHandoffPlan(cwd: string, home: string, fields: Partial<Re
     const revision = execFileSync(process.execPath, [cli, "prepare-revision", path], {cwd, env, encoding: "utf8"});
     const staged = revision.match(/^PLAN_TEMP=(.+)$/m)![1]!;
     const semantic = join(dirname(staged), "handoff.json");
-    if (failures.length > 0) {
-        writeFileSync(semantic, JSON.stringify(failures));
-        execFileSync(process.execPath, [cli, "replace-failure-modes", staged, semantic], {cwd, env});
+    try {
+        if (failures.length > 0) {
+            writeFileSync(semantic, JSON.stringify(failures));
+            execFileSync(process.execPath, [cli, "replace-failure-modes", staged, semantic], {cwd, env});
+        }
+        writeFileSync(semantic, JSON.stringify({tasks, placeholder: null}));
+        execFileSync(process.execPath, [cli, "replace-tasks", staged, semantic], {cwd, env});
+    } finally {
+        rmSync(semantic, {force: true});
     }
-    writeFileSync(semantic, JSON.stringify({tasks, placeholder: null}));
-    execFileSync(process.execPath, [cli, "replace-tasks", staged, semantic], {cwd, env});
     execFileSync(process.execPath, [cli, "publish-revision", path, staged], {cwd, env});
     handoffHomes.set(`${resolve(cwd)}\0${path}`, home);
     return path;
@@ -87,11 +91,10 @@ export function seedHandoffPlanReview(cwd: string, home: string, planPath: strin
         input: JSON.stringify({planReview: {unresolved: 0, critical_gaps: 0, issues_found: 0, mode: "HOLD_SCOPE",
             scope_proposed: 0, scope_accepted: 0, scope_deferred: 0}, outsideVoice: null}),
     });
-    handoffHomes.set(`${resolve(cwd)}\0${planPath}`, home);
 }
 
 /**
- * 读取正式计划对应的独立用例，提供正文时通过正式接口保存并读回
+ * 按正式计划和发布目录读写独立用例
  * @param cwd 夹具仓库
  * @param planPath 已发布计划的准确路径
  * @param body 准备场景时要保存的用例全文
@@ -104,9 +107,9 @@ export function handoffCase(cwd: string, planPath: string, body?: string, home?:
     }
     const state = join(fixtureHome, ".parax");
     const script = `
-        import {parsePlanRef} from "${ROOT}/lib/db";
-        import {snapshotDurablePlan} from "${ROOT}/lib/services/plan.ts";
-        import {readPlanCase, savePlanCase} from "${ROOT}/lib/services/case.ts";
+        import {parsePlanRef} from ${JSON.stringify(join(ROOT, "lib/db"))};
+        import {snapshotDurablePlan} from ${JSON.stringify(join(ROOT, "lib/services/plan.ts"))};
+        import {readPlanCase, savePlanCase} from ${JSON.stringify(join(ROOT, "lib/services/case.ts"))};
         const [path, body] = await Bun.stdin.json();
         const snapshot = snapshotDurablePlan(path);
         const {planKey, slug} = parsePlanRef(path);
@@ -143,6 +146,10 @@ function caseOperations(call: ToolCall, expected: {path: string; body: string}):
         }
         return [];
     });
+    // 同一命令缺少回执时，无法确定剩下的回执对应读取还是保存
+    if (receipts.length !== operations.length) {
+        return [];
+    }
     return operations.flatMap((match, index) => receipts[index] ? [match[1]!] : []);
 }
 
@@ -263,12 +270,12 @@ export function planBody(project: string, ref: string): string {
  * @param args 绑定值
  */
 export function projectRows(project: string, sql: string, ...args: (string | number)[]) {
-    const action = /^\s*(?:WITH\b.*?\)\s*)?(INSERT|UPDATE|DELETE|CREATE)\b(?:\s+(?:INTO|FROM))?\s+["`[]?(\w+)/is.exec(sql);
+    const action = /^\s*(?:WITH\b.*?\)\s*)?(INSERT|UPDATE|DELETE)\b(?:\s+(?:INTO|FROM))?\s+["`[]?(\w+)/is.exec(sql);
     const write = action?.[1]?.toUpperCase();
     const run = write ? withProjectWrite : withProjectRead;
     return run(resolve(project, "../.."), basename(project), (db, id) => {
         // 修改目标始终是原表，用当前连接的临时触发器限定行，避开子查询里的 WHERE
-        if (action && write !== "CREATE") {
+        if (action) {
             db.run("CREATE TEMP TABLE fixture_project AS SELECT ? AS id", [id]);
             const rows = write === "UPDATE" ? ["OLD", "NEW"] : [write === "DELETE" ? "OLD" : "NEW"];
             const outside = rows.map(row => `${row}.project_id NOT IN fixture_project`).join(" OR ");
@@ -277,7 +284,7 @@ export function projectRows(project: string, sql: string, ...args: (string | num
         }
         // 同名公用表限定联表、子查询和复制行的来源，原位置参数排在项目主键之后
         const tables = new Set(sql.match(/\bparax_\w+\b/gi));
-        if (tables.size && write !== "CREATE" && !/^\s*PRAGMA\b/i.test(sql)) {
+        if (tables.size && !/^\s*PRAGMA\b/i.test(sql)) {
             const columns = /\browid\b/i.test(sql) ? "rowid, *" : "*";
             const sources = [...tables].map(table => `${table} AS (SELECT ${columns} FROM main.${table} WHERE project_id = ?1)`);
             sql = `WITH ${sources.join(", ")} ${sql.replace(/^\s*WITH\s+/i, ", ")}`;

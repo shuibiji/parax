@@ -13,7 +13,8 @@ import {
     recordEval,
     setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
-import {continueCapturedSession, mainSessionBlocks} from "./helpers/transcript-analysis.ts";
+import {continueCapturedSession} from "./helpers/agent-sdk-runner.ts";
+import {mainSessionBlocks} from "./helpers/transcript-analysis.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {listContextCheckpoints, readContextCheckpoint, renderContextCheckpoint, type ContextCheckpoint} from "../lib/services/context-checkpoint";
 import {newId, projectStateDir, withProjectRead, withProjectWrite} from "../lib/db";

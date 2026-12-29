@@ -11,7 +11,7 @@ import {homedir, tmpdir} from "node:os";
  * @param source 当前 Codex 主目录
  * @param override 用户指定的评测模型
  */
-function testRoute(source: string, override?: string) {
+export function testRoute(source: string, override?: string) {
     const file = join(source, "config.toml");
     const config = existsSync(file) ? Bun.TOML.parse(readFileSync(file, "utf8")) as Record<string, unknown> : {};
     const provider = config.model_provider as string | undefined;
@@ -63,7 +63,8 @@ export interface CodexAuth {
  * @param tempRoot 本轮夹具的临时目录
  * @returns 隔离目录信息
  */
-export function isolatedCodexHome(prefix: string, override?: string, tempRoot = tmpdir()): CodexAuth {
+export function isolatedCodexHome(prefix: string, override?: string,
+    tempRoot = process.env.CLAUDE_JOB_DIR ? join(process.env.CLAUDE_JOB_DIR, "tmp") : tmpdir()): CodexAuth {
     const sourceCodexHome = process.env.CODEX_HOME?.trim() || join(homedir(), ".codex");
     const {lines, routeKeys} = testRoute(sourceCodexHome, override);
     let login: CodexAuth["login"];
@@ -75,6 +76,7 @@ export function isolatedCodexHome(prefix: string, override?: string, tempRoot = 
             throw new Error(`Codex credentials not found at ${sourceAuth}; run codex login or configure CODEX_API_KEY`);
         }
     }
+    mkdirSync(tempRoot, {recursive: true});
     const home = mkdtempSync(join(tempRoot, prefix));
     const codexHome = join(home, ".codex");
     try {

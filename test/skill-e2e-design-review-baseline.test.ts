@@ -59,7 +59,7 @@ describeE2E("standalone Design Review pre-fix baseline", () => {
             const result = await runDesignCapture({
                 prompt: `Automated /design-review Phase 6 baseline-only test. Read ${fx.skillPath} and its indexed audit-and-fix.md section in full. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The exact running page is ${url}. The fixture prepared the production report at ${report.reportPath} with actual Browser screenshots at 375, 768 and 1280 and measured its button at ${buttonHeight}px; these earlier browser actions were not performed by this model capture. Read the full report and actual screenshot pixels, then assess the pre-fix page against that evidence. Write real baseline grades with rationale for all ten categories and the two headline scores through production audit report-scores baseline, persist the six-field baseline through audit baseline-write, and consume the returned baseline path and content. Do not repeat the browser audit, assign fix outcomes, edit source, write final scores, run independent source checks, finalize the report, update TODOs or claim a complete Review.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
-                allowedTools: ["Read", "Bash", "Write"], availableTools: ["Read", "Bash", "Write"],
+                allowedTools: ["Read", "Bash", "Write"],
                 disallowedTools: ["Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 26, timeout: 480_000, model: evalsModel(),
                 testName: "review-pre-fix-baseline", logDir: fx.logDir,

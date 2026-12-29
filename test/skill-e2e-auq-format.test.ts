@@ -6,10 +6,9 @@ import {execFileSync} from "node:child_process";
 import {writeFileSync} from "node:fs";
 import {basename, join} from "node:path";
 import {publishCasePlan, readPublishedPlan} from "./helpers/plan-case-fixture.ts";
-import {seedConfig} from "./helpers/support-e2e-cases.ts";
 import {resolveClaudeBinary, runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
 import {flattenAuqToolRecord, gradeRecommendation, interceptAuq, scoreAuqFormat, type AuqToolRecord} from "./helpers/auq-capture.ts";
-import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {seedConfig, evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;

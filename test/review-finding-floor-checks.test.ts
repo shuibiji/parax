@@ -53,9 +53,7 @@ describe("review finding-floor checks", () => {
             "NO UNRESOLVED DECISIONS",
             "",
         ].join("\n");
-        expect(unresolvedStatusErrors(sentinel).errors).toEqual([]);
-        expect(unresolvedStatusErrors(sentinel).lastLine)
-            .toBe("NO UNRESOLVED DECISIONS");
+        expect(unresolvedStatusErrors(sentinel)).toEqual([]);
 
         const block = [
             "## PARAX REVIEW REPORT",
@@ -65,31 +63,28 @@ describe("review finding-floor checks", () => {
             "- Cache capacity remains undecided",
             "",
         ].join("\n");
-        expect(unresolvedStatusErrors(block).errors).toEqual([]);
+        expect(unresolvedStatusErrors(block)).toEqual([]);
 
         const verdictTail =
             "## PARAX REVIEW REPORT\n\nNO UNRESOLVED DECISIONS\n\n**VERDICT:** FAIL\n";
-        expect(unresolvedStatusErrors(verdictTail).errors)
-            .toContain("Last line is VERDICT");
+        expect(unresolvedStatusErrors(verdictTail)[0]).toStartWith("Last non-empty line is not an unresolved status");
         const codexTail =
             "## PARAX REVIEW REPORT\n\nNO UNRESOLVED DECISIONS\n\nCODEX absorbed: 2\n";
-        expect(unresolvedStatusErrors(codexTail).errors)
-            .toContain("Last line is CODEX or CROSS-MODEL");
+        expect(unresolvedStatusErrors(codexTail)[0]).toStartWith("Last non-empty line is not an unresolved status");
 
         const bolded =
             "## PARAX REVIEW REPORT\n\n**NO UNRESOLVED DECISIONS**\n";
-        const boldedErrors = unresolvedStatusErrors(bolded).errors;
-        expect(boldedErrors).toContain("Unresolved sentinel is bolded");
+        const boldedErrors = unresolvedStatusErrors(bolded);
         expect(boldedErrors.some((error) =>
             error.startsWith("Last non-empty line is not an unresolved status")
         )).toBe(true);
         expect(unresolvedStatusErrors(
             "## PARAX REVIEW REPORT\n\n| Runs |\n",
-        ).errors.length).toBeGreaterThanOrEqual(1);
+        ).length).toBeGreaterThanOrEqual(1);
         expect(unresolvedStatusErrors(
             "## PARAX REVIEW REPORT\n\n- arbitrary item\n",
-        ).errors.length).toBeGreaterThanOrEqual(1);
-        expect(unresolvedStatusErrors(`${sentinel}\n\n   \n`).errors)
+        ).length).toBeGreaterThanOrEqual(1);
+        expect(unresolvedStatusErrors(`${sentinel}\n\n   \n`))
             .toEqual([]);
     });
 
@@ -101,22 +96,22 @@ describe("review finding-floor checks", () => {
         "* Compare CROSS-MODEL evidence",
     ])("accepts the unresolved block ending %s", (lastLine) => {
         const report = `**VERDICT:** pending\n\n**UNRESOLVED DECISIONS:**\n${lastLine}\n`;
-        expect(unresolvedStatusErrors(report)).toEqual({lastLine, errors: []});
+        expect(unresolvedStatusErrors(report)).toEqual([]);
     });
 
     test.each(["**VERDICT:** pending", "+ 1 unresolved from prior reviews"])("rejects %s inside the final list of decisions", (line) => {
         const block = `**UNRESOLVED DECISIONS:**\n- Choose a date\n${line}\n+ 2 unresolved from prior reviews`;
-        expect(unresolvedStatusErrors(block).errors).not.toEqual([]);
+        expect(unresolvedStatusErrors(block)).not.toEqual([]);
     });
 
     test("prior unresolved counts require the block and a positive integer", () => {
-        expect(unresolvedStatusErrors("+ 1 unresolved from prior reviews").errors).not.toEqual([]);
+        expect(unresolvedStatusErrors("+ 1 unresolved from prior reviews")).not.toEqual([]);
         for (const count of ["0", "-1", "1.5"]) {
-            expect(unresolvedStatusErrors(`**UNRESOLVED DECISIONS:**\n+ ${count} unresolved from prior reviews`).errors)
+            expect(unresolvedStatusErrors(`**UNRESOLVED DECISIONS:**\n+ ${count} unresolved from prior reviews`))
                 .not.toEqual([]);
         }
         for (const label of ["**CODEX:** fixed", "**CROSS-MODEL:** overlap", "VERDICT: pending"]) {
-            expect(unresolvedStatusErrors(`**UNRESOLVED DECISIONS:**\n- Open item\n${label}`).errors)
+            expect(unresolvedStatusErrors(`**UNRESOLVED DECISIONS:**\n- Open item\n${label}`))
                 .not.toEqual([]);
         }
     });
@@ -162,7 +157,7 @@ describe("review finding-floor checks", () => {
                     content: event.output, is_error: event.resultStatus === "error"}]}});
             }
             const parsed = parseNDJSON(transcript.map((entry) => JSON.stringify(entry)));
-            return reviewLedgerCallCounts({...parsed, output: report.dashboard}, skill, plan);
+            return reviewLedgerCallCounts(parsed, skill, plan);
         }
         const write = bash(writer, row);
         const rendered = bash(render, report);
@@ -192,7 +187,7 @@ describe("review finding-floor checks", () => {
                 ...calls.map((call, i) => ({type: "user", message: {content: [{type: "tool_result", tool_use_id: `call-${i}`, content: call.output}]}})),
             ];
             const parsed = parseNDJSON(transcript.map((event) => JSON.stringify(event)));
-            expect(reviewLedgerCallCounts({...parsed, output: shown}, skill, plan)).toEqual({write: 1, render: 0, published: false});
+            expect(reviewLedgerCallCounts(parsed, skill, plan)).toEqual({write: 1, render: 0, published: false});
         });
         test("a snapshot before replacement gives no credit for a skipped read", () => {
             const command = [read.input.command, replace.input.command, `false && ${read.input.command}`, publish.input.command].join("\n");
@@ -242,8 +237,11 @@ describe("review finding-floor checks", () => {
     });
 
     test("required report columns must share a header row", () => {
-        const report = "| Run |\n| Status |\n| Findings |\n**VERDICT:** pending";
-        expect(reviewReportShapeErrors(report)).not.toEqual([]);
+        const report = "| Runs |\n| Status |\n| Findings |\n**VERDICT:** pending";
+        expect(reviewReportShapeErrors(report)).toEqual([
+            "Report table lacks a Status column",
+            "Report table lacks a Findings column",
+        ]);
     });
 
     test("a verdict mentioned in a finding is not a verdict row", () => {
@@ -264,7 +262,12 @@ describe("review finding-floor checks", () => {
         expect(reviewReportShapeErrors(report)).toEqual([]);
         expect(reviewReportShapeErrors(
             "## PARAX REVIEW REPORT\nNo required table or decision line.\n",
-        ).length).toBeGreaterThanOrEqual(4);
+        )).toEqual([
+            "Report table lacks a Runs column",
+            "Report table lacks a Status column",
+            "Report table lacks a Findings column",
+            "Report lacks a VERDICT row",
+        ]);
         expect(reviewReportShapeErrors(report.replace(
             "**VERDICT:** FAIL — 6 findings at HIGH severity.",
             "",

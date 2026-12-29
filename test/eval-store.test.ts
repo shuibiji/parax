@@ -1,10 +1,9 @@
 /**
  * @fileoverview 验证评测结果的收集、比较和落盘合同
  */
-import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import {afterEach, beforeEach, setSystemTime, describe, expect, test} from "bun:test";
 import {
     existsSync,
-    mkdirSync,
     mkdtempSync,
     readFileSync,
     readdirSync,
@@ -13,13 +12,10 @@ import {
 } from "node:fs";
 import {homedir, tmpdir} from "node:os";
 import {basename, join} from "node:path";
-import {createEvalCollector, recordEval, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {createEvalCollector, recordEval} from "./helpers/e2e-fixture.ts";
 import {
-    commentary,
     compareRuns,
-    countTools,
     EvalCollector,
-    EVAL_SCHEMA_VERSION,
     evalDir,
     findPreviousRun,
     formatComparison,
@@ -28,7 +24,7 @@ import {
     type EvalTestEntry,
 } from "./helpers/eval-store.ts";
 
-const envKeys = ["GIT_AUTHOR_DATE", "PARAX_STATE_ROOT", "PARAX_EVALS", "PARAX_EVALS_ALL", "PARAX_EVALS_TIER", "PARAX_EVALS_CODEX"];
+const envKeys = ["PARAX_STATE_ROOT", "PARAX_EVALS", "PARAX_EVALS_ALL", "PARAX_EVALS_TIER", "PARAX_EVALS_CODEX"];
 const savedEnv: Record<string, string | undefined> = {};
 
 beforeEach(() => {
@@ -72,7 +68,7 @@ function entry(overrides: Partial<EvalTestEntry> & {name: string}): EvalTestEntr
 function run(overrides: Partial<EvalResult> & {tests: EvalTestEntry[]}): EvalResult {
     const passed = overrides.tests.filter((testEntry) => testEntry.passed).length;
     return {
-        schemaVersion: EVAL_SCHEMA_VERSION,
+        schemaVersion: 2,
         version: "0.1.0",
         branch: "main",
         gitSha: "abc1234",
@@ -95,31 +91,26 @@ describe("evaluation result directory", () => {
     test("returns an absolute path accepted by file APIs", () => {
         delete process.env.PARAX_STATE_ROOT;
         expect(evalDir()).toStartWith(join(homedir(), ".parax", "projects"));
-        expect(evalDir()).not.toStartWith("~");
     });
 });
 
-test("fixture setup reports a failed initial commit before returning", () => {
-    const root = mkdtempSync(join(tmpdir(), "parax-fixture-git-"));
+test("collects repository metadata from a non-Git working directory", () => {
+    const dir = mkdtempSync(join(tmpdir(), "parax-eval-metadata-"));
     try {
-        process.env.GIT_AUTHOR_DATE = "invalid-date";
-        expect(() => setupSkillFixture({
-            repoRoot: join(import.meta.dir, ".."), skillName: "tdd", tmpPrefix: join(basename(root), "repo-"),
-        })).toThrow(/git commit/);
+        const modulePath = join(import.meta.dir, "helpers", "eval-store.ts");
+        const child = Bun.spawnSync([process.execPath, "-e", `
+            import {EvalCollector} from ${JSON.stringify(modulePath)};
+            new EvalCollector("gate", process.cwd()).add(${JSON.stringify(entry({name: "metadata"}))});
+        `], {cwd: dir, env: {...process.env, GIT_CEILING_DIRECTORIES: dir}});
+        expect(child.exitCode, child.stderr.toString()).toBe(0);
+        const result = JSON.parse(readFileSync(join(dir, "_partial-gate.json"), "utf8")) as EvalResult;
+        const root = join(import.meta.dir, "..");
+        expect(result.version).toBe(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version);
+        expect(result.branch).toBe(Bun.spawnSync(["git", "rev-parse", "--abbrev-ref", "HEAD"], {cwd: root}).stdout.toString().trim());
+        expect(result.gitSha).toBe(Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], {cwd: root}).stdout.toString().trim());
     } finally {
-        rmSync(root, {recursive: true, force: true});
+        rmSync(dir, {recursive: true, force: true});
     }
-});
-
-describe("tool-call counts", () => {
-    test("aggregates calls by tool name", () => {
-        expect(countTools([{tool: "Read"}, {tool: "Bash"}, {tool: "Read"}]))
-            .toEqual({Read: 2, Bash: 1});
-    });
-
-    test("returns an empty object for an empty list", () => {
-        expect(countTools([])).toEqual({});
-    });
 });
 
 describe("run comparison", () => {
@@ -136,7 +127,7 @@ describe("run comparison", () => {
                 entry({name: "b", passed: false}),
             ],
         });
-        const comparison = compareRuns(before, after, "b.json", "a.json");
+        const comparison = compareRuns(before, after);
         expect(comparison.improved).toBe(1);
         expect(comparison.regressed).toBe(1);
         expect(comparison.deltas.find((delta) => delta.name === "a")?.change).toBe("improved");
@@ -146,7 +137,7 @@ describe("run comparison", () => {
     test("marks tests missing from the new run", () => {
         const before = run({tests: [entry({name: "old-name"})]});
         const after = run({tests: [entry({name: "new-name"})]});
-        const comparison = compareRuns(before, after, "b", "a");
+        const comparison = compareRuns(before, after);
         expect(comparison.deltas.map((delta) => delta.name).sort())
             .toEqual(["new-name", "old-name (removed)"]);
     });
@@ -154,7 +145,7 @@ describe("run comparison", () => {
     test("matches names only within the same suite and reports absent tests as not run", () => {
         const before = run({tests: [entry({suite: "plan", name: "same", passed: false}), entry({suite: "qa", name: "same"})]});
         const after = run({tests: [entry({suite: "plan", name: "same"}), entry({suite: "ship", name: "same"})]});
-        const comparison = compareRuns(before, after, "before", "after");
+        const comparison = compareRuns(before, after);
         expect(comparison.improved).toBe(1);
         expect(comparison.deltas).toHaveLength(3);
         const text = formatComparison(comparison);
@@ -168,8 +159,6 @@ describe("run comparison", () => {
         const comparison = compareRuns(
             run({tests: []}),
             run({tests: [entry({name: "new", passed: false})]}),
-            "b",
-            "a",
         );
         expect(comparison.regressed).toBe(0);
         expect(comparison.unchanged).toBe(1);
@@ -182,7 +171,7 @@ describe("run comparison", () => {
         const after = run({
             tests: [entry({name: "a", toolCounts: {Read: 3, Bash: 9, Write: 1}})],
         });
-        const comparison = compareRuns(before, after, "b", "a");
+        const comparison = compareRuns(before, after);
         expect(comparison.toolsBefore).toBe(5);
         expect(comparison.toolsAfter).toBe(13);
         expect(comparison.toolBreakdown).toEqual({Bash: [2, 9], Write: [0, 1]});
@@ -195,7 +184,7 @@ describe("run comparison", () => {
         const after = run({
             tests: [entry({name: "a", costUsd: 2.5, durationMs: 4_000})],
         });
-        const comparison = compareRuns(before, after, "b", "a");
+        const comparison = compareRuns(before, after);
         expect(comparison.costDelta).toBeCloseTo(1.5, 5);
         expect(comparison.durationDelta).toBe(-6_000);
     });
@@ -214,16 +203,25 @@ describe("missing usage data", () => {
             usageComplete: false,
         });
 
-        const comparison = compareRuns(known, unknown, "before.json", "after.json");
+        const comparison = compareRuns(known, unknown);
         expect(comparison.costDelta).toBeNull();
-        expect(formatComparison(comparison)).toContain("Usage unknown");
+        expect(formatComparison(comparison)).toContain("Cost: Usage unknown");
         const summary = formatSummary(unknown, "result.json");
-        expect(summary).toContain("Usage unknown");
+        expect(summary).toMatch(/^  a +pass +Usage unknown +unknown +10s$/m);
+        expect(summary).toMatch(/^  Total: 1\/1 passed +Usage unknown +10s$/m);
         expect(summary).not.toContain("$0.00");
     });
 });
 
 describe("comparison commentary", () => {
+    /**
+     * 读取用户看到的对比结论
+     * @param comparison 两次运行的差异
+     */
+    function conclusions(comparison: ReturnType<typeof compareRuns>): readonly string[] {
+        return formatComparison(comparison).split("Conclusion:")[1]?.trim().split("\n") ?? [];
+    }
+
     test("places regressions before other commentary", () => {
         const before = run({
             tests: [
@@ -237,46 +235,35 @@ describe("comparison commentary", () => {
                 entry({name: "fixed", passed: true}),
             ],
         });
-        const notes = commentary(compareRuns(before, after, "b", "a"));
+        const notes = conclusions(compareRuns(before, after));
         expect(notes[0], `first note is not the regression: ${notes[0]}`)
             .toContain("Regression");
         expect(notes.some((note) => note.includes("Fixed"))).toBe(true);
     });
 
-    test("reports large turn growth without reporting small fluctuations", () => {
-        const large = compareRuns(
-            run({tests: [entry({name: "a", turnsUsed: 10})]}),
-            run({tests: [entry({name: "a", turnsUsed: 20})]}),
-            "b",
-            "a",
+    test.each([
+        {before: 10, after: 12, expected: ["\"a\": 2 more turns (20% more)."]},
+        {before: 5, after: 6, expected: []},
+        {before: 11, after: 13, expected: []},
+    ])("checks both turn thresholds for $before to $after turns", ({before, after, expected}) => {
+        const comparison = compareRuns(
+            run({tests: [entry({name: "a", turnsUsed: before})]}),
+            run({tests: [entry({name: "a", turnsUsed: after})]}),
         );
-        expect(commentary(large).some((note) => note.includes("10 more turns"))).toBe(true);
-
-        const small = compareRuns(
-            run({tests: [entry({name: "a", turnsUsed: 10})]}),
-            run({tests: [entry({name: "a", turnsUsed: 11})]}),
-            "b",
-            "a",
-        );
-        expect(commentary(small).some((note) => note.includes("turn"))).toBe(false);
+        expect(conclusions(comparison)).toEqual(expected);
     });
 
-    test("requires both relative and absolute cost growth", () => {
-        const loud = compareRuns(
-            run({tests: [entry({name: "a", costUsd: 1.0})]}),
-            run({tests: [entry({name: "a", costUsd: 2.0})]}),
-            "b",
-            "a",
+    test.each([
+        {before: 1, after: 1.30, expected: ["\"a\": 30% more expensive."]},
+        {before: 0.05, after: 0.10, expected: ["\"a\": 100% more expensive."]},
+        {before: 1, after: 1.29, expected: []},
+        {before: 0.01, after: 0.02, expected: []},
+    ])("checks both cost thresholds for $before to $after USD", ({before, after, expected}) => {
+        const comparison = compareRuns(
+            run({tests: [entry({name: "a", costUsd: before})]}),
+            run({tests: [entry({name: "a", costUsd: after})]}),
         );
-        expect(commentary(loud).some((note) => note.includes("more expensive"))).toBe(true);
-
-        const quiet = compareRuns(
-            run({tests: [entry({name: "a", costUsd: 0.01})]}),
-            run({tests: [entry({name: "a", costUsd: 0.02})]}),
-            "b",
-            "a",
-        );
-        expect(commentary(quiet).some((note) => note.includes("more expensive"))).toBe(false);
+        expect(conclusions(comparison)).toEqual(expected);
     });
 
     test("does not claim no regressions while tests still fail", () => {
@@ -285,11 +272,9 @@ describe("comparison commentary", () => {
             entry({name: "b", passed: false}),
             entry({name: "c", passed: false}),
         ];
-        const notes = commentary(compareRuns(
+        const notes = conclusions(compareRuns(
             run({tests: failing}),
             run({tests: failing}),
-            "b",
-            "a",
         ));
         expect(notes.some((note) => note.includes("3 tests still fail"))).toBe(true);
         expect(notes.some((note) => note.includes("no regressions"))).toBe(false);
@@ -297,11 +282,9 @@ describe("comparison commentary", () => {
 
     test("reports stability when at least three tests remain unchanged", () => {
         const same = [entry({name: "a"}), entry({name: "b"}), entry({name: "c"})];
-        const notes = commentary(compareRuns(
+        const notes = conclusions(compareRuns(
             run({tests: same}),
             run({tests: same}),
-            "b",
-            "a",
         ));
         expect(notes.some((note) => note.includes("Stable run"))).toBe(true);
     });
@@ -378,14 +361,17 @@ describe("previous evaluation lookup", () => {
     test("returns null for a missing directory or malformed files", () => {
         expect(findPreviousRun("/nonexistent-dir-xyz", "gate", "main", "", tests)).toBeNull();
         withDir((dir) => {
-            writeFileSync(join(dir, "bad.json"), "{ 这不是 json");
+            writeFileSync(join(dir, "bad.json"), "{ invalid json");
             expect(findPreviousRun(dir, "gate", "main", "", tests)).toBeNull();
         });
     });
 });
 
 describe("usage state collection", () => {
-    test("preserves missing CLI usage reports", () => {
+    test.each([
+        {toolCalls: [], expected: {} as Record<string, number>},
+        {toolCalls: [{tool: "Read"}, {tool: "Bash"}, {tool: "Read"}], expected: {Read: 2, Bash: 1}},
+    ])("records tool counts and missing usage for $toolCalls", ({toolCalls, expected}) => {
         const dir = mkdtempSync(join(tmpdir(), "parax-eval-usage-"));
         try {
             const collector = new EvalCollector("gate", join(dir, "evals"));
@@ -400,10 +386,11 @@ describe("usage state collection", () => {
                     usageReported: false,
                     exitReason: "stopped_early",
                     model: "fixture-response-model",
-                    toolCalls: [],
+                    toolCalls,
                 },
             });
             const saved = JSON.parse(readFileSync(collector.finalize()!, "utf8")) as EvalResult;
+            expect(saved.tests[0]!.toolCounts).toEqual(expected);
             expect(saved.tests[0]!.usageReported).toBe(false);
             expect(saved.usageComplete).toBe(false);
         } finally {
@@ -452,8 +439,6 @@ describe("collector persistence", () => {
             const collector = new EvalCollector("gate", dir);
             collector.add(entry({name: "first"}));
             const partialPath = join(dir, "_partial-gate.json");
-            expect(existsSync(partialPath), "partial file was not written after the first test")
-                .toBe(true);
             const first = JSON.parse(readFileSync(partialPath, "utf8")) as EvalResult;
             expect(first.partial, "partial file does not identify itself").toBe(true);
             expect(first.tests).toHaveLength(1);
@@ -476,24 +461,8 @@ describe("collector persistence", () => {
                 "temporary files remain after partial writes",
             ).toEqual([]);
             const raw = readFileSync(join(dir, "_partial-gate.json"), "utf8");
-            expect(() => JSON.parse(raw), "partial file is not valid JSON").not.toThrow();
             expect((JSON.parse(raw) as EvalResult).tests).toHaveLength(5);
         });
-    });
-
-    test("writes partial results through a temporary file and rename", () => {
-        const source = readFileSync(join(import.meta.dir, "helpers", "eval-store.ts"), "utf8");
-        const body = source.slice(
-            source.indexOf("private savePartial()"),
-            source.indexOf("private snapshot("),
-        );
-        expect(body.length, "savePartial body is missing").toBeGreaterThan(0);
-        expect(body, "partial writes no longer use a temporary file")
-            .toContain("const tmp = `${path}.tmp`");
-        expect(body, "partial writes no longer rename the temporary file")
-            .toContain("renameSync(tmp, path)");
-        expect(body.includes("writeFileSync(path"), "partial writes target the final path directly")
-            .toBe(false);
     });
 
     test("finalizes to a versioned branch and tier file", () => {
@@ -502,38 +471,42 @@ describe("collector persistence", () => {
             collector.add(entry({name: "a", costUsd: 2.5, durationMs: 60_000}));
             const file = collector.finalize();
             expect(file, "finalize did not return a file path").toBeTruthy();
-            const name = file!.split("/").pop()!;
-            expect(name, "final file name does not include the tier").toContain("-periodic-");
-            expect(name.endsWith(".json")).toBe(true);
+            const name = basename(file!);
 
             const result = JSON.parse(readFileSync(file!, "utf8")) as EvalResult;
+            expect(name).toBe(`${result.version}-${result.branch.replace(/[^a-zA-Z0-9._-]/g, "-")}-periodic-${result.timestamp.slice(0, 19).replace("T", "-").replaceAll(":", "")}.json`);
             expect(result.partial, "final file retains the partial marker").toBeUndefined();
             expect(result.wallClockMs, "final file has no wall-clock duration")
                 .toBeGreaterThanOrEqual(0);
             expect(result.totalCostUsd).toBeCloseTo(2.5, 5);
             expect(result.tier).toBe("periodic");
-            expect(result.schemaVersion).toBe(EVAL_SCHEMA_VERSION);
+            expect(result.schemaVersion).toBe(2);
         });
     });
 
     test("adds a suffix when two runs finalize in the same second", () => {
-        withHome((dir) => {
-            const firstCollector = new EvalCollector("gate", dir);
-            firstCollector.add(entry({name: "first-run", costUsd: 1.0}));
-            const firstFile = firstCollector.finalize();
+        setSystemTime(new Date("2026-01-10T12:00:00Z"));
+        try {
+            withHome((dir) => {
+                const firstCollector = new EvalCollector("gate", dir);
+                firstCollector.add(entry({name: "first-run", costUsd: 1.0}));
+                const firstFile = firstCollector.finalize();
 
-            const secondCollector = new EvalCollector("gate", dir);
-            secondCollector.add(entry({name: "second-run", costUsd: 2.0}));
-            const secondFile = secondCollector.finalize();
+                const secondCollector = new EvalCollector("gate", dir);
+                secondCollector.add(entry({name: "second-run", costUsd: 2.0}));
+                const secondFile = secondCollector.finalize();
 
-            expect(firstFile).not.toBe(secondFile);
-            const files = readdirSync(dir).filter((file) => !file.startsWith("_partial"));
-            expect(files, "two runs did not leave two final files").toHaveLength(2);
-            const first = JSON.parse(readFileSync(firstFile!, "utf8")) as EvalResult;
-            const second = JSON.parse(readFileSync(secondFile!, "utf8")) as EvalResult;
-            expect(first.tests[0]!.name).toBe("first-run");
-            expect(second.tests[0]!.name).toBe("second-run");
-        });
+                expect(secondFile).toBe(firstFile!.replace(/\.json$/, "-2.json"));
+                const files = readdirSync(dir).filter((file) => !file.startsWith("_partial"));
+                expect(files, "two runs did not leave two final files").toHaveLength(2);
+                const first = JSON.parse(readFileSync(firstFile!, "utf8")) as EvalResult;
+                const second = JSON.parse(readFileSync(secondFile!, "utf8")) as EvalResult;
+                expect(first.tests[0]!.name).toBe("first-run");
+                expect(second.tests[0]!.name).toBe("second-run");
+            });
+        } finally {
+            setSystemTime();
+        }
     });
 
     test("finds and compares the first of two finalized runs", () => {
@@ -551,8 +524,6 @@ describe("collector persistence", () => {
             const comparison = compareRuns(
                 JSON.parse(readFileSync(previous!, "utf8")) as EvalResult,
                 JSON.parse(readFileSync(secondFile, "utf8")) as EvalResult,
-                previous!,
-                secondFile,
             );
             expect(comparison.improved, "fixed test was not classified as improved").toBe(1);
         });
@@ -571,7 +542,6 @@ describe("collector persistence", () => {
             collector.add(entry({name: "a"}));
             expect(collector.finalize()).toBeTruthy();
             expect(collector.finalize(), "second finalize call was not a no-op").toBeNull();
-            mkdirSync(dir, {recursive: true});
             expect(readdirSync(dir).filter((file) => !file.startsWith("_partial")))
                 .toHaveLength(1);
         });
@@ -591,21 +561,15 @@ describe("result formatting", () => {
 
     test("formats a comparison without differences", () => {
         const same = [entry({name: "a"})];
-        expect(() => formatComparison(compareRuns(
+        expect(formatComparison(compareRuns(
             run({tests: same}),
             run({tests: same}),
-            "b",
-            "a",
-        ))).not.toThrow();
+        ))).toContain("Status: 1 unchanged");
     });
 
     test("truncates a long Unicode test name", () => {
         const longName = "很长的名字".repeat(20);
         const summary = formatSummary(run({tests: [entry({name: longName})]}), "/tmp/x.json");
-        expect(summary).toContain("...");
-        expect(
-            summary.split("\n").every((line) => line.length < 200),
-            "formatted output contains an excessively long line",
-        ).toBe(true);
+        expect(summary).toContain(`${longName.slice(0, 33)}...`);
     });
 });

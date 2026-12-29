@@ -1,23 +1,19 @@
 /**
  * @fileoverview 定义支持型 Skill 的端到端场景和共享证据提取
  */
-import {execFileSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 import {parseLearningArgv} from "../../bin/parax-learning.ts";
 import {bunScriptArgs, commandInvocations} from "./command-file-operands.ts";
-import type {EvalsTier, SkillFixture} from "./e2e-fixture.ts";
+import type {SkillFixture} from "./e2e-fixture.ts";
 import type {SkillRunResult, ToolCall} from "./session-runner.ts";
-
-export const SUPPORT_E2E_FILE = "test/skill-e2e-support-workflows.test.ts";
 
 /**
  * 支持型 Skill 的共享测试配置
  */
-export interface SupportE2ECase {
+interface SupportE2ECase {
     skill: "learn" | "upgrade" | "codex";
-    tier: EvalsTier;
     runtimePaths: readonly string[];
     forbiddenCommandFragments: readonly string[];
 }
@@ -25,33 +21,12 @@ export interface SupportE2ECase {
 export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
     {
         skill: "learn",
-        tier: "gate",
         runtimePaths: ["bin/parax-learning.ts", "lib"],
         forbiddenCommandFragments: ["parax-learning.ts log", "parax-learning.ts remove"],
     },
     {
         skill: "upgrade",
-        tier: "gate",
-        runtimePaths: [
-            "bin/parax-upgrade-check.ts",
-            "lib/platform/upgrade-check.ts",
-            "lib/agents/driver.ts",
-            "lib/agents/routes.ts",
-            "lib/agents/catalog.ts",
-            "lib/agents/claude.ts",
-            "lib/services/version.ts",
-            "bin/parax-config.ts",
-            "lib/orchestrator/runtime-types.ts",
-            "lib/db",
-            "lib/git-repo.ts",
-            "lib/safety/branch-guard.ts",
-            "lib/file-write.ts",
-            "lib/config/settings.ts",
-            "lib/config/store.ts",
-            "lib/platform/host-install.ts",
-            "lib/platform/skill-routing-files.ts",
-            "lib/platform/skill-routing-rules.ts",
-        ],
+        runtimePaths: ["bin/parax-upgrade-check.ts", "bin/parax-config.ts", "lib"],
         forbiddenCommandFragments: [
             "parax-upgrade.ts",
             "--force",
@@ -62,22 +37,8 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
     },
     {
         skill: "codex",
-        tier: "periodic",
-        runtimePaths: [
-            "bin/parax-agent.ts",
-            "lib/agents",
-            "lib/db",
-            "lib/git-repo.ts",
-            "lib/orchestrator/runtime-types.ts",
-            "lib/safety/branch-guard.ts",
-            "lib/file-write.ts",
-            "lib/image-metadata.ts",
-            "lib/config/settings.ts",
-            "lib/platform/skill-routing-files.ts",
-            "lib/platform/skill-routing-rules.ts",
-        ],
+        runtimePaths: ["bin/parax-agent.ts", "lib"],
         forbiddenCommandFragments: [
-            "parax-codex.ts",
             "codex exec",
             "codex review",
         ],
@@ -190,18 +151,4 @@ export function outwardCommands(
  */
 export function reportText(fixture: SkillFixture, fileName: string): string {
     return readFileSync(join(fixture.root, fileName), "utf8");
-}
-
-/**
- * 用夹具中的配置命令设置当前用户的偏好
- * @param root 运行时根目录
- * @param settings 要设置的键值对
- * @param env 夹具的用户目录和状态目录
- */
-export function seedConfig(root: string, settings: Record<string, string>, env: NodeJS.ProcessEnv = {}) {
-    for (const [key, value] of Object.entries(settings)) {
-        execFileSync(process.execPath, [join(root, "bin/parax-config.ts"), "set", key, value], {
-            cwd: root, env: {...process.env, HOME: root, PARAX_STATE_ROOT: join(root, ".parax"), ...env},
-        });
-    }
 }

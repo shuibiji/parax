@@ -7,7 +7,7 @@ import {join} from "node:path";
 import {readStoredPlan} from "../lib/services/plan.ts";
 import {publishCaseReviewPlan, publishExistingCase, storedCase} from "./helpers/case-review-fixture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
-import {continueCapturedSession} from "./helpers/transcript-analysis.ts";
+import {continueCapturedSession} from "./helpers/agent-sdk-runner.ts";
 import {runSkill} from "./helpers/session-runner.ts";
 
 const ROOT = join(import.meta.dir, "..");

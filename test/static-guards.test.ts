@@ -32,9 +32,7 @@ describe("Codex invocation routing", () => {
                 }
             }
         }
-        // 校验器自身引用禁用模式但不执行该命令
-        const scanned = files.filter((file) => !file.path.endsWith("scripts/skill-check.ts"));
-        expect(rawCodexExecOffenders(scanned)).toEqual([]);
+        expect(rawCodexExecOffenders(files)).toEqual([]);
     });
 });
 

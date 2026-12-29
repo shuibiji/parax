@@ -6,7 +6,7 @@ import type {SkillRunResult} from "./session-runner.ts";
 /**
  * 单个测试阶段的运行记录
  */
-export interface TrackedRun {
+interface TrackedRun {
     name: string;
     result: SkillRunResult;
     completed: boolean;

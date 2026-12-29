@@ -24,10 +24,16 @@ export function fixture(name: string) {
     mkdirSync(join(fx.root, "tmp"));
     symlinkSync(join(ROOT, "node_modules"), join(fx.root, "node_modules"), "dir");
     const browserTmp = mkdtempSync(join(tmpdir(), "px-browser-"));
-    return {...fx, browserTmp, cleanup() {
-        fx.cleanup();
-        rmSync(browserTmp, {recursive: true, force: true});
-    }};
+    return {
+        ...fx, browserTmp,
+        /**
+         * 清理设计夹具和浏览器临时目录
+         */
+        cleanup() {
+            fx.cleanup();
+            rmSync(browserTmp, {recursive: true, force: true});
+        },
+    };
 }
 
 /**

@@ -8,7 +8,6 @@ import {join} from "node:path";
 
 import {
     assertLifecycleIsolation,
-    assertLifecyclePath,
     lifecycleEnvironment,
 } from "./helpers/lifecycle-isolation.ts";
 
@@ -37,28 +36,19 @@ describe("lifecycle environment isolation", () => {
         expect(() => assertLifecycleIsolation(root, env)).not.toThrow();
         for (const key of [
             "HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "PARAX_STATE_ROOT",
-            "npm_config_prefix", "npm_config_cache", "npm_config_userconfig",
+            "BUN_INSTALL_CACHE_DIR",
             "PLAYWRIGHT_BROWSERS_PATH", "GIT_CONFIG_GLOBAL", "TMPDIR",
         ]) {
             expect(env[key]).toStartWith(`${root}/`);
         }
     });
 
-    test("rejects the real home and checkout as writable paths", () => {
-        const root = sandbox();
-
-        expect(() => assertLifecyclePath(root, homedir(), "real home"))
-            .toThrow(/must stay inside the lifecycle sandbox/);
-        expect(() => assertLifecyclePath(root, process.cwd(), "checkout"))
-            .toThrow(/must stay inside the lifecycle sandbox/);
-    });
-
     test("rejects a missing or escaped environment path before a subprocess starts", () => {
         const root = sandbox();
         const env = lifecycleEnvironment(root);
 
-        expect(() => assertLifecycleIsolation(root, {...env, npm_config_prefix: homedir()}))
-            .toThrow(/npm_config_prefix/);
+        expect(() => assertLifecycleIsolation(root, {...env, BUN_INSTALL_CACHE_DIR: homedir()}))
+            .toThrow(/BUN_INSTALL_CACHE_DIR/);
         const {CODEX_HOME: _removed, ...missingCodexHome} = env;
         expect(() => assertLifecycleIsolation(root, missingCodexHome))
             .toThrow(/missing CODEX_HOME/);

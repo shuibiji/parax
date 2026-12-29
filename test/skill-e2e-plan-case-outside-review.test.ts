@@ -1,6 +1,7 @@
 /**
  * @fileoverview 付费验证 plan-case-review 外部双声修复预埋场景遗漏
  */
+import {isolatedCodexHome} from "./helpers/codex-real.ts";
 import {afterAll, describe, expect, test} from "bun:test";
 import {
     mkdirSync, readFileSync, rmSync, writeFileSync,
@@ -13,7 +14,7 @@ import {handoffCase} from "./helpers/artifact-handoff.ts";
 import {storedCase} from "./helpers/case-review-fixture.ts";
 import {
     CODEX_REVIEW, asymmetricPromptContract, asymmetricVoicePromptPairs, commonBaseBlock, credentialBoundaryViolations,
-    dualVoiceEvidence, isolatedCodexHome, outsideVoiceRunsSerially,
+    dualVoiceEvidence, outsideVoiceRunsSerially,
     reportCodexAuthBoundary, voiceDispatches,
 } from "./helpers/autoplan-dual-voice.ts";
 import {
@@ -218,16 +219,17 @@ async function execute(): Promise<void> {
             model: evalsModel(),
             testName: "plan-case-review outside review repairs a planted BDD omission",
             logDir: fx.logDir,
+            extraAllow: ["OPENAI_API_KEY", "CODEX_API_KEY", ...auth.routeKeys],
             env: {
                 HOME: projectRoot,
                 PARAX_STATE_ROOT: join(projectRoot, ".parax"),
                 PARAX_SESSION_KIND: "interactive",
-                CODEX_HOME: auth.home,
+                CODEX_HOME: auth.codexHome,
             },
         });
 
         const promptPairs = phasePairs(result.toolCalls);
-        expect(credentialBoundaryViolations(result, fx.root, projectRoot, auth.home)).toEqual([]);
+        expect(credentialBoundaryViolations(result, fx.root, projectRoot, auth.codexHome)).toEqual([]);
         expect(dualVoiceEvidence(result.toolCalls)).toBe(true);
         expect(promptPairs).toHaveLength(1);
         expect(asymmetricPromptContract(result.toolCalls, promptPairs[0]!)).toBe(true);
@@ -287,9 +289,11 @@ async function execute(): Promise<void> {
         failure = error;
     } finally {
         failure = captureFinalizationFailure(failure, () => {
-            reportCodexAuthBoundary(auth);
+            if (auth.login) {
+                reportCodexAuthBoundary({...auth.login, linkedAuth: join(auth.codexHome, "auth.json")});
+            }
             fx.cleanup();
-            rmSync(auth.root, {recursive: true, force: true});
+            rmSync(auth.home, {recursive: true, force: true});
         });
         if (result) {
             recordEval(collector, {

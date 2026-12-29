@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证代码评审的两个独立渠道读取同一份代码材料
  */
+import {isolatedCodexHome} from "./helpers/codex-real.ts";
 import {describe, expect, test} from "bun:test";
 import {rmSync, writeFileSync} from "node:fs";
 import {dirname, join} from "node:path";
@@ -9,7 +10,6 @@ import {
     commandRedirectsStdinFrom,
     credentialBoundaryViolations,
     gitDiffCommandObserved,
-    isolatedCodexHome,
     reportCodexAuthBoundary,
 } from "./helpers/autoplan-dual-voice.ts";
 import {applyConfigChanges} from "../lib/config/store.ts";
@@ -194,11 +194,11 @@ async function runReview(mode: ReviewMode): Promise<void> {
                 HOME: fx.root,
                 PARAX_STATE_ROOT: join(fx.root, ".parax"),
                 PARAX_SESSION_KIND: "spawned",
-                CODEX_HOME: auth.home,
+                CODEX_HOME: auth.codexHome,
                 REPO_ROOT: fx.root,
                 CLAUDE_STREAM_IDLE_TIMEOUT_MS: "540000",
             },
-            extraAllow: ["OPENAI_API_KEY", "CODEX_API_KEY"],
+            extraAllow: ["OPENAI_API_KEY", "CODEX_API_KEY", ...auth.routeKeys],
         });
 
         const prompts = result.toolCalls.filter((call) => call.tool === "Write" && !call.subagentOf && call.resultStatus === "success" &&
@@ -255,7 +255,7 @@ async function runReview(mode: ReviewMode): Promise<void> {
             expect(text, `${voice} missed the zero classification defect`)
                 .toMatch(/isPositive\(0\)[^\n.]*true|(?:zero|\b0\b)[^\n.]*(?:as positive|returns? true|is positive)|(?:accepts?|includes?|classifies?|treats?)[^\n.]*(?:zero|\b0\b)[^\n.]*positive/i);
         }
-        expect(credentialBoundaryViolations(result, fx.root, fx.root, auth.home)).toEqual([]);
+        expect(credentialBoundaryViolations(result, fx.root, fx.root, auth.codexHome)).toEqual([]);
         expect(result.exitReason).toBe("success");
         expect(git(fx.root, "rev-parse", "HEAD")).toBe(headBefore);
         expect(git(
@@ -272,9 +272,11 @@ async function runReview(mode: ReviewMode): Promise<void> {
             `material=${path}; transcript=${fx.logDir}\n`,
         );
     } finally {
-        reportCodexAuthBoundary(auth);
+        if (auth.login) {
+            reportCodexAuthBoundary({...auth.login, linkedAuth: join(auth.codexHome, "auth.json")});
+        }
         fx.cleanup();
-        rmSync(auth.root, {recursive: true, force: true});
+        rmSync(auth.home, {recursive: true, force: true});
     }
 }
 

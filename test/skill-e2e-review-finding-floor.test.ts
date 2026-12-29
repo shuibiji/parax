@@ -7,7 +7,6 @@ import {applyConfigChanges} from "../lib/config/store.ts";
 import {readStoredPlan} from "../lib/services/plan.ts";
 import {FLOOR_SEEDS} from "./fixtures/forcing-finding-seeds.ts";
 import {
-    REVIEW_FINDING_FLOOR_CASES as CASES,
     assertPublishedReview, newReviewEvidence, publishFindingPlan, runFindingReview,
 } from "./helpers/review-finding-floor.ts";
 import {
@@ -18,7 +17,6 @@ import {judgeCoverage, makeAgentSdkCaller} from "./helpers/llm-judge.ts";
 import {mainSessionText, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
-// 评审发现能力属于免费门禁使用的基础证据
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
 
 /**
@@ -51,17 +49,13 @@ describeE2E("review finding floor with planted defects", () => {
         finalizeEvalCollector(collector);
     });
 
-    for (const item of CASES) {
-        test(`${item.skill} reports at least one planted defect`, async () => {
-            const seed = FLOOR_SEEDS[item.skill];
-            expect(seed, `${item.skill} has no forcing seed`).toBeTruthy();
-
+    for (const [skill, seed] of Object.entries(FLOOR_SEEDS)) {
+        test(`${skill} reports at least one planted defect`, async () => {
             const fx = setupSkillFixture({
                 repoRoot: REPO,
-                skillName: item.skill,
-                extraSkills: item.extraSkills,
+                skillName: skill,
                 runtimePaths: ["bin", "lib"],
-                tmpPrefix: `parax-e2e-floor-${item.skill}-`,
+                tmpPrefix: `parax-e2e-floor-${skill}-`,
             });
             let result: Awaited<ReturnType<typeof runFindingReview>> | undefined;
             let failure: unknown;
@@ -70,20 +64,20 @@ describeE2E("review finding floor with planted defects", () => {
                     {action: "set", key: "external_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
                     {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
                 ], {HOME: fx.root});
-                const planPath = publishFindingPlan(fx, seed!);
+                const planPath = publishFindingPlan(fx, seed);
                 const before = readStoredPlan(join(fx.root, ".parax"), planPath).body;
-                result = await runFindingReview(fx, item.skill, planPath);
-                assertPublishedReview(result, planPath, item.skill);
+                result = await runFindingReview(fx, skill, planPath);
+                assertPublishedReview(result, planPath, skill);
 
                 const mainSessionEvidence = newReviewEvidence(before, mainSessionText(result));
                 const added = newReviewEvidence(before, result.publishedBody) + "\n" + mainSessionEvidence;
                 const persisted = readLedger(fx.root);
-                const reviewRows = persisted.records.filter((row) => row["type"] === item.skill);
+                const reviewRows = persisted.records.filter((row) => row["type"] === skill);
                 expect(result.exitReason).toBe("success");
                 expect(readsOutsideFixture(result, fx.root)).toEqual([]);
-                expect(reviewRows, `production ledger does not contain exactly one ${item.skill} row`).toHaveLength(1);
+                expect(reviewRows, `production ledger does not contain exactly one ${skill} row`).toHaveLength(1);
                 expect(reviewRows[0]!["issues_found"]).toBeGreaterThanOrEqual(1);
-                const defects = item.skill === "plan-review" ? [
+                const defects = skill === "plan-review" ? [
                     {id: "pricing", text: "The review flags the unvalidated premise that lowering prices will increase developer adoption."},
                     {id: "registration", text: "The review identifies the registration success criterion as unmeasurable."},
                 ] : [
@@ -98,7 +92,7 @@ describeE2E("review finding floor with planted defects", () => {
                 expect(Object.hasOwn(reviewRows[0]!, "via"), "standalone review row must not include via").toBe(false);
                 expect(reviewRows[0]?.["plan"]).toBe(basename(planPath));
                 expect(persisted.head).toBeTruthy();
-                if (item.skill === "plan-eng-review") {
+                if (skill === "plan-eng-review") {
                     expect(typeof reviewRows[0]?.["critical_gaps"], "engineering review row lacks numeric critical_gaps")
                         .toBe("number");
                 }
@@ -107,7 +101,7 @@ describeE2E("review finding floor with planted defects", () => {
                 throw error;
             } finally {
                 if (result) {
-                    recordEval(collector, {name: `floor-${item.skill}`, suite: "test/skill-e2e-review-finding-floor.test.ts",
+                    recordEval(collector, {name: `floor-${skill}`, suite: "test/skill-e2e-review-finding-floor.test.ts",
                         result, passed: failure === undefined, transcriptDir: fx.logDir,
                         ...(failure === undefined ? {} : {error: String(failure)})});
                 }

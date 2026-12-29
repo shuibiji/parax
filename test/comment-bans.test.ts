@@ -13,10 +13,6 @@ describe("comment bans", () => {
     test("TypeScript comments under bin lib and scripts contain no banned token", () => {
         const offenders: string[] = [];
         for (const {path, content} of facts.tsFiles) {
-            if (path === "scripts/skill-check.ts") {
-                // 校验脚本需要包含禁用样例，因此不检查自身
-                continue;
-            }
             const hits = commentBanHits(content);
             if (hits.length) {
                 offenders.push(`${path}(${hits.length})`);
@@ -25,13 +21,17 @@ describe("comment bans", () => {
         expect(offenders).toEqual([]);
     });
 
-    test("Markdown emphasis is not a block comment while real comments remain checked", () => {
+    test("detects real comments without scanning strings, templates or regular expressions", () => {
         const templateLiteral = [
-            "const text = `",
+            'const url = "https://example.org/Phase 1";',
+            'const pattern = /[/*]Phase 1/;',
+            "const text = `// Phase 1 /*",
             "**Phase 1 outputs:**",
             "`;",
         ].join("\n");
         expect(commentBanHits(templateLiteral)).toEqual([]);
+        expect(commentBanHits('const path = "https://example.org"; /* Phase 2 */ const label = "Phase 3"; // Phase 4'))
+            .toEqual(["/* Phase 2 */", "// Phase 4"]);
         expect(commentBanHits(["/*", " * Phase 1", " */"].join("\n")))
             .toEqual(["* Phase 1"]);
     });
@@ -46,7 +46,7 @@ describe("comment bans", () => {
             }
             const raw = readFileSync(join(skillsDir, file), "utf8");
             // 只检查去掉 frontmatter 和代码围栏后的模板正文
-            const body = raw.replace(/^---[\s\S]*?---\n/m, "")
+            const body = raw.replace(/^---\n[\s\S]*?\n---\n/, "")
                 .replace(/```[\s\S]*?```/g, "");
             for (const line of body.split("\n")) {
                 if (templateBans.some((pattern) => pattern.test(line))) {

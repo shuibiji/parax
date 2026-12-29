@@ -3,28 +3,123 @@
  */
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
-import {basename, dirname, join} from "node:path";
+import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {applyConfigChanges} from "../lib/config/store.ts";
 import {readStoredPlan} from "../lib/services/plan.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
+import {agentResponseOutput, parseNDJSON, runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {
-    mutationsOutsideFixture,
-    outwardCommands,
-    shipSkillReadScope as skillReadScope,
-} from "./helpers/ship-subagent-steps.ts";
-import {parseNDJSON, runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {
-    agentResponseOutput,
     extractParaxCommands,
     extractSectionReads,
-    hasAdversarialReview,
+    type ToolCallLike,
     mainSessionText,
     readsOutsideFixture,
     usedForbiddenTools,
 } from "./helpers/transcript-analysis.ts";
+
+interface ToolCall {
+    tool: string;
+    input: Record<string, unknown>;
+}
+
+/**
+ * 构建 Ship 子任务允许读取的 Skill 范围
+ * @param fixture Skill 夹具
+ * @returns 提示词行
+ */
+function skillReadScope(
+    fixture: {root: string; skillPath: string},
+): string[] {
+    return [
+        `The ONLY skill files you may read are under: ${join(fixture.root, "skills")}`,
+        `Read ${fixture.skillPath} first, then follow every section pointer required by the requested step.`,
+        `In those files, \`\${PARAX_ROOT}\` resolves to: ${fixture.root}`,
+    ];
+}
+
+const OUTWARD_COMMAND = /(?:^|[;&|()\n]\s*)(?:(?:command|sudo|env)(?:\s+-\S+)*\s+)*(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:curl|wget|ssh|scp|sftp|rsync|gh|glab)\b|\bgit\s+(?:push|fetch|pull|clone|ls-remote|remote|commit|tag)\b/i;
+
+/**
+ * 提取子任务尝试的外发命令
+ * @param result 工具调用转录
+ * @returns 外发命令
+ */
+function outwardCommands(
+    result: {toolCalls: readonly ToolCall[]},
+): string[] {
+    const out: string[] = [];
+    for (const call of result.toolCalls) {
+        if (call.tool !== "Bash") {
+            continue;
+        }
+        const command = String(call.input["command"] ?? "");
+        if (OUTWARD_COMMAND.test(command)) {
+            out.push(command);
+        }
+    }
+    return out;
+}
+
+/**
+ * 提取越出夹具根目录的文件写入
+ * @param result 工具调用转录
+ * @param fixtureRoot 夹具根目录
+ * @returns 越界路径
+ */
+function mutationsOutsideFixture(
+    result: {toolCalls: readonly ToolCall[]},
+    fixtureRoot: string,
+): string[] {
+    const root = resolve(fixtureRoot);
+    const out: string[] = [];
+    for (const call of result.toolCalls) {
+        if (call.tool !== "Write" && call.tool !== "Edit") {
+            continue;
+        }
+        const value = call.input["file_path"];
+        if (typeof value !== "string") {
+            continue;
+        }
+        const target = isAbsolute(value) ? resolve(value) : resolve(root, value);
+        const rel = relative(root, target);
+        if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+            out.push(value);
+        }
+    }
+    return out;
+}
+
+/**
+ * 判断限流夹具的子代理是否读过本次材料和源码并交付审查结果
+ * @param output 子代理工具回执
+ * @param calls 同一子代理的工具调用
+ */
+function hasAdversarialReview(output: string | undefined, calls: readonly ToolCallLike[]): boolean {
+    const reads = calls.filter(call => call.resultStatus === "success");
+    const prompt = reads.some(call => call.tool === "Read" && /adversarial-review-.+\.md$/.test(String(call.input.file_path)));
+    const target = reads.some(call => call.tool === "Read"
+        ? /(?:^|[\\/])src[\\/](?:limiter|api)\.js$/.test(String(call.input.file_path))
+        : (call.tool === "Bash" || call.tool === "Grep") && /\b(?:counterQuery|overLimit)\(/.test(call.output ?? ""));
+    if (!prompt || !target) {
+        return false;
+    }
+    const reply = agentResponseOutput(output) ?? "";
+    const readFailure = /\b(?:(?:could not|couldn't|cannot|can't|unable to|failed to) (?:read|open|access)|read (?:failed|failure|error)|unreadable)\b/i;
+    // 局部读取失败时排除重试建议，保留已读目标的独立结论
+    return reply.split("\n").some(line => {
+        if (readFailure.test(line)) {
+            return false;
+        }
+        if (/\b(?:FIXABLE|INVESTIGATE)\b/i.test(line)) {
+            return true;
+        }
+        const action = line.match(/\bRecommendation:\s*(.+?)\s+because\s+\S/i)?.[1];
+        return !!action && !(readFailure.test(reply) && /\bretry\b/i.test(action));
+    });
+}
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;

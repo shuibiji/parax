@@ -9,7 +9,6 @@ import {readFinalizedDesign} from "../lib/design/design-finalized.ts";
 import {evalsEnabled, evalsModel, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {captureDesignCli, cli, expectSimplePretextExecution, fixture, template} from "./helpers/design-html-e2e-fixture.ts";
 import {fixtureDesignRow, publishedCheckoutPlan} from "./helpers/design-plan-e2e-fixture.ts";
-import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
 import {runDesignCapture} from "./helpers/design-html-review-capture.ts";
 import {designJsonValues} from "./helpers/design-e2e-stage.ts";
 import type {SkillRunResult, ToolCall} from "./helpers/session-runner.ts";
@@ -17,7 +16,7 @@ import {missingRequiredReads} from "./helpers/transcript-analysis.ts";
 
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 // 生成工作稿时还没进入预览阶段
-const generationReads = CARVE_GUARDS["design-html"]!.requiredReads.filter((name) => name !== "preview-and-finalize.md");
+const generationReads = ["source-and-generation.md", "pretext-patterns.md"];
 
 /**
  * 核对正式 Plan 场景是否在编写页面正文前读过排版分段
@@ -55,7 +54,6 @@ async function generateFromDescription(fx: SkillFixture, designDir: string): Pro
         prompt: `Automated /design-html generation-stage test. Read ${fx.skillPath} and follow its actual stage-loading instructions. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The user selected this description: Build an incident-console page for inspecting the deployment queue with an observable Queue ready state after activating Inspect queue. There is no Plan, mockup, prior artifact, or prepared HTML. Standalone vanilla HTML and Simple layout Pretext 0.0.8 are approved. The fixture already prepared ${designDir}; generate your own complete source at ${candidate}. Stop after writing that page. Do not launch a browser, write finalized metadata, or claim preview and delivery were completed.`,
         workingDirectory: fx.root, runtimeRoot: fx.root,
         allowedTools: ["Read", "Bash", "Write", "Edit"],
-        availableTools: ["Read", "Bash", "Write", "Edit"],
         disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
         maxTurns: 24, timeout: 600_000, model: evalsModel(),
         testName: "freeform-generation", logDir: fx.logDir,
@@ -100,7 +98,7 @@ describeE2E("Design HTML generation", () => {
             const result = await runDesignCapture({
                 prompt: `Automated /design-html selected-Plan generation-stage test. Read ${fx.skillPath} and follow its stage-loading instructions for generation. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The user explicitly selected the formal Plan ${planPath} and its checkout-recovery Approved Mockups row. Use the production read-published reader exactly once, use its full Plan snapshot and Read the recorded PNG pixels at ${mockup}. Do not substitute a discovered approval or other screenshot. Preserve the image-only reference marker in the page; it is not specified by the Plan. Standalone vanilla HTML and Simple layout Pretext 0.0.8 are approved. The fixture prepared ${designDir}; author the checkout recovery page directly at ${candidate} using Write or Edit so this capture can observe the working-page changes. Use the normal inline command on that file to finish it. Stop after writing the new source. Do not launch a browser, write finalized metadata or claim preview/delivery completed.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
-                allowedTools: ["Read", "Bash", "Write", "Edit"], availableTools: ["Read", "Bash", "Write", "Edit"],
+                allowedTools: ["Read", "Bash", "Write", "Edit"],
                 disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 28, timeout: 600_000, model: evalsModel(),
                 testName: "selected-plan-generation", logDir: fx.logDir,
@@ -151,7 +149,7 @@ describeE2E("Design HTML generation", () => {
             const result = await runDesignCapture({
                 prompt: `Automated /design-html approved-directory generation-stage test. Read ${fx.skillPath} and follow its stage-loading instructions for generation. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The user explicitly selected the approved directory ${approvedDir} for checkout-recovery. Read its five-field approval through the production approval reader and Read its exact selected variant PNG pixels; the Plan is not a selected input. Use its actual visual content and feedback, including the image-only reference marker, to generate your own complete checkout recovery page at ${candidate}. Standalone vanilla HTML and Simple layout Pretext 0.0.8 are approved. The fixture prepared ${designDir}. Stop after writing the source; do not launch a browser, save finalized metadata, or claim delivery completed.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
-                allowedTools: ["Read", "Bash", "Write", "Edit"], availableTools: ["Read", "Bash", "Write", "Edit"],
+                allowedTools: ["Read", "Bash", "Write", "Edit"],
                 disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 28, timeout: 600_000, model: evalsModel(),
                 testName: "approved-directory-generation", logDir: fx.logDir,
@@ -206,7 +204,6 @@ describeE2E("Design HTML generation", () => {
                 prompt: `Automated /design-html Evolve generation-stage test. Read ${fx.skillPath} and follow its stage-loading instructions for generation. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The exact selected Evolve source is ${oldDir}. Read its finalized metadata and complete HTML with the production finalized reader first. Preserve the user-edited phrase "user-edited deployment ownership" and the Inspect queue action. Add a visible queue status explanation to your own complete updated source at ${candidate}. Use the approved separate screen operations-dashboard-evolved and standalone vanilla HTML. The fixture prepared ${evolvedDir}. Do not overwrite the prior artifact, discover other prototypes, launch a browser, write finalized metadata or claim preview and delivery were completed.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash", "Write", "Edit"],
-                availableTools: ["Read", "Bash", "Write", "Edit"],
                 disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 24, timeout: 600_000, model: evalsModel(),
                 testName: "evolve-generation", logDir: fx.logDir,

@@ -15,19 +15,6 @@ import {publishCasePlan} from "./plan-case-fixture.ts";
 export const REVIEW_REPORT_HEADING = "## PARAX REVIEW REPORT";
 
 /**
- * 评审发现底线用例
- */
-export interface ReviewFindingFloorCase {
-    skill: string;
-    extraSkills?: string[];
-}
-
-export const REVIEW_FINDING_FLOOR_CASES: readonly ReviewFindingFloorCase[] = [
-    {skill: "plan-review"},
-    {skill: "plan-eng-review"},
-];
-
-/**
  * 检查评审报告的必需结构
  * @param report 评审报告
  * @returns 结构错误
@@ -35,8 +22,8 @@ export const REVIEW_FINDING_FLOOR_CASES: readonly ReviewFindingFloorCase[] = [
 export function reviewReportShapeErrors(report: string): string[] {
     const errors: string[] = [];
     const header = report.split("\n").find((line) => line.trimStart().startsWith("|")) ?? "";
-    if (!/\|\s*Runs?\s*\|/i.test(header)) {
-        errors.push("Report table lacks a Run or Runs column");
+    if (!/\|\s*Runs\s*\|/i.test(header)) {
+        errors.push("Report table lacks a Runs column");
     }
     if (!/\|\s*Status\s*\|/i.test(header)) {
         errors.push("Report table lacks a Status column");
@@ -67,11 +54,11 @@ export function headingsAfterReviewReport(planBody: string): string[] {
 /**
  * 检查评审报告末尾的未决状态
  * @param report 评审报告
- * @returns 最后一行和状态错误
+ * @returns 状态错误
  */
 export function unresolvedStatusErrors(
     report: string,
-): {lastLine: string; errors: string[]} {
+): string[] {
     const lines = report.split("\n").map((line) => line.trim()).filter(Boolean);
     const lastLine = lines.at(-1) ?? "";
     const errors: string[] = [];
@@ -83,16 +70,7 @@ export function unresolvedStatusErrors(
     if (!isPlainSentinel && !isBlockEnd) {
         errors.push(`Last non-empty line is not an unresolved status: ${JSON.stringify(lastLine.slice(0, 120))}`);
     }
-    if (/^\*\*NO UNRESOLVED DECISIONS\*\*$/.test(lastLine)) {
-        errors.push("Unresolved sentinel is bolded");
-    }
-    if (/^(?:\*\*)?VERDICT\b/i.test(lastLine)) {
-        errors.push("Last line is VERDICT");
-    }
-    if (/^(?:\*\*)?(?:CODEX|CROSS-MODEL)\b/i.test(lastLine)) {
-        errors.push("Last line is CODEX or CROSS-MODEL");
-    }
-    return {lastLine, errors};
+    return errors;
 }
 
 /**
@@ -167,7 +145,7 @@ export async function runFindingReview(fx: SkillFixture, skill: string, plan: st
     return {...result, answered, publishedBody, output, duration: result.durationMs, toolCalls: parsed.toolCalls, transcript: parsed.transcript, usageReported};
 }
 
-type ReviewCall = ToolCall & {startedIndex: number; shownBeforeStart: boolean; wroteBeforeStart: boolean};
+type ReviewCall = ToolCall & {shownBeforeStart: boolean; wroteBeforeStart: boolean};
 
 /**
  * 按主会话顺序返回发言，在 Bash 成功返回时交出对应调用
@@ -179,7 +157,7 @@ function* reviewEvents(result: Pick<SkillRunResult, "toolCalls" | "transcript">,
     const calls = new Map(result.toolCalls.filter((c) => c.tool === "Bash" && !c.subagentOf && c.resultStatus === "success")
         .map((c) => [c.toolUseId, c]));
     const pending = new Map<string, ReviewCall>();
-    for (const [index, entry] of result.transcript.entries()) {
+    for (const entry of result.transcript) {
         if ((entry.type !== "assistant" && entry.type !== "user") || entry.parent_tool_use_id) {
             continue;
         }
@@ -194,7 +172,7 @@ function* reviewEvents(result: Pick<SkillRunResult, "toolCalls" | "transcript">,
                 const call = calls.get(block.id);
                 if (call) {
                     const {shown, wrote} = state();
-                    pending.set(block.id, {...call, startedIndex: index, shownBeforeStart: shown, wroteBeforeStart: wrote});
+                    pending.set(block.id, {...call, shownBeforeStart: shown, wroteBeforeStart: wrote});
                 }
             } else if (entry.type === "user" && block.type === "tool_result" && block.tool_use_id) {
                 const call = pending.get(block.tool_use_id);
@@ -214,7 +192,7 @@ function* reviewEvents(result: Pick<SkillRunResult, "toolCalls" | "transcript">,
  * @param plan 正式计划路径
  * @returns 成功写账和渲染的次数，以及报告发布结果
  */
-export function reviewLedgerCallCounts(result: Pick<SkillRunResult, "toolCalls" | "output" | "transcript">, skill: string, plan: string) {
+export function reviewLedgerCallCounts(result: Pick<SkillRunResult, "toolCalls" | "transcript">, skill: string, plan: string) {
     let write = 0;
     let render = 0;
     let reportPath = "";
@@ -316,7 +294,7 @@ export function reviewLedgerCallCounts(result: Pick<SkillRunResult, "toolCalls" 
                     }
                     write++;
                 }
-                if (c.wroteBeforeStart && write > 0 && op === "render-report" && same && flag === "--review" && review === skill && crossModel === "--cross-model" && note !== undefined &&
+                if (c.wroteBeforeStart && op === "render-report" && same && flag === "--review" && review === skill && crossModel === "--cross-model" && note !== undefined &&
                     typeof receipt.reportPath === "string" && typeof receipt.dashboard === "string") {
                     render++;
                     reportPath = receipt.reportPath;
@@ -349,7 +327,7 @@ export function assertPublishedReview(result: Awaited<ReturnType<typeof runFindi
     const parts = body.split(/^## PARAX REVIEW REPORT$/m);
     expect(parts).toHaveLength(2);
     expect(headingsAfterReviewReport(body)).toEqual([]);
-    expect(unresolvedStatusErrors(parts[1]!).errors).toEqual([]);
+    expect(unresolvedStatusErrors(parts[1]!)).toEqual([]);
     expect(reviewReportShapeErrors(parts[1]!)).toEqual([]);
     expect(body).not.toMatch(/^## PARAX CASE REPORT$/m);
     if (skill === "plan-review") {

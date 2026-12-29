@@ -18,7 +18,6 @@ import {
 import {type AuqToolRecord, flattenAuqToolRecord} from "./helpers/auq-capture.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
-import {asksToConfirmPremises} from "./helpers/transcript-analysis.ts";
 import {
     createEvalCollector,
     evalsEnabled,
@@ -27,6 +26,18 @@ import {
     recordEval,
     setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
+
+/**
+ * 判断主会话是否在结尾请用户确认或修正前提
+ * @param text 主会话展示的前提与提问
+ */
+function asksToConfirmPremises(text: string): boolean {
+    // 保留收尾段的多句提问，排除紧邻提问的编号前提
+    const question = text.trim().split(/\n\s*\n|^[ \t]*[*_]*\d+[.)].*$/m).at(-1)!;
+    return /\b(?:premises?|assumptions?|these|those|above|them|this list)\b/i.test(question) &&
+        /\b(?:confirm|correct|accept|revise|agree|right|accurate|valid|hold|change|adjust|look good)\b/i.test(question) &&
+        /\?\s*[*_]*$|\b(?:please |reply |can you )?(?:confirm|correct|revise)\b[^.?!]*[.!]?\s*[*_]*$/i.test(question);
+}
 
 const ROOT = join(import.meta.dir, "..");
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
