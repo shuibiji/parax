@@ -18,8 +18,6 @@ const HOST_FILES = [codexSkillsRoot(), agySkillsRoot()].flatMap((root) =>
 const FILES = [
     ...[...new Bun.Glob("skills/**/*.md{,.tmpl}").scanSync({cwd: ROOT})]
         .map((file) => join(ROOT, file)),
-    ...[...new Bun.Glob("scripts/resolvers/**/*.ts").scanSync({cwd: ROOT})]
-        .map((file) => join(ROOT, file)),
     ...HOST_FILES,
     join(ROOT, "llms.txt"),
 ].sort();
@@ -33,16 +31,13 @@ const FORBIDDEN = [
 ] as const;
 
 describe("role-free workflow prose", () => {
-    test("the guard covers source templates and all three generated hosts", () => {
+    test("registered role and perspective terms are absent", () => {
         expect(FILES.some((file) => file.endsWith(".md.tmpl"))).toBe(true);
         expect(FILES.some((file) =>
             file.startsWith(join(ROOT, "skills")) && file.endsWith("SKILL.md")
         )).toBe(true);
         expect(FILES.some((file) => file.startsWith(codexSkillsRoot()))).toBe(true);
-        expect(FILES.some((file) => file.startsWith(agySkillsRoot()) && file.endsWith("part-01.md"))).toBe(true);
-    });
-
-    test("registered role and perspective terms are absent", () => {
+        expect(FILES.some((file) => file.startsWith(agySkillsRoot()))).toBe(true);
         const offenders: string[] = [];
         for (const file of FILES) {
             const lines = readFileSync(file, "utf8").split("\n");

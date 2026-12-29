@@ -43,7 +43,9 @@ test.each([
             const receipt = execFileSync(process.execPath, [join(import.meta.dir, "../bin/parax-review-log.ts"), "write"], {
                 input: JSON.stringify(parsed), encoding: "utf8", env: {...process.env, HOME: home, PARAX_STATE_ROOT: home},
             });
-            expect(JSON.parse(receipt).records).toContainEqual(expect.objectContaining(parsed));
+            const parsedReceipt = JSON.parse(receipt);
+            expect(parsedReceipt.ledgerPath).toBe(join(home, "parax.db"));
+            expect(parsedReceipt.records).toContainEqual(expect.objectContaining(parsed));
         } finally {
             rmSync(home, {recursive: true, force: true});
         }
@@ -61,9 +63,12 @@ test.each([
             const args = [join(root, "bin/parax-review-log.ts"), "write"];
             const good = spawnSync(process.execPath, args, {cwd: repo, env, encoding: "utf8", input: JSON.stringify(review)});
             expect(good.status, good.stderr).toBe(0);
-            expect(JSON.parse(good.stdout).records).toContainEqual(expect.objectContaining(review));
+            const parsedReceipt = JSON.parse(good.stdout);
+            expect(parsedReceipt.ledgerPath).toBe(join(home, "state", "parax.db"));
+            expect(parsedReceipt.records).toContainEqual(expect.objectContaining(review));
             const bad = spawnSync(process.execPath, args, {cwd: repo, env, encoding: "utf8", input: JSON.stringify({...review, status: "blocked"})});
-            expect(bad.status).toBeGreaterThan(0);
+            expect(bad.status).toBe(1);
+            expect(bad.stderr).toContain("review status must be one of: clean, issues_found");
         } finally {
             rmSync(home, {recursive: true, force: true});
         }

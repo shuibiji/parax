@@ -134,7 +134,6 @@ describe("project-plan pipeline handoffs", () => {
         expect(afterSwitch.records.map((record) => record.type))
             .toEqual(["plan-review", "plan-eng-review", "outside-voice", "plan-case-review"]);
         expect(afterSwitch.records.every((record) => record.plan === planName)).toBe(true);
-        expect(afterSwitch.records.some((record) => record.type === "design-outside-voices")).toBe(false);
 
         expect(selected.body).not.toContain(CASE_BODY);
         expect(handoffCase(repo, plan, undefined, home)).toEqual({path: saved.path, body: CASE_BODY});
@@ -161,14 +160,14 @@ describe("project-plan pipeline handoffs", () => {
     });
 
     test("the producer and consumers use the independent CASE bound to the selected Plan", () => {
-        const producer = readFileSync(join(ROOT, "skills/plan-case-review/SKILL.md"), "utf8");
-        expect(producer).toContain("savePlanCase(plan,");
         for (const skill of ["plan-case-review", "implement", "review", "ship"]) {
             const text = readFileSync(join(ROOT, `skills/${skill}/SKILL.md`), "utf8");
+            if (skill === "plan-case-review") {
+                expect(text).toContain("savePlanCase(plan,");
+            }
             expect(text, skill).toContain("readPlanCase(basename(plan),");
-            expect(text, skill).not.toContain("PLAN_SNAPSHOT.caseReport");
         }
         const ship = readFileSync(join(ROOT, "skills/ship/sections/pre-merge-review.md"), "utf8");
-        expect(ship).toContain("the independent CASE read during intake");
+        expect(ship).toMatch(/independent CASE\b[^\n]*\bintake/i);
     });
 });

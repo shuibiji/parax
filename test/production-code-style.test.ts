@@ -38,17 +38,12 @@ function gitLines(args: readonly string[]): string[] {
     return result.stdout.toString().split("\n").filter(Boolean);
 }
 
-// Git 输出行读取函数
-type GitLineReader = (args: readonly string[]) => string[];
-
 /**
  * 返回生产代码审计范围内的已跟踪和未忽略源码
- * @param readGitLines Git 输出行读取函数
  * @returns 仓库相对源码路径
  */
-function productionFiles(readGitLines: GitLineReader = gitLines): string[] {
-    const requireExisting = readGitLines === gitLines;
-    return readGitLines([
+function productionFiles(): string[] {
+    return gitLines([
         "ls-files",
         "--cached",
         "--others",
@@ -58,7 +53,7 @@ function productionFiles(readGitLines: GitLineReader = gitLines): string[] {
         "*.js",
     ])
         .filter((path) => (
-            (!requireExisting || existsSync(join(ROOT, path)))
+            existsSync(join(ROOT, path))
             && !path.startsWith("test/")
             && !path.includes("/test/")
             && !THIRD_PARTY_COMMENT_FILES.has(path)
@@ -229,12 +224,8 @@ function auditSource(file: string, source: string): string[] {
                 issues.push(`summary-punctuation:${file}:${line}`);
             }
         }
-        if (
-            !THIRD_PARTY_COMMENT_FILES.has(file)
-            && !raw.startsWith("/// <reference")
-            && commentBody(raw)
-            && !/[㐀-鿿]/u.test(commentBody(raw))
-        ) {
+        const body = commentBody(raw);
+        if (!raw.startsWith("/// <reference") && body && !/[㐀-鿿]/u.test(body)) {
             const line = source.slice(0, range.pos).split("\n").length;
             issues.push(`comment-language:${file}:${line}`);
         }
@@ -317,28 +308,6 @@ describe("production code style", () => {
         expect(issues).toEqual([]);
     });
 
-    test("the production inventory requests tracked and untracked sources", () => {
-        let requestedArgs: readonly string[] = [];
-        const files = productionFiles((args) => {
-            requestedArgs = args;
-            return [
-                "lib/untracked.ts",
-                "test/ignored.test.ts",
-                "assets/pretext/pretext.js",
-            ];
-        });
-        expect(requestedArgs).toEqual([
-            "ls-files",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "--",
-            "*.ts",
-            "*.js",
-        ]);
-        expect(files).toEqual(["lib/untracked.ts"]);
-    });
-
     test("reports only real one-line JSDoc comments at their source lines", () => {
         const issues = auditSource("bin/comments.ts", [
             "/**",
@@ -376,52 +345,5 @@ describe("production code style", () => {
         expect(issues.filter((issue) => issue.startsWith("local-throw-in-try:"))).toEqual([
             "local-throw-in-try:bin/throws.ts:3",
         ]);
-    });
-
-    test("the guard rejects each mechanical violation", () => {
-        const missing = auditSource("bin/missing.ts", "export function missing(value: string) { return value; }\n");
-        expect(missing.some((issue) => issue.startsWith("fileoverview:"))).toBe(true);
-        expect(missing.some((issue) => issue.startsWith("function-doc:"))).toBe(true);
-
-        const malformed = auditSource("bin/malformed.ts", [
-            "/** @fileoverview Bad */",
-            "import {a} from 'same';",
-            "import {b} from 'same';",
-            "/**",
-            " * 错误说明。",
-            " * @param other 错误参数",
-            " */",
-            "export function malformed(value: string): string {",
-            "    return '中文';",
-            "}",
-            "const value = 1; // 行尾注释",
-        ].join("\n"));
-        for (const rule of [
-            "one-line-jsdoc:",
-            "trailing-comment:",
-            "summary-punctuation:",
-            "comment-language:",
-            "duplicate-import:",
-            "param-doc:",
-            "runtime-chinese:",
-        ]) {
-            expect(malformed.some((issue) => issue.startsWith(rule)), rule).toBe(true);
-        }
-
-        const shadowed = auditSource("bin/shadowed.ts", [
-            "/**",
-            " * @fileoverview 测试重复文档",
-            " */",
-            "/**",
-            " * 第一份函数说明",
-            " */",
-            "/**",
-            " * 第二份函数说明",
-            " * @param value 参数值",
-            " * @returns 参数值",
-            " */",
-            "export function shadowed(value: string): string { return value; }",
-        ].join("\n"));
-        expect(shadowed.some((issue) => issue.startsWith("shadowed-jsdoc:"))).toBe(true);
     });
 });

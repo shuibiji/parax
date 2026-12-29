@@ -262,9 +262,10 @@ export function artifactObservability(fx: Pick<DesignStageFixture, "root">): str
  * @param answer 测试用户对每个问题的答案
  * @param optional 是否允许真实独立检查
  * @param env 额外环境变量
+ * @param extraAllow 允许传给 SDK 子进程的额外环境变量名
  */
 export async function runPdrLane(fx: PdrStageFixture, name: string, scenario: string, answer: (question: AuqToolRecord["questions"][number]) => string,
-    optional = false, env: Record<string, string> = {}) {
+    optional = false, env: Record<string, string> = {}, extraAllow?: readonly string[]) {
     const questions: AuqToolRecord[] = [];
     const binary = resolveClaudeBinary();
     const capture = optional ? designCodexCapture(fx, name, {...fx.env, ...env}) : null;
@@ -286,6 +287,7 @@ export async function runPdrLane(fx: PdrStageFixture, name: string, scenario: st
         disallowedTools: optional ? [] : ["Agent"], strictMcpConfig: true,
         ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
         env: capture?.env ?? {...fx.env, ...env},
+        ...(extraAllow ? {extraAllow} : {}),
         debugFile: join(fx.logDir, `${name}.debug.log`),
         /**
          * 记录每次提问并返回场景中的用户答案
@@ -303,7 +305,7 @@ export async function runPdrLane(fx: PdrStageFixture, name: string, scenario: st
         },
     });
     writeFileSync(join(fx.logDir, `${name}.ndjson`), result.events.map((event) => JSON.stringify(event)).join("\n") + "\n");
-    expect(credentialBoundaryViolations(result, fx.root)).toEqual([]);
+    expect(credentialBoundaryViolations(result, fx.root, fx.root, env.CODEX_HOME ?? fx.env.CODEX_HOME)).toEqual([]);
     expect(result.exitReason, result.output).toBe("success");
     expect(result.assistantTurns.length).toBeGreaterThan(0);
     const parsed = parseNDJSON(result.events.map((event) => JSON.stringify(event)));

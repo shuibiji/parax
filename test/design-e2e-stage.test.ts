@@ -196,6 +196,27 @@ test.each(["PDR", "Consultation"])("independent %s stage returns the actual Code
     }
 });
 
+test("PDR forwards extraAllow and checks credential access against the stage CODEX_HOME", async () => {
+    const root = mkdtempSync(join(tmpdir(), "pdr-env-"));
+    const fx = {root, logDir: root, skillPath: join(root, "SKILL.md"), env: {CODEX_HOME: join(root, "fixture")},
+        planFile: join(root, "plan.md"), planTemp: join(root, "revision.md")};
+    const env = {CODEX_HOME: join(root, "stage")};
+    const extraAllow = ["CODEX_HOME", "FIXTURE_ROUTE"];
+    const run = spyOn(sdkRunner, "runAgentSdkTest").mockResolvedValue({
+        events: [], toolCalls: [{tool: "Bash", input: {command: 'cat "$CODEX_HOME/auth.json"'}}],
+        assistantTurns: [], output: "", exitReason: "success", turnsUsed: 1, durationMs: 0, costUsd: 0,
+        model: "fixture", claudeCodeVersion: "fixture", resolvedBinaryPath: "",
+    });
+    try {
+        await expect(runPdrLane(fx, "boundary", "Review the Plan", () => "Stop", false, env, extraAllow))
+            .rejects.toThrow(join(env.CODEX_HOME, "auth.json"));
+        expect(run.mock.calls[0]![0].extraAllow).toEqual(extraAllow);
+    } finally {
+        run.mockRestore();
+        rmSync(root, {recursive: true, force: true});
+    }
+});
+
 test.each(["inline", "file", "unread", "wrong parent", "unreferenced", "read error", "missing result"] as const)(
     "includes only successfully read files requested by the same Agent with %s", (mode) => {
         const context = "Keep the selected row visible.";

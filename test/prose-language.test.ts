@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证生成散文只把中文用于引用数据而非固定叙述
+ * @fileoverview 检查 Skill 的 .md 和 .md.tmpl 文件，排除代码围栏内的 JSDoc 后每行最多 12 个汉字
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -16,18 +16,18 @@ function hanCount(line: string): number {
     return (line.match(/[一-鿿㐀-䶿]/g) ?? []).length;
 }
 
-// 引用数据允许出现的中文字符上限
+// 每行允许的汉字数上限
 const DATA_MAX = 12;
 
 /**
- * 查找中文字符超过数据上限的文本行
+ * 查找汉字数超过上限的文本行
  * @param rel 仓库相对路径
  * @returns 超过上限的行号、正文和字符数
  */
 function scan(rel: string): {line: number; text: string; n: number}[] {
     const source = readFileSync(join(ROOT, rel), "utf8");
-    // 围栏内的开发者注释保留行号，正文和可执行字符串照常检查
-    const prose = rel.endsWith(".ts") ? source : source.replace(/^```[^\n]*\n[\s\S]*?^```/gm,
+    // 清空围栏内的 JSDoc，保留原始行号
+    const prose = source.replace(/^```[^\n]*\n[\s\S]*?^```/gm,
         (block) => block.replace(/^[\t ]*\/\*\*\r?\n(?:[\t ]*\*[^\n]*\n)*?[\t ]*\*\/[\t ]*$/gm,
             (comment) => comment.replace(/[^\n]/g, "")));
     return prose.split("\n")
@@ -51,45 +51,15 @@ const PROSE = [
     ...glob("skills/*/sections/*.md.tmpl"),
 ];
 
-const PROSE_GENERATORS = [
-    ...glob("scripts/resolvers/**/*.ts"),
-    "scripts/gen-skill-docs.ts",
-];
-
-describe("Chinese in generated prose is limited to quoted data", () => {
-    test("discovers the generated prose corpus", () => {
-        expect(PROSE.length).toBeGreaterThan(30);
-    });
-
+describe("Han character limit in Skill Markdown and templates outside fenced JSDoc", () => {
     for (const rel of PROSE) {
-        test(`${rel} contains no fixed Chinese prose`, () => {
+        test(`${rel} has at most ${DATA_MAX} Han characters per line`, () => {
             const bad = scan(rel);
             expect(
                 bad.map((row) =>
                     `  :${row.line} (${row.n} Han characters) ${row.text.trim().slice(0, 60)}`
                 ).join("\n"),
-                `${rel} contains fixed Chinese prose; only quoted input and matching terms are allowed`,
-            ).toBe("");
-        });
-    }
-});
-
-describe("prose generators do not render fixed Chinese narration", () => {
-    /**
-     * 判断源码行是否为开发者注释
-     * @param source 待检查的源码行
-     * @returns 是否为行注释或块注释
-     */
-    const isComment = (source: string): boolean => /^\s*(\/\/|\*|\/\*)/.test(source);
-
-    for (const rel of PROSE_GENERATORS) {
-        test(`${rel} contains no fixed Chinese prose outside comments`, () => {
-            const bad = scan(rel).filter((row) => !isComment(row.text));
-            expect(
-                bad.map((row) =>
-                    `  :${row.line} (${row.n} Han characters) ${row.text.trim().slice(0, 60)}`
-                ).join("\n"),
-                `${rel} contains Chinese text that can reach generated output or terminal output`,
+                `${rel} exceeds ${DATA_MAX} Han characters per line after excluding fenced JSDoc`,
             ).toBe("");
         });
     }

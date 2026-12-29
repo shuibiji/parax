@@ -15,34 +15,26 @@ function skill(name: string): string {
     return readFileSync(join(ROOT, "skills", name, "SKILL.md"), "utf8").replace(/\s+/g, " ").replace(/`|\*\*/g, "");
 }
 
-const STOP_ON_DECLINE = "If they choose B: stop cleanly.";
-
-/**
- * 找出前置 Plan 的提问和返回路径中缺少的步骤
- * @param text Skill 生成正文
- */
-function prerequisiteProblems(text: string): string[] {
-    return [
-        "NO_PLAN → go to the Prerequisite Skill Offer", "## Prerequisite Skill Offer",
-        "A) Run /parax:plan now", "B) Stop for now", "If they choose A:",
-        "Do not re-run default selection or list other Plans.", "read-published against that same PLAN_FILE",
-        STOP_ON_DECLINE, "Do not re-offer later in the session.",
-    ].filter((part) => !text.includes(part));
-}
-
 describe("no-plan routing", () => {
     for (const name of ["autoplan", "plan-case-review", "plan-eng-review"]) {
         test(`${name} offers to run Plan or stop`, () => {
-            expect(prerequisiteProblems(skill(name))).toEqual([]);
+            const text = readFileSync(join(ROOT, "skills", name, "SKILL.md"), "utf8").replace(/`|\*\*/g, "");
+            const [selection, rest] = text.split(/^## Prerequisite Skill Offer$/m);
+            expect(selection).toContain("NO_PLAN → go to the Prerequisite Skill Offer");
+            const offer = rest!.split(/^## /m)[0]!;
+            const a = offer.indexOf("If they choose A:");
+            const b = offer.indexOf("If they choose B:");
+            expect(a).toBeGreaterThan(0);
+            expect(b).toBeGreaterThan(a);
+            expect(offer.slice(0, a)).toMatch(/A\) Run \/parax:plan now[\s\S]+B\) Stop for now/);
+            const run = offer.slice(a, b);
+            expect(run).toContain("Do not re-run default selection or list other Plans.");
+            expect(run).toContain("read-published against that same PLAN_FILE");
+            const stop = offer.slice(b);
+            expect(stop).toStartWith("If they choose B: stop cleanly.");
+            expect(stop).toContain("Do not re-offer later in the session.");
         });
     }
-
-    test("removing the decline stop breaks the prerequisite offer", () => {
-        const text = skill("autoplan");
-        const mutated = text.replace(STOP_ON_DECLINE, "Continue after B.");
-        expect(mutated).not.toBe(text);
-        expect(prerequisiteProblems(mutated)).toEqual([STOP_ON_DECLINE]);
-    });
 
     for (const [name, title] of [["plan-review", "Plan Review"], ["plan-design-review", "Plan Design Review"]] as const) {
         test(`${name} stops and recommends Plan without choosing a substitute`, () => {

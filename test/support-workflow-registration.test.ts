@@ -69,8 +69,10 @@ describe("support workflow runtime execution", () => {
         const fx = setupSkillFixture({repoRoot: REPO, skillName: "upgrade", runtimePaths: [...entry.runtimePaths],
             fixtures: {"package.json": JSON.stringify({name: "parax-skills", version: "1.0.0"})}});
         const site = join(fx.root, "release");
-        const server = releaseServer(site);
+        let server: ReturnType<typeof releaseServer> | undefined;
         try {
+            server = releaseServer(site);
+            const {baseUrl} = server;
             const home = join(fx.root, "home");
             const state = join(home, ".parax");
             mkdirSync(state, {recursive: true});
@@ -85,7 +87,7 @@ describe("support workflow runtime execution", () => {
                 });
                 expect(set.exitCode, set.stderr.toString()).toBe(0);
                 const result = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-upgrade-check.ts")], {
-                    cwd: fx.root, env: {HOME: home, PARAX_STATE_ROOT: state, PARAX_RELEASE_BASE_URL: server.baseUrl},
+                    cwd: fx.root, env: {HOME: home, PARAX_STATE_ROOT: state, PARAX_RELEASE_BASE_URL: baseUrl},
                 });
                 expect(result.exitCode, result.stderr.toString()).toBe(0);
                 expect(result.stderr.toString()).toBe("");
@@ -96,7 +98,7 @@ describe("support workflow runtime execution", () => {
             check(false);
             check(true);
         } finally {
-            await server.stop();
+            await server?.stop();
             fx.cleanup();
             rmSync(fx.logDir, {recursive: true, force: true});
         }
@@ -195,7 +197,7 @@ describe("support workflow runtime execution", () => {
         }
     });
 
-    test("wrapped production command must report a zero inner exit status", () => {
+    test("wrapped production command must report an accepted inner exit status", () => {
         expect(successfulParaxCalls(
             wrappedParaxCall(0),
             "parax-learning",
@@ -244,19 +246,18 @@ describe("support workflow runtime execution", () => {
     });
 
     test("Learn search rejects its write commands and accepts search", () => {
-        const learn = SUPPORT_E2E_CASES.find((entry) => entry.skill === "learn");
-        expect(learn).toBeDefined();
-        expect(outwardCommands(wrappedParaxCall(0, "echo bin/parax-learning.ts log"), learn!.forbiddenCommandFragments)).toEqual([]);
+        const learn = SUPPORT_E2E_CASES.find((entry) => entry.skill === "learn")!;
+        expect(outwardCommands(wrappedParaxCall(0, "echo bin/parax-learning.ts log"), learn.forbiddenCommandFragments)).toEqual([]);
         for (const path of ["bin/parax-learning.ts", '"bin/parax-learning.ts"', "'bin/parax-learning.ts'"]) {
             for (const operation of ["log", "remove"]) {
                 for (const prefix of ["", "# Learn command\n"]) {
                     const command = `${prefix}bun ${path} ${operation}`;
-                    expect(outwardCommands(wrappedParaxCall(0, command), learn!.forbiddenCommandFragments))
+                    expect(outwardCommands(wrappedParaxCall(0, command), learn.forbiddenCommandFragments))
                         .toEqual([command]);
                 }
             }
             const search = `bun ${path} search --limit 20`;
-            expect(outwardCommands(wrappedParaxCall(0, search), learn!.forbiddenCommandFragments))
+            expect(outwardCommands(wrappedParaxCall(0, search), learn.forbiddenCommandFragments))
                 .toEqual([]);
         }
     });

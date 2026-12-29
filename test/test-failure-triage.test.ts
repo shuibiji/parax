@@ -11,13 +11,16 @@ import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const output = genTestFailureTriage();
-const [t1, t2, t3, t4] = output.split(/^### T\d — /m).slice(1) as [string, string, string, string];
+const stages = [...output.matchAll(/^### T\d+.*$/gm)];
+const [t1, , , t4] = stages.map((stage, index) => output.slice(stage.index, stages[index + 1]?.index));
 
 describe("test failure triage order", () => {
     test("classifies before stopping, asking and executing the chosen action", () => {
-        expect([t1, t2, t3, t4].map((stage) => stage.split("\n")[0])).toEqual([
-            "Classify each failure", "Stop for in-branch or unresolved failures",
-            "Handle pre-existing failures", "Execute the chosen action",
+        expect(stages.map(([heading]) => heading.split(/ \u2014 /))).toEqual([
+            ["### T1", "Classify each failure"],
+            ["### T2", "Stop for in-branch or unresolved failures"],
+            ["### T3", "Handle pre-existing failures"],
+            ["### T4", "Execute the chosen action"],
         ]);
     });
 

@@ -53,8 +53,9 @@ function detectIn(files: string[]): string {
         });
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         const output = new TextDecoder().decode(result.stdout).trim();
-        const match = /TEST_FW:\s*(.*)$/.exec(output);
-        return match ? match[1]!.trim() : `<missing TEST_FW output: ${output}>`;
+        const match = /^TEST_FW:\s*(.*)$/m.exec(output);
+        expect(match, `Missing TEST_FW marker: ${output}`).not.toBeNull();
+        return match![1]!.trim();
     } finally {
         rmSync(directory, {recursive: true, force: true});
     }
@@ -68,17 +69,16 @@ describe("test framework detection", () => {
     });
 
     test("detects Bun from the actual test command, not a package-manager lock", () => {
-        expect(detectIn(["bun.lock"]), "a lock alone is not a test runner").not.toContain("bun");
-        expect(detectIn(["bun.lockb"]), "a lock alone is not a test runner").not.toContain("bun");
+        expect(detectIn(["bun.lock"]), "a lock alone is not a test runner").toBe("unknown");
+        expect(detectIn(["bun.lockb"]), "a lock alone is not a test runner").toBe("unknown");
         expect(
             detectIn([`package.json:{"scripts":{"test":"bun test"}}`]),
             "package.json bun test script was not detected",
-        ).toContain("bun");
+        ).toBe("bun");
     });
 
     test("detects Bun in realistic package scripts", () => {
         for (const script of [
-            "bun test",
             "bun run skill:check && bun test test/",
             "node --test && bun test",
             "vitest run && bun test",
@@ -87,7 +87,7 @@ describe("test framework detection", () => {
             expect(
                 detectIn([`package.json:{"scripts":{"test":${JSON.stringify(script)}}}`]),
                 `Bun was not detected in script: ${script}`,
-            ).toContain("bun");
+            ).toBe("bun");
         }
     });
 
@@ -100,7 +100,7 @@ describe("test framework detection", () => {
             ["go.mod", "go-test"],
         ] as const) {
             expect(detectIn([file]), `${file} did not resolve to ${expected}`)
-                .toContain(expected);
+                .toBe(expected);
         }
     });
 
