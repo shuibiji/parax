@@ -21,6 +21,7 @@ describeE2E("standalone Design Review pre-fix baseline", () => {
         const url = `http://127.0.0.1:${page.port}/`;
         const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
             TMPDIR: fx.browserTmp, SLUG: "fixture"};
+        const errors: unknown[] = [];
         try {
             const report = createDesignReport(join(fx.root, ".parax"), "fixture",
                 {url, mode: "Full", pages: [url], references: [],
@@ -72,17 +73,27 @@ describeE2E("standalone Design Review pre-fix baseline", () => {
             const scoring = result.toolCalls.findIndex((call) =>
                 successfulDesignCommands([call], fx.root).includes("parax-design.ts audit report-scores"));
             expect(scoring).toBeGreaterThan(0);
+            expect(result.toolCalls.slice(0, scoring).some(call => successfulDesignCommands([call], fx.root)
+                .includes(`parax-design.ts audit report-read ${report.reportPath}`) && call.output.includes("FINDING-001"))).toBe(true);
             for (const screenshot of screenshots) {
                 expect(result.toolCalls.slice(0, scoring).some((call) => call.tool === "Read" && call.resultStatus === "success" &&
                     normalize(String(call.input.file_path)) === screenshot)).toBe(true);
             }
-            const calls = capture.commands();
-            for (const step of ["audit report-read", "audit report-scores", "audit baseline-write"]) {
-                expect(calls).toContain(step);
-            }
-            expect(calls.indexOf("audit baseline-write")).toBeGreaterThan(calls.indexOf("audit report-scores"));
-            expect(calls).not.toContain("audit report-finalize");
+            expect(capture.read().filter(({args}) => args[0] === "audit" && (args[1] === "report-finalize" ||
+                args[1] === "report-scores" && args[3] === "final"))).toEqual([]);
+            const audit = capture.outputs().filter(({args}) => args[0] === "audit" && args[2] === report.reportPath);
+            const score = audit.findIndex(({args}) => args[1] === "report-scores" && args[3] === "baseline");
+            const save = audit.findIndex(({args}) => args[1] === "baseline-write");
+            expect(score).toBeGreaterThanOrEqual(0);
+            expect(save).toBeGreaterThan(score);
             const written = readDesignReport(report.reportPath);
+            const grades = written.scores!.baseline;
+            expect(JSON.parse(audit[score]!.stdout).scores).toEqual(written.scores);
+            expect(written.scores!.rationale).toMatch(/touch|target|Pay now|44px/i);
+            expect(written.scores!.rationale).toMatch(/medium|half|deduct|interaction/i);
+            expect(["A", "A+"]).not.toContain(grades.categoryGrades.interaction);
+            expect(grades.designScore).toBeTruthy();
+            expect(grades.aiSlopScore).toBeTruthy();
             expect(written.scores?.baseline.categoryGrades).toEqual({
                 hierarchy: expect.any(String), typography: expect.any(String), spacing: expect.any(String),
                 color: expect.any(String), interaction: expect.any(String), responsive: expect.any(String),
@@ -91,14 +102,31 @@ describeE2E("standalone Design Review pre-fix baseline", () => {
             });
             expect(written.scores?.final).toBeNull();
             expect(written.findings).toHaveLength(1);
-            const baseline = readDesignBaseline(join(report.reportPath, "..", "design-baseline.json"));
-            expect(baseline.url).toBe(url);
-            expect(baseline.findings).toMatchObject([{id: "FINDING-001", title: "Checkout button has a small touch target"}]);
+            const {path, baseline} = JSON.parse(audit[save]!.stdout);
+            expect(path).toBe(join(report.reportPath, "..", "design-baseline.json"));
+            expect(baseline).toEqual({date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), url, ...grades,
+                findings: [{id: "FINDING-001", title: "Checkout button has a small touch target", impact: "medium", category: "interaction"}]});
+            expect(readDesignBaseline(path)).toEqual(baseline);
         } finally {
-            Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
-                {cwd: fx.root, env, stdout: "ignore", stderr: "ignore"});
-            page.stop(true);
-            fx.cleanup();
+            for (const release of [
+                () => {
+                    const stop = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
+                        {cwd: fx.root, env, stdout: "ignore", stderr: "pipe"});
+                    if (stop.exitCode !== 0) {
+                        throw new Error(`Browser stop failed (exit ${stop.exitCode}): ${stop.stderr.toString()}`);
+                    }
+                },
+                () => page.stop(true),
+                () => fx.cleanup(),
+            ]) {
+                try {
+                    await release();
+                } catch (error) {
+                    console.error(error);
+                    errors.push(error);
+                }
+            }
         }
+        expect(errors).toEqual([]);
     }, 540_000);
 });

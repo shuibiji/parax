@@ -486,7 +486,7 @@ describe("plan artifact CLI", () => {
 
         const revised = JSON.parse(run("read-revision", staged.body).stdout);
         expect(revised.body).toContain("NO UNRESOLVED DECISIONS");
-        expect(revised.body).toContain("# Design System — Concurrent Fixture");
+        expect(revised.body).toContain("# Design System \u2014 Concurrent Fixture");
         expect(revised.approvedDesignDirection).toBe(`${join(dir, "designs/design-system-20260910/variant-A.png")}\nPreserve every section\n`);
         expect(readdirSync(dirname(staged.body)).some((name) => name.includes(".tmp") || name.endsWith(".lock")))
             .toBe(false);
@@ -560,6 +560,32 @@ describe("plan artifact CLI", () => {
         expect(JSON.parse(published.stdout).approvedMockups).toEqual(mockups);
     });
 
+    test("appends a mockup only to the selected Plan and only after publication", () => {
+        const {root, dir, plan} = fixture();
+        const background = `parax-plan://${basename(dir)}/other--main-plan-20260101-120000.md`;
+        const original = "# Plan: Background queue\n";
+        seedPlan(dir, background, original);
+        const profile = {screen: "Profile", path: join(dir, "designs/profile-20260910/variant-A.png"), direction: "Compact", notes: "Keep keyboard access"};
+        const queue = {screen: "Sample queue", path: join(dir, "designs/queue-20260910/variant-D.png"), direction: "Recovery beside evidence", notes: "Readable recovery"};
+        const input = join(root, "full-list.json");
+        const initial = stageRevision(plan);
+        writeFileSync(input, JSON.stringify({mockups: [profile]}));
+        expect(run("replace-mockups", initial.body, input).status).toBe(0);
+        expect(run("publish-revision", plan, initial.body).status).toBe(0);
+        const before = run("read-published", plan);
+        expect(before.status, before.stderr).toBe(0);
+        const {body} = stageRevision(plan);
+        expect(JSON.parse(run("read-revision", body).stdout)).toMatchObject({planPath: body, approvedMockups: [profile]});
+        const mockups = [profile, queue];
+        writeFileSync(input, JSON.stringify({mockups}));
+        expect(run("replace-mockups", body, input).status).toBe(0);
+        expect(JSON.parse(run("read-revision", body).stdout).approvedMockups).toEqual(mockups);
+        expect(run("read-published", plan)).toEqual(before);
+        expect(run("publish-revision", plan, body).status).toBe(0);
+        expect(JSON.parse(run("read-published", plan).stdout)).toMatchObject({planPath: plan, approvedMockups: mockups});
+        expect(planBody(dir, background)).toBe(original);
+    });
+
     test("keeps durable and staged writer targets separate", () => {
         const {dir, plan} = fixture();
         const proposal = join(dir, "proposal.json");
@@ -579,9 +605,9 @@ describe("plan artifact CLI", () => {
             stderr: "",
         });
         expect(durableBody(plan)).toBe(current);
-        expect(readFileSync(staged.body, "utf8")).toContain("# Design System — Staged Fixture");
+        expect(readFileSync(staged.body, "utf8")).toContain("# Design System \u2014 Staged Fixture");
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
-        expect(durableBody(plan)).toContain("# Design System — Staged Fixture");
+        expect(durableBody(plan)).toContain("# Design System \u2014 Staged Fixture");
     });
 
     test("renders the fixed Plan base and restore metadata from closed semantic input", () => {
@@ -855,7 +881,7 @@ describe("plan artifact CLI", () => {
         expect(rendered.match(/^## Failure Modes$/gm)).toHaveLength(1);
         expect(rendered.match(/^## Implementation Tasks$/gm)).toHaveLength(1);
         expect(rendered).toContain(
-            "- [ ] **T1 (P1)** — storage — Handle failed writes\n" +
+            "- [ ] **T1 (P1)** \u2014 storage \u2014 Handle failed writes\n" +
             "  - Surfaced by: plan-eng-review\n" +
             "  - Human effort: ~2h\n" +
             "  - Claude Code effort: ~45min\n" +
@@ -935,7 +961,7 @@ describe("plan artifact CLI", () => {
         const input = join(root, "tasks.json");
         const task = {
             checked: false, priority: "P1", component: "cache | store", title: "Read A | B",
-            surfacedBy: "plan-review — A | B", effortHuman: "~1h", effortCc: "~15min",
+            surfacedBy: "plan-review \u2014 A | B", effortHuman: "~1h", effortCc: "~15min",
             files: ["src/a|b.ts"], verify: "Check A | B.",
         };
         writeFileSync(input, JSON.stringify({tasks: [task], placeholder: null}));

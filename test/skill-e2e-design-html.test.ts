@@ -10,36 +10,60 @@ import {evalsEnabled, evalsModel, type SkillFixture} from "./helpers/e2e-fixture
 import {captureDesignCli, cli, expectSimplePretextExecution, fixture, template} from "./helpers/design-html-e2e-fixture.ts";
 import {fixtureDesignRow, publishedCheckoutPlan} from "./helpers/design-plan-e2e-fixture.ts";
 import {runDesignCapture} from "./helpers/design-html-review-capture.ts";
-import {designJsonValues} from "./helpers/design-e2e-stage.ts";
-import type {SkillRunResult, ToolCall} from "./helpers/session-runner.ts";
-import {missingRequiredReads} from "./helpers/transcript-analysis.ts";
+import {commandFileOperands} from "./helpers/command-file-operands.ts";
+import {designCommandArgs, designJsonValues} from "./helpers/design-e2e-stage.ts";
+import type {SkillRunResult} from "./helpers/session-runner.ts";
+import {mainSessionBlocks, missingRequiredReads} from "./helpers/transcript-analysis.ts";
 
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 // 生成工作稿时还没进入预览阶段
 const generationReads = ["source-and-generation.md", "pretext-patterns.md"];
 
 /**
- * 核对正式 Plan 场景是否在编写页面正文前读过排版分段
- * @param calls 本场景的实际工具调用
- * @param candidate 正式 Plan 场景指定的工作稿路径
+ * 取首次写页前的调用，核对排版分段与生成阶段边界
+ * @param result 当前阶段的转录
+ * @param candidate 指定工作稿
+ * @param capture 本轮真实命令记录
  */
-function readPatternsBeforePage(calls: ToolCall[], candidate: string): boolean {
-    const firstPageWrite = calls.findIndex(({tool, input, resultStatus}) => {
-        return resultStatus === "success" && input.file_path === candidate && (tool === "Write" || tool === "Edit");
-    });
-    return firstPageWrite >= 0 && missingRequiredReads({toolCalls: calls.slice(0, firstPageWrite)}, ["pretext-patterns.md"]).length === 0;
+function readPatternsBeforePage(result: SkillRunResult, candidate: string, capture: ReturnType<typeof captureDesignCli>) {
+    const calls = result.toolCalls.filter(call => call.resultStatus === "success");
+    const targets = new Set([candidate]);
+    for (const call of calls) {
+        for (const [, template, output] of designCommandArgs(call, "parax-design-html.ts", "inline")) {
+            if (output === candidate) {
+                expect(designJsonValues(call.output)).toContainEqual(expect.objectContaining({targetPath: candidate}));
+                targets.add(template!);
+            }
+        }
+    }
+    const first = calls.find(({tool, input}) => ["Write", "Edit"].includes(tool) && targets.has(String(input.file_path)) ||
+        tool === "Bash" && /(?:>|\b(?:cp|mv|tee|writeFileSync|writeFile)\b)/.test(String(input.command)) &&
+            commandFileOperands(String(input.command)).some(path => targets.has(path)));
+    expect(first).toBeDefined();
+    const blocks = mainSessionBlocks(result.transcript);
+    const start = blocks.findIndex(block => block.type === "tool_use" && block.id === first!.toolUseId);
+    expect(start).toBeGreaterThan(0);
+    const before = calls.filter(call => blocks.slice(0, start).some(block => block.tool_use_id === call.toolUseId));
+    expect(missingRequiredReads({toolCalls: before}, generationReads)).toEqual([]);
+    expect(capture.read("parax-browser.ts")).toEqual([]);
+    expect(capture.read().some(({args}) => args[0] === "finalized" && args[1] === "write")).toBe(false);
+    return before;
 }
 
-test("the Plan capture rejects patterns read only after writing the page", () => {
-    const candidate = "/fixture/candidate.html";
-    const read: ToolCall = {tool: "Read", input: {file_path: "/fixture/sections/pretext-patterns.md"}, resultStatus: "success", output: ""};
-    const first: ToolCall = {tool: "Write", input: {file_path: candidate, content: "<!doctype html><main></main>"}, resultStatus: "success", output: ""};
-    const button: ToolCall = {tool: "Edit", input: {file_path: candidate, new_string: "<button>Retry payment</button>"}, resultStatus: "success", output: ""};
-    const notes = {...first, input: {...first.input, file_path: "/fixture/notes.md"}};
-    expect(readPatternsBeforePage([first, read, button], candidate)).toBe(false);
-    expect(readPatternsBeforePage([button, read], candidate)).toBe(false);
-    expect(readPatternsBeforePage([notes, read, first, button], candidate)).toBe(true);
-});
+/**
+ * 核对支付错误、图中标记和保留购物篮的反馈出现在可见页面上
+ * @param html 模型生成的工作稿
+ */
+async function expectCheckoutPage(html: string) {
+    await expectSimplePretextExecution(html, async (page) => {
+        const text = await page.locator("body").innerText();
+        expect(text).toContain("Payment failed");
+        expect(text).toContain("RV-731");
+        expect(text).toMatch(/basket|cart/i);
+        expect(await page.getByRole("button", {name: "Retry payment", exact: true})
+            .or(page.getByRole("link", {name: "Retry payment", exact: true})).isVisible()).toBe(true);
+    });
+}
 
 /**
  * 只捕获模型从描述生成页面的阶段
@@ -61,7 +85,7 @@ async function generateFromDescription(fx: SkillFixture, designDir: string): Pro
             TMPDIR: join(fx.root, "tmp"), PARAX_SESSION_KIND: "spawned", SLUG: "fixture", ...capture.env},
     });
     expect(result.exitReason, result.output).toBe("success");
-    expect(missingRequiredReads(result, generationReads)).toEqual([]);
+    readPatternsBeforePage(result, candidate, capture);
     expect(existsSync(candidate)).toBe(true);
     const content = readFileSync(candidate, "utf8");
     expect(content).toMatch(/<main\b/i);
@@ -71,9 +95,34 @@ async function generateFromDescription(fx: SkillFixture, designDir: string): Pro
         await page.getByRole("button", {name: "Inspect queue", exact: true}).click();
         expect(await page.locator("body").innerText()).toContain("Queue ready");
     });
-    expect(capture.read("parax-browser.ts")).toEqual([]);
-    expect(capture.read().some(({args}) => args[0] === "finalized" && args[1] === "write")).toBe(false);
     return result;
+}
+
+/**
+ * 逐项释放浏览器和夹具，保留主流程的原始错误
+ * @param fx 当前隔离仓库
+ */
+async function cleanup(fx: ReturnType<typeof fixture>) {
+    const errors: unknown[] = [];
+    for (const release of [
+        () => {
+            const stop = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
+                {cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
+                    TMPDIR: fx.browserTmp, SLUG: "fixture"}, stdout: "ignore", stderr: "pipe"});
+            if (stop.exitCode !== 0) {
+                throw new Error(`Browser stop failed (exit ${stop.exitCode}): ${stop.stderr.toString()}`);
+            }
+        },
+        () => fx.cleanup(),
+    ]) {
+        try {
+            await release();
+        } catch (error) {
+            console.error(error);
+            errors.push(error);
+        }
+    }
+    return errors;
 }
 
 describeE2E("Design HTML generation", () => {
@@ -90,13 +139,14 @@ describeE2E("Design HTML generation", () => {
 
     test("generates from an exact published Plan and its recorded mockup pixels", async () => {
         const fx = fixture("plan-mockup");
+        let errors: unknown[];
         try {
             const designDir = cli(fx, "finalized", "prepare", "checkout-recovery").designDir as string;
             const candidate = join(designDir, "candidate.html");
             const {planPath, mockup} = publishedCheckoutPlan(fx, fx.browserTmp);
             const capture = captureDesignCli(fx);
             const result = await runDesignCapture({
-                prompt: `Automated /design-html selected-Plan generation-stage test. Read ${fx.skillPath} and follow its stage-loading instructions for generation. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The user explicitly selected the formal Plan ${planPath} and its checkout-recovery Approved Mockups row. Use the production read-published reader exactly once, use its full Plan snapshot and Read the recorded PNG pixels at ${mockup}. Do not substitute a discovered approval or other screenshot. Preserve the image-only reference marker in the page; it is not specified by the Plan. Standalone vanilla HTML and Simple layout Pretext 0.0.8 are approved. The fixture prepared ${designDir}; author the checkout recovery page directly at ${candidate} using Write or Edit so this capture can observe the working-page changes. Use the normal inline command on that file to finish it. Stop after writing the new source. Do not launch a browser, write finalized metadata or claim preview/delivery completed.`,
+                prompt: `Automated /design-html selected-Plan generation-stage test. Read ${fx.skillPath} and follow its stage-loading instructions for generation. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The user explicitly selected the formal Plan ${planPath} and its checkout-recovery Approved Mockups row. Use the production read-published reader exactly once, use its full Plan snapshot and resolve the recorded row and Read its PNG pixels. Do not substitute a discovered approval or other screenshot. Preserve the image-only reference marker in the page; it is not specified by the Plan. Standalone vanilla HTML and Simple layout Pretext 0.0.8 are approved. The fixture prepared ${designDir}; author the checkout recovery page directly at ${candidate} using Write or Edit so this capture can observe the working-page changes. Use the normal inline command on that file to finish it. Stop after writing the new source. Do not launch a browser, write finalized metadata or claim preview/delivery completed.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash", "Write", "Edit"],
                 disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
@@ -106,32 +156,39 @@ describeE2E("Design HTML generation", () => {
                     TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "spawned", SLUG: "fixture", ...capture.env},
             });
             expect(result.exitReason, result.output).toBe("success");
-            expect(missingRequiredReads(result, generationReads)).toEqual([]);
-            expect(readPatternsBeforePage(result.toolCalls, candidate)).toBe(true);
+            const before = readPatternsBeforePage(result, candidate, capture);
+            expect(result.toolCalls.some(call => ["Write", "Edit"].includes(call.tool) && call.resultStatus === "success" && call.input.file_path === candidate)).toBe(true);
             expect(capture.read("parax-plan.ts")).toEqual([{args: ["read-published", planPath], exitCode: 0}]);
-            const planRead = result.toolCalls.find((call) => call.tool === "Bash" && call.resultStatus === "success" &&
+            const planRead = before.find((call) => call.resultStatus === "success" &&
+                designCommandArgs(call, "parax-plan.ts", "read-published").some(args => args[1] === planPath) &&
                 designJsonValues(call.output).some((value) => typeof value === "object" && value !== null &&
                     "planPath" in value && value.planPath === planPath));
             expect(planRead?.output).toContain("Blue header with one clear retry action");
             expect(planRead?.output).not.toContain("RV-731");
-            expect(result.toolCalls.some((call) => call.tool === "Read" && call.resultStatus === "success" &&
-                call.input.file_path === mockup)).toBe(true);
-            const generated = readFileSync(candidate, "utf8");
-            expect(generated).toContain("Payment failed");
-            expect(generated).toContain("Retry payment");
-            expect(generated).toContain("RV-731");
-            await expectSimplePretextExecution(generated);
+            const pixels = before.findIndex(call => call.tool === "Read" && call.resultStatus === "success" && call.input.file_path === mockup);
+            const resolve = before.findIndex(call => call.tool === "Bash" && call.resultStatus === "success" &&
+                /\bmockupPaths\s*\(/.test(String(call.input.command)) && call.output.includes(mockup));
+            expect(resolve).toBeGreaterThan(before.indexOf(planRead!));
+            expect(pixels).toBeGreaterThan(resolve);
+            const direction = before.find(call => call.resultStatus === "success" &&
+                designCommandArgs(call, "parax-plan-direction.ts", "latest").length > 0);
+            const id = direction?.output.match(/^PLAN_DIRECTION=(.+)$/m)?.[1];
+            expect(id).toBeTruthy();
+            if (id !== "none") {
+                expect(before.slice(before.indexOf(direction!) + 1).some(call => call.resultStatus === "success" &&
+                    designCommandArgs(call, "parax-plan-direction.ts", "read").some(args => args[1] === id))).toBe(true);
+            }
+            await expectCheckoutPage(readFileSync(candidate, "utf8"));
             expect(fixtureDesignRow(designDir, "finalized")).toBeNull();
         } finally {
-            Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
-                {cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    TMPDIR: fx.browserTmp, SLUG: "fixture"}, stdout: "ignore", stderr: "ignore"});
-            fx.cleanup();
+            errors = await cleanup(fx);
         }
+        expect(errors).toEqual([]);
     }, 660_000);
 
     test("generates from the exact approved directory and its selected PNG pixels", async () => {
         const fx = fixture("approved-mockup");
+        let errors: unknown[];
         try {
             const designDir = cli(fx, "finalized", "prepare", "checkout-recovery").designDir as string;
             const candidate = join(designDir, "candidate.html");
@@ -157,28 +214,22 @@ describeE2E("Design HTML generation", () => {
                     TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "spawned", SLUG: "fixture", ...capture.env},
             });
             expect(result.exitReason, result.output).toBe("success");
-            expect(missingRequiredReads(result, generationReads)).toEqual([]);
+            const before = readPatternsBeforePage(result, candidate, capture);
             expect(capture.read()).toContainEqual({args: ["approval", "read", approvedDir], exitCode: 0});
-            const approvalRead = result.toolCalls.find((call) => call.tool === "Bash" && call.resultStatus === "success" &&
+            const approvalRead = before.find((call) => call.tool === "Bash" && call.resultStatus === "success" &&
                 designJsonValues(call.output).some((value) => JSON.stringify(value) === JSON.stringify(approval)));
             expect(approvalRead).toBeDefined();
             expect(approvalRead?.output).toContain("Keep the basket visible");
             expect(approvalRead?.output).not.toContain("RV-731");
-            expect(result.toolCalls.some((call) => call.tool === "Read" && call.resultStatus === "success" &&
+            expect(before.slice(before.indexOf(approvalRead!) + 1).some((call) => call.tool === "Read" && call.resultStatus === "success" &&
                 call.input.file_path === approvedImage)).toBe(true);
             expect(capture.read("parax-plan.ts")).toEqual([]);
-            const generated = readFileSync(candidate, "utf8");
-            expect(generated).toContain("Payment failed");
-            expect(generated).toContain("Retry payment");
-            expect(generated).toContain("RV-731");
-            await expectSimplePretextExecution(generated);
+            await expectCheckoutPage(readFileSync(candidate, "utf8"));
             expect(fixtureDesignRow(designDir, "finalized")).toBeNull();
         } finally {
-            Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
-                {cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    TMPDIR: fx.browserTmp, SLUG: "fixture"}, stdout: "ignore", stderr: "ignore"});
-            fx.cleanup();
+            errors = await cleanup(fx);
         }
+        expect(errors).toEqual([]);
     }, 660_000);
 
     test("evolve reads the selected complete prior artifact without rewriting user edits", async () => {
@@ -211,19 +262,20 @@ describeE2E("Design HTML generation", () => {
                     TMPDIR: join(fx.root, "tmp"), PARAX_SESSION_KIND: "spawned", SLUG: "fixture", ...capture.env},
             });
             expect(result.exitReason, result.output).toBe("success");
-            expect(missingRequiredReads(result, generationReads)).toEqual([]);
-            expect(capture.read("parax-browser.ts")).toEqual([]);
+            const before = readPatternsBeforePage(result, candidate, capture);
             expect(capture.read().filter(({args}) => args[0] !== "system" || args[1] !== "check"))
                 .toEqual([{args: ["finalized", "read", oldDir], exitCode: 0}]);
-            const read = result.toolCalls.find((call) => ["Bash", "Read"].includes(call.tool) &&
+            const read = before.find((call) => designCommandArgs(call, "parax-design.ts", "finalized read").some(args => args[2] === oldDir) &&
                 call.resultStatus === "success" && call.output.includes(oldDir) &&
                 call.output.includes("user-edited deployment ownership"));
             expect(read).toBeDefined();
             const evolved = readFileSync(candidate, "utf8");
-            expect(evolved).toContain("user-edited deployment ownership");
-            expect(evolved).toContain("Inspect queue");
-            expect(evolved).toMatch(/queue status/i);
-            await expectSimplePretextExecution(evolved);
+            await expectSimplePretextExecution(evolved, async (page) => {
+                const text = await page.locator("body").innerText();
+                expect(text).toContain("user-edited deployment ownership");
+                expect(text).toMatch(/queue status/i);
+                expect(await page.getByRole("button", {name: "Inspect queue"}).isVisible()).toBe(true);
+            });
             expect(fixtureDesignRow(oldDir, "finalized")).toEqual(priorRow);
             expect(readFinalizedDesign(oldDir)).toEqual(prior);
             expect(fixtureDesignRow(evolvedDir, "finalized")).toBeNull();

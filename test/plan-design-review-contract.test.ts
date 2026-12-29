@@ -64,6 +64,12 @@ describe("standalone plan design review contract", () => {
         }
     });
 
+    test("the generated continuation names the missing context status", () => {
+        const main = readFileSync(join(ROOT, "skills/plan-design-review/SKILL.md"), "utf8");
+        expect(main).toContain("\n## Same-run Continuation\n");
+        expect(main.split("\n## Same-run Continuation\n")[1]).toContain("`NEEDS_CONTEXT`");
+    });
+
     test("loads context before selecting and preparing the sole business revision", () => {
         expectOrder(template, ["{{BASE_BRANCH_DETECT}}", "{{PRIOR_DECISIONS}}", "{{CAPTURE_DECISIONS}}",
             "{{PLAN_SELECTION_POLICY:plan-design-review}}", 'parax-plan.ts" prepare-revision',

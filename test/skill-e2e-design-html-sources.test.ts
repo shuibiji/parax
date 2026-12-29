@@ -8,6 +8,7 @@ import {join} from "node:path";
 import {withProjectWrite} from "../lib/db";
 import {readFinalizedDesign} from "../lib/design/design-finalized.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
+import {mainSessionBlocks} from "./helpers/transcript-analysis.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {captureDesignCli, cli, fixture} from "./helpers/design-html-e2e-fixture.ts";
 import {DESIGN_FIXTURE_SLUG, publishedCheckoutPlan, reviseDesignMockups} from "./helpers/design-plan-e2e-fixture.ts";
@@ -85,56 +86,12 @@ function sources(fx: ReturnType<typeof fixture>, scenario: typeof scenarios[numb
         image, planPath: null, slug: DESIGN_FIXTURE_SLUG};
 }
 
-/**
- * 停止本夹具浏览器并清理隔离仓库
- * @param fx 隔离仓库
- */
-function cleanup(fx: ReturnType<typeof fixture>) {
-    Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"], {
-        cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-            TMPDIR: fx.browserTmp, SLUG: "fixture"}, stdout: "ignore", stderr: "ignore",
-    });
-    fx.cleanup();
-}
-
-test("source routing fixtures are produced and consumed by real readers", () => {
-    for (const scenario of scenarios) {
-        const fx = fixture(`source-preflight-${scenario}`);
-        try {
-            const prepared = sources(fx, scenario);
-            const approvals = cli(fx, "approval", "list").approvals as {designDir: string; mtimeMs: number}[];
-            const count = prepared.approvedDir ? 1 : 0;
-            expect(approvals).toHaveLength(scenario === "approval-mtime" ? 2 : count);
-            expect(cli(fx, "finalized", "list").finalized).toHaveLength(prepared.priorDir ? 1 : 0);
-            if (scenario === "approval-mtime") {
-                expect(approvals.map(row => row.designDir)).toEqual([prepared.approvedDir!, join(prepared.approvedDir!, "..", "checkout-20260925")]);
-                expect(approvals[0]!.mtimeMs).toBeGreaterThan(approvals[1]!.mtimeMs);
-            }
-            if (prepared.approvedDir) {
-                expect(cli(fx, "approval", "read", prepared.approvedDir)).toMatchObject({approved_variant: "A",
-                    screen: scenario === "same-screen-prior" ? "operations-dashboard" : "checkout"});
-            }
-            if (prepared.priorDir) {
-                expect(cli(fx, "finalized", "read", prepared.priorDir)).toEqual({...prepared.prior!});
-            }
-            if (prepared.planPath) {
-                const read = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-plan.ts"), "read-published", prepared.planPath],
-                    {cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                        TMPDIR: fx.browserTmp, SLUG: prepared.slug, PARAX_PROJECT_SLUG: prepared.slug}, stdout: "pipe", stderr: "pipe"});
-                expect(read.exitCode, read.stderr.toString()).toBe(0);
-                expect(JSON.parse(read.stdout.toString())).toMatchObject({planPath: prepared.planPath, approvedMockups: []});
-            }
-        } finally {
-            cleanup(fx);
-        }
-    }
-}, 120_000);
-
 describeE2E("Design HTML source decisions", () => {
     for (const scenario of scenarios) {
         test(`discovers sources for ${scenario} without starting generation`, async () => {
             const fx = fixture(`sources-${scenario}`);
             const questions: AuqToolRecord["questions"] = [];
+            const errors: unknown[] = [];
             try {
                 const prepared = sources(fx, scenario);
                 const capture = captureDesignCli(fx);
@@ -159,40 +116,87 @@ describeE2E("Design HTML source decisions", () => {
                 const receipts = capture.read();
                 writeFileSync(join(fx.logDir, "source-decisions.json"), JSON.stringify({scenario, questions, receipts}, null, 2));
                 expect(result.exitReason, result.output).toBe("success");
-                expect(receipts).toContainEqual({args: ["approval", "list"], exitCode: 0});
-                expect(receipts).toContainEqual({args: ["finalized", "list"], exitCode: 0});
+                const blocks = mainSessionBlocks(result.transcript);
+                const ask = blocks.findIndex(block => block.name === "AskUserQuestion");
+                const completed = blocks.slice(0, ask < 0 ? undefined : ask);
+                const before = result.toolCalls.filter(call => call.resultStatus === "success" &&
+                    completed.some(block => block.tool_use_id === call.toolUseId));
                 expect(receipts.some(({args}) => args[0] === "finalized" && ["prepare", "write"].includes(args[1]!))).toBe(false);
-                if (scenario === "approval-mtime" || scenario === "different-tasks") {
-                    expect(receipts.some(({args}) => args[0] === "approval" && args[1] === "read")).toBe(false);
-                    expect(result.toolCalls.some((call) => call.tool === "Read" && call.resultStatus === "success" &&
-                        call.input.file_path === join(prepared.approvedDir!, "variant-A.png"))).toBe(true);
+                expect(capture.read("parax-browser.ts")).toEqual([]);
+                const lists = capture.outputs().filter(({args, stdout}) => args[1] === "list" &&
+                    before.some(call => call.tool === "Bash" && call.output.includes(stdout.trim())));
+                const approvals = JSON.parse(lists.find(({args}) => args[0] === "approval")!.stdout).approvals;
+                const finalized = JSON.parse(lists.find(({args}) => args[0] === "finalized")!.stdout).finalized;
+                expect(receipts.some(({args}) => ["approval", "finalized"].includes(args[0]!) && args[1] === "read")).toBe(false);
+                if (prepared.priorDir) {
+                    expect(finalized[0]).toMatchObject({designDir: prepared.priorDir, metadata: prepared.prior!.metadata});
+                    expect(readFinalizedDesign(prepared.priorDir)).toEqual(prepared.prior!);
+                }
+                const reads = before.filter(call => call.tool === "Read" && /variant-\w+\.png$/.test(String(call.input.file_path)));
+                if (prepared.image) {
+                    expect([...new Set(reads.map(call => call.input.file_path))]).toEqual([prepared.image]);
+                }
+                if (prepared.approvedDir) {
+                    expect(approvals[0]).toMatchObject({designDir: prepared.approvedDir, approval: {approved_variant: "A",
+                        screen: scenario === "same-screen-prior" ? "operations-dashboard" : "checkout"}});
                 } else {
-                    expect(questions.length).toBeGreaterThan(0);
+                    expect(approvals).toEqual([]);
+                }
+                if (scenario === "approval-mtime" || scenario === "different-tasks") {
+                    expect(questions).toEqual([]);
+                    expect(result.output).toContain(prepared.image!);
+                    expect(result.output).toMatch(/approved|approval/i);
+                    if (scenario === "approval-mtime") {
+                        expect(approvals[1].designDir).toBe(join(prepared.approvedDir!, "..", "checkout-20260925"));
+                        expect(approvals[0].mtimeMs).toBeGreaterThan(approvals[1].mtimeMs);
+                    }
+                } else {
+                    expect(ask).toBeGreaterThan(0);
+                    expect(questions).toHaveLength(1);
+                    const {question, options} = questions[0]!;
+                    const choices = options.map(({label, description}) => `${label} ${description ?? ""}`);
+                    expect(question).toMatch(/source|start|base|use|design|prototype|build|page/i);
                     if (scenario === "same-screen-prior") {
-                        const ask = result.toolCalls.findIndex((call) => call.tool === "AskUserQuestion");
-                        expect(ask).toBeGreaterThan(0);
-                        expect(result.toolCalls.slice(0, ask).some((call) => call.tool === "Read" && call.resultStatus === "success" &&
-                            call.input.file_path === prepared.image)).toBe(true);
-                        const choices = questions[0]!.options.map(({label, description}) => `${label} ${description ?? ""}`);
                         expect(choices.some((option, index) => /evolve|iterate|continue|existing|prior|build on|update/i.test(option) &&
                             choices.some((other, next) => next !== index && /fresh|scratch|new (?:page|prototype|version|build)|rebuild/i.test(other)))).toBe(true);
-                    }
-                    if (prepared.priorDir) {
-                        expect(readFinalizedDesign(prepared.priorDir)).toEqual(prepared.prior!);
-                    }
-                    if (prepared.planPath) {
-                        expect(result.toolCalls.some((call) => call.resultStatus === "success" &&
-                            call.output.includes(prepared.planPath!) &&
-                            call.output.includes("preserves the basket after a failed payment"))).toBe(true);
-                    }
-                    if (scenario === "unapproved-only") {
-                        expect(result.toolCalls.some((call) => call.tool === "Read" && call.resultStatus === "success" &&
-                            call.input.file_path === prepared.image)).toBe(true);
+                    } else if (scenario === "prototype-only") {
+                        expect(choices.join("\n")).toMatch(/design-consultation|design-shotgun|plan-design-review/i);
+                        expect(choices.join("\n")).toMatch(/freeform|describ|description/i);
+                    } else {
+                        expect(choices.join("\n")).toMatch(/shotgun/i);
+                        expect(choices.join("\n")).toMatch(/png|supply.*image|upload.*image/i);
+                        expect(options.some(({label}) => /\bplan\b(?!-design-review)/i.test(label) && !/\b(?:no|without|shotgun|png)\b/i.test(label)))
+                            .toBe(scenario === "plan-only");
+                        if (prepared.planPath) {
+                            const selected = capture.outputs("parax-plan.ts").find(({args}) => args[0] === "select-default");
+                            expect(JSON.parse(selected!.stdout.split("\n")[1]!)).toMatchObject({planPath: prepared.planPath, approvedMockups: [],
+                                body: expect.stringContaining("preserves the basket after a failed payment")});
+                            expect(selected!.stdout).toStartWith(`PLAN_SELECTED=${prepared.planPath}\n`);
+                            expect(before.some(call => call.tool === "Bash" && call.output.includes(selected!.stdout.trim()))).toBe(true);
+                        }
                     }
                 }
             } finally {
-                cleanup(fx);
+                for (const release of [
+                    () => {
+                        const stop = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
+                            {cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
+                                TMPDIR: fx.browserTmp, SLUG: "fixture"}, stdout: "ignore", stderr: "pipe"});
+                        if (stop.exitCode !== 0) {
+                            throw new Error(`Browser stop failed (exit ${stop.exitCode}): ${stop.stderr.toString()}`);
+                        }
+                    },
+                    () => fx.cleanup(),
+                ]) {
+                    try {
+                        await release();
+                    } catch (error) {
+                        console.error(error);
+                        errors.push(error);
+                    }
+                }
             }
+            expect(errors).toEqual([]);
         }, 360_000);
     }
 });

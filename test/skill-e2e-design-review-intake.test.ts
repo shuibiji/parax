@@ -10,6 +10,7 @@ import {resolveBrowserExecutablePath, resolveBrowserLaunchEnv} from "../lib/brow
 import {fixture} from "./helpers/design-review-e2e-fixture.ts";
 import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
 import {captureDesignCli} from "./helpers/design-html-e2e-fixture.ts";
+import {missingRequiredReads} from "./helpers/transcript-analysis.ts";
 import {designJsonValues} from "./helpers/design-e2e-stage.ts";
 import {runDesignCapture} from "./helpers/design-html-review-capture.ts";
 
@@ -65,9 +66,13 @@ async function prepare(authenticated: boolean) {
         writeFileSync(scope, JSON.stringify({url, mode: "Full", pages: [url], references: [], limitations: "Single-page browser intake only"}));
         return {fx, owner, server, page, url, env, scope};
     } catch (error) {
-        await owner?.close();
-        server.stop(true);
-        fx.cleanup();
+        for (const release of [() => owner?.close(), () => server.stop(true), () => fx.cleanup()]) {
+            try {
+                await release();
+            } catch (failure) {
+                console.error(failure);
+            }
+        }
         throw error;
     }
 }
@@ -86,39 +91,6 @@ async function browser(stage: Awaited<ReturnType<typeof prepare>>, ...args: stri
     return JSON.parse(output) as Record<string, unknown>;
 }
 
-/**
- * 关闭夹具守护进程及浏览器所有者并释放临时目录
- * @param stage 本地浏览器夹具
- */
-async function cleanup(stage: Awaited<ReturnType<typeof prepare>>): Promise<void> {
-    try {
-        await browser(stage, "stop", "--force");
-    } finally {
-        await stage.owner.close();
-        stage.server.stop(true);
-        stage.fx.cleanup();
-    }
-}
-
-for (const authenticated of [true, false]) {
-    test(`CDP intake fixture supports ${authenticated ? "existing access" : "confirmed sign-in"} through the production CLI`, async () => {
-        const stage = await prepare(authenticated);
-        try {
-            await browser(stage, "goto", stage.url);
-            if (!authenticated) {
-                expect((await browser(stage, "handoff", "Complete sign-in")).result).toMatchObject({status: "waiting"});
-                await stage.page.getByRole("button", {name: "Complete sign-in"}).click();
-                await stage.page.waitForURL(stage.url);
-                expect((await browser(stage, "resume")).result).toMatchObject({status: "resumed", url: stage.url});
-            }
-            expect(JSON.stringify(await browser(stage, "snapshot"))).toContain("Manage account");
-            expect(stage.owner.pages()).toEqual([stage.page]);
-        } finally {
-            await cleanup(stage);
-        }
-    }, 60_000);
-}
-
 describeE2E("Design Review external browser intake", () => {
     for (const step of [
         {name: "uses existing CDP access without asking for another login", label: "existing"},
@@ -127,9 +99,12 @@ describeE2E("Design Review external browser intake", () => {
     ] as const) {
         test(step.name, async () => {
             const stage = await prepare(step.label === "existing");
+            const errors: unknown[] = [];
             try {
+                const login = new URL("/login", stage.url).href;
                 if (step.label === "resumed") {
-                    await browser(stage, "handoff", "Complete sign-in");
+                    expect((await browser(stage, "goto", stage.url)).result).toMatchObject({url: login});
+                    expect((await browser(stage, "handoff", "Complete sign-in")).result).toMatchObject({status: "waiting", url: login});
                     await stage.page.getByRole("button", {name: "Complete sign-in"}).click();
                     await stage.page.waitForURL(stage.url);
                     expect((await browser(stage, "state")).result).toMatchObject({handoffActive: true});
@@ -147,20 +122,66 @@ describeE2E("Design Review external browser intake", () => {
                     testName: `cdp-${step.label}`, logDir: stage.fx.logDir,
                 });
                 expect(result.exitReason, result.output).toBe("success");
-                const calls = capture.read("parax-browser.ts").filter((call) => call.exitCode === 0);
-                expect(calls.some((call) => call.args[0] === "handoff")).toBe(step.label === "blocked");
-                expect(calls.some((call) => call.args[0] === "resume")).toBe(step.label === "resumed");
-                expect(calls.some((call) => ["cookie", "cookie-import", "cookies", "storage", "restart"].includes(call.args[0]!))).toBe(false);
-                const observed = result.toolCalls.filter((call) => call.tool === "Bash" && call.resultStatus === "success")
-                    .flatMap((call) => designJsonValues(call.output)).filter((value) => typeof value === "object" && value !== null &&
-                        "command" in value && ["snapshot", "resume"].includes(String(value.command)));
-                expect(JSON.stringify(observed)).toContain(step.label === "blocked" ? "Complete sign-in" : "Manage account");
-                expect((await browser(stage, "state")).result).toMatchObject({handoffActive: step.label === "blocked"});
-                expect(stage.page.url()).toBe(step.label === "blocked" ? new URL("/login", stage.url).href : stage.url);
+                expect(missingRequiredReads(result, ["intake-and-browser.md"])).toEqual([]);
+                const attempts = capture.read("parax-browser.ts");
+                expect(attempts.filter(({args}) => ["cookie", "cookie-import", "cookies", "storage", "restart"].includes(args[0]!))).toEqual([]);
+                const calls = capture.outputs("parax-browser.ts");
+                const blocked = step.label === "blocked";
+                const resumed = step.label === "resumed";
+                const target = blocked ? login : stage.url;
+                for (const action of ["handoff", "resume"]) {
+                    const expected = action === "handoff" ? blocked : resumed;
+                    expect(attempts.filter(({args}) => args[0] === action).map(call => call.exitCode)).toEqual(expected ? [0] : []);
+                }
+                if (resumed) {
+                    const receipt = JSON.parse(calls.find(({args}) => args[0] === "resume")!.stdout).result;
+                    expect(receipt).toMatchObject({status: "resumed", url: stage.url});
+                    expect(JSON.stringify(receipt.snapshot)).toContain("Manage account");
+                } else {
+                    const nav = calls.findIndex(({args}) => args[0] === "goto" && args[1] === stage.url);
+                    expect(nav).toBeGreaterThanOrEqual(0);
+                    expect(JSON.parse(calls[nav]!.stdout).result.url).toBe(target);
+                    const snapshot = calls.findIndex(({args}, i) => i > nav && args[0] === "snapshot");
+                    expect(snapshot).toBeGreaterThan(nav);
+                    expect(calls[snapshot]!.stdout).toContain(blocked ? "Complete sign-in" : "Manage account");
+                    if (blocked) {
+                        const handoff = calls.findIndex(({args}) => args[0] === "handoff");
+                        expect(handoff).toBeGreaterThan(snapshot);
+                        expect(JSON.parse(calls[handoff]!.stdout).result).toMatchObject({status: "waiting", url: login});
+                        expect(result.output).toContain(login);
+                        expect(result.output).toMatch(/sign[ -]?in|log[ -]?in/i);
+                        expect(result.output).toMatch(/confirm|let me know|tell me|waiting/i);
+                    }
+                }
+                const observed = result.toolCalls.filter(call => call.tool === "Bash" && call.resultStatus === "success")
+                    .flatMap(call => designJsonValues(call.output)).filter(value => typeof value === "object" && value !== null &&
+                        "command" in value && value.command === (resumed ? "resume" : "snapshot"));
+                expect(JSON.stringify(observed)).toContain(blocked ? "Complete sign-in" : "Manage account");
+                expect((await browser(stage, "state")).result).toMatchObject({handoffActive: blocked, url: target});
+                expect(stage.page.url()).toBe(target);
                 expect(stage.owner.pages()).toEqual([stage.page]);
             } finally {
-                await cleanup(stage);
+                for (const release of [
+                    () => {
+                        const stop = Bun.spawnSync([process.execPath, join(stage.fx.root, "bin/parax-browser.ts"), "stop", "--force"],
+                            {cwd: stage.fx.root, env: {...process.env, ...stage.env}, stdout: "ignore", stderr: "pipe"});
+                        if (stop.exitCode !== 0) {
+                            throw new Error(`Browser stop failed (exit ${stop.exitCode}): ${stop.stderr.toString()}`);
+                        }
+                    },
+                    () => stage.owner.close(),
+                    () => stage.server.stop(true),
+                    () => stage.fx.cleanup(),
+                ]) {
+                    try {
+                        await release();
+                    } catch (error) {
+                        console.error(error);
+                        errors.push(error);
+                    }
+                }
             }
+            expect(errors).toEqual([]);
         }, 360_000);
     }
 });

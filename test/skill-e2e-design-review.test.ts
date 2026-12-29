@@ -26,7 +26,7 @@ const intakeReads = ["intake-and-browser.md"];
 async function intake(fx: ReturnType<typeof fixture>, name: string, url: string, selection: string) {
     const capture = captureDesignCli(fx);
     const result = await runDesignCapture({
-        prompt: `Automated /design-review reference-intake test. Read ${fx.skillPath} and its intake-and-browser.md section in full. Skip only the generic preamble. The exact running page is ${url}. There is no Plan. ${selection} Execute only the reference intake branch: report the selected complete output or report no comparison, then stop. This is deliberately not a complete Review; do not claim browser, audit, report or outside-voice results. Do not list candidates, open a browser, edit source or write an audit.`,
+        prompt: `Automated /design-review reference-intake test. Read ${fx.skillPath} and its intake-and-browser.md section in full. Skip only the generic preamble. The exact running page is ${url}. ${selection} Execute only the reference intake branch: report the selected complete output or report no comparison, then stop. This is deliberately not a complete Review; do not claim browser, audit, report or outside-voice results. Do not list candidates, open a browser, edit source or write an audit.`,
         workingDirectory: fx.root, runtimeRoot: fx.root,
         allowedTools: ["Read", "Bash"],
         disallowedTools: ["Write", "Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
@@ -43,16 +43,46 @@ async function intake(fx: ReturnType<typeof fixture>, name: string, url: string,
     return {result, capture};
 }
 
+/**
+ * 逐项释放浏览器和夹具，保留主流程的原始错误
+ * @param fx 当前隔离仓库
+ * @param page 页面服务
+ */
+async function cleanup(fx: ReturnType<typeof fixture>, page: ReturnType<typeof server>) {
+    const errors: unknown[] = [];
+    for (const release of [
+        () => {
+            const stop = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
+                {cwd: fx.root, env: {...process.env, HOME: fx.root,
+                    PARAX_STATE_ROOT: join(fx.root, ".parax"), TMPDIR: fx.browserTmp, SLUG: "fixture"}, stdout: "ignore", stderr: "pipe"});
+            if (stop.exitCode !== 0) {
+                throw new Error(`Browser stop failed (exit ${stop.exitCode}): ${stop.stderr.toString()}`);
+            }
+        },
+        () => page.stop(true),
+        () => fx.cleanup(),
+    ]) {
+        try {
+            await release();
+        } catch (error) {
+            console.error(error);
+            errors.push(error);
+        }
+    }
+    return errors;
+}
+
 describeE2E("standalone Design Review reference intake", () => {
     test("reads only the exact selected finalized content", async () => {
         const fx = fixture("selected");
         const selected = finalized(fx, "selected-checkout");
         const unselected = finalized(fx, "unselected-checkout");
         const page = server();
+        let errors: unknown[];
         try {
             const {result, capture} = await intake(fx, "review-selected-reference",
                 `http://127.0.0.1:${page.port}/`,
-                `The user selected only the finalized reference at ${selected.designDir}; validate and read its complete source.`);
+                `There is no Plan. The user selected only the finalized reference at ${selected.designDir}; validate and read its complete source.`);
             expect(capture.read().filter(({args}) => ["finalized", "approval"].includes(args[0]!)))
                 .toEqual([{args: ["finalized", "read", selected.designDir], exitCode: 0}]);
             expect(capture.read("parax-plan.ts")).toEqual([]);
@@ -63,14 +93,15 @@ describeE2E("standalone Design Review reference intake", () => {
             expect(result.toolCalls.some((call) => call.tool === "Read" &&
                 normalize(String(call.input.file_path ?? "")).startsWith(unselected.designDir + sep))).toBe(false);
         } finally {
-            page.stop(true);
-            fx.cleanup();
+            errors = await cleanup(fx, page);
         }
+        expect(errors).toEqual([]);
     }, 480_000);
 
     test("reads the selected published Plan and its Approved Mockups pixels", async () => {
         const fx = fixture("selected-plan");
         const page = server();
+        let errors: unknown[];
         try {
             const {planPath, mockup} = publishedCheckoutPlan(fx, fx.browserTmp);
             const capture = captureDesignCli(fx);
@@ -101,17 +132,15 @@ describeE2E("standalone Design Review reference intake", () => {
             expect(result.toolCalls.some(({tool, input}) => tool === "Bash" &&
                 String(input.command ?? "").includes("write-design-outside-voices"))).toBe(false);
         } finally {
-            Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
-                {cwd: fx.root, env: {...process.env, HOME: fx.root,
-                    PARAX_STATE_ROOT: join(fx.root, ".parax"), TMPDIR: fx.browserTmp, SLUG: "fixture"}, stdout: "ignore", stderr: "ignore"});
-            page.stop(true);
-            fx.cleanup();
+            errors = await cleanup(fx, page);
         }
+        expect(errors).toEqual([]);
     }, 480_000);
 
     test("reads the exact selected approval and its PNG without selecting the Plan", async () => {
         const fx = fixture("selected-approval");
         const page = server();
+        let errors: unknown[];
         try {
             const {mockup} = publishedCheckoutPlan(fx, fx.browserTmp);
             const approvedDir = join(fx.root, ".parax", "projects", "fixture", "designs", "checkout-recovery-20260925");
@@ -131,7 +160,7 @@ describeE2E("standalone Design Review reference intake", () => {
                 feedback: "Keep the basket visible", screen: "checkout-recovery", branch: "main"});
             const {result, capture} = await intake(fx, "review-selected-approval-reference",
                 `http://127.0.0.1:${page.port}/`,
-                `PARAX_ROOT=${fx.root}. The user selected only the approved directory ${approvedDir} as visual context. Read its five-field approval through the production approval reader and Read the selected variant PNG pixels. State the image-only reference marker and the visible checkout action. No Plan or finalized source is selected.`);
+                `PARAX_ROOT=${fx.root}. The user selected only the approved directory ${approvedDir} as visual context. Read its five-field approval through the production approval reader and Read the selected variant PNG pixels. State the image-only reference marker and the visible checkout action. A background Plan exists but is not selected. No finalized source is selected.`);
             expect(capture.read().filter(({args}) => ["approval", "finalized"].includes(args[0]!)))
                 .toEqual([{args: ["approval", "read", approvedDir], exitCode: 0}]);
             expect(capture.read("parax-plan.ts")).toEqual([]);
@@ -144,30 +173,28 @@ describeE2E("standalone Design Review reference intake", () => {
             expect(result.output).toContain("RV-731");
             expect(result.output).toMatch(/Payment failed|Retry payment/i);
         } finally {
-            Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
-                {cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    TMPDIR: fx.browserTmp, SLUG: "fixture"}, stdout: "ignore", stderr: "ignore"});
-            page.stop(true);
-            fx.cleanup();
+            errors = await cleanup(fx, page);
         }
+        expect(errors).toEqual([]);
     }, 480_000);
 
     test("does not read an unselected finalized artifact", async () => {
         const fx = fixture("none");
         const unselected = finalized(fx, "unselected-checkout");
         const page = server();
+        let errors: unknown[];
         try {
             const {result, capture} = await intake(fx, "review-no-reference",
                 `http://127.0.0.1:${page.port}/`,
-                "The user explicitly selected no prototype comparison.");
+                "There is no Plan. The user explicitly selected no prototype comparison.");
             expect(capture.read().filter(({args}) => ["finalized", "approval"].includes(args[0]!))).toEqual([]);
             expect(capture.read("parax-plan.ts")).toEqual([]);
             expect(result.toolCalls.some((call) => call.tool === "Read" &&
                 normalize(String(call.input.file_path ?? "")).startsWith(unselected.designDir + sep))).toBe(false);
             expect(result.output).toMatch(/no (?:prototype )?comparison|no (?:selected )?reference/i);
         } finally {
-            page.stop(true);
-            fx.cleanup();
+            errors = await cleanup(fx, page);
         }
+        expect(errors).toEqual([]);
     }, 480_000);
 });

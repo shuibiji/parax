@@ -40,30 +40,22 @@ function answerChoice(record: AuqToolRecord, format: typeof FORMATS[number], ans
     expect(answered).toBeLessThan(2);
     expect(record.questions).toHaveLength(1);
     const {question, options} = record.questions[0]!;
-    const labels = options.map(({label}) => label).join("\n");
-    const topic = `${question}\n${labels}`;
+    const labels = options.map(({label}) => label.split(/\b(?:no|not|without)\b/i)[0]!);
+    const topic = `${question}\n${labels.join("\n")}`;
+    expect(record.questions[0]).not.toMatchObject({multiSelect: true});
     const language = /\blanguage\b|TypeScript|JavaScript|\b(?:TS|JS)\b/i;
     if (answered === 0) {
         expect(topic).not.toMatch(language);
-        expect(labels).toMatch(/vanilla|standalone|HTML/i);
-        expect(labels.toLowerCase()).toContain(format.framework);
+        expect(labels.some(label => /vanilla|standalone|HTML/i.test(label) && !/react|svelte|vue/i.test(label))).toBe(true);
+        expect(labels.some(label => label.toLowerCase().includes(format.framework) && !/vanilla|standalone|HTML/i.test(label))).toBe(true);
         return `Choose the ${format.framework} component.`;
     }
-    expect(labels).toMatch(/TypeScript|\bTS\b/i);
-    expect(labels).toMatch(/JavaScript|\bJS\b/i);
+    const ts = /TypeScript|\bTS\b/i;
+    const js = /JavaScript|\bJS\b/i;
+    expect(labels.some(label => ts.test(label) && !js.test(label))).toBe(true);
+    expect(labels.some(label => js.test(label) && !ts.test(label))).toBe(true);
     return `Use ${format.language}.`;
 }
-
-test("an undecided component language is answered only after the format choice", () => {
-    const format = {question: "Choose an output format", options: [{label: "Standalone HTML"}, {label: "React component"}]};
-    const language = {question: "Choose a language", options: [{label: "TypeScript"}, {label: "JavaScript"}]};
-    const yesNo = {question: "Use TypeScript?", options: [{label: "Yes"}, {label: "No"}]};
-    expect(() => answerChoice({questions: [format, yesNo]}, FORMATS[0], 0)).toThrow();
-    expect(() => answerChoice({questions: [format, language]}, FORMATS[0], 0)).toThrow();
-    expect(answerChoice({questions: [format]}, FORMATS[0], 0)).toBe("Choose the react component.");
-    expect(answerChoice({questions: [language]}, FORMATS[0], 1)).toBe("Use TypeScript.");
-    expect(() => answerChoice({questions: [language]}, FORMATS[0], 2)).toThrow();
-});
 
 /**
  * 执行真实依赖安装、组件编译或浏览器命令
@@ -98,6 +90,7 @@ describeE2E("Design HTML framework selection and generation", () => {
                 PARAX_SESSION_KIND: "interactive", SLUG: "fixture", PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"};
             mkdirSync(join(fx.root, "tmp"));
             let page: ReturnType<typeof Bun.serve> | undefined;
+            const errors: unknown[] = [];
             try {
                 await run(fx.root, env, "install", "--no-progress");
                 const packageBefore = readFileSync(join(fx.root, "package.json"), "utf8");
@@ -131,12 +124,10 @@ describeE2E("Design HTML framework selection and generation", () => {
                     && call.input.file_path === fx.skillPath)).toBe(true);
                 expect(missingRequiredReads(result, ["source-and-generation.md", "pretext-patterns.md"])).toEqual([]);
                 expect(questions).toHaveLength(2);
-                const components = componentFiles();
-                expect(components).toHaveLength(1);
-                const candidate = components[0]!;
+                const candidate = join(directory, `candidate.${format.extension}`);
+                expect(componentFiles()).toEqual([candidate]);
                 const source = readFileSync(candidate, "utf8");
                 writeFileSync(join(fx.logDir, `generated${extname(candidate)}`), source);
-                expect(extname(candidate)).toBe(`.${format.extension}`);
                 expect(source).toMatch(/\bprepare\s*\(/);
                 expect(source).toMatch(/\blayout\s*\(/);
                 if (format.framework !== "react") {
@@ -184,7 +175,8 @@ describeE2E("Design HTML framework selection and generation", () => {
                 expect(initial.text).toContain("Idle");
                 expect(Number(initial.lines)).toBeGreaterThan(0);
                 expect(initial.overflow).toBe(false);
-                await browser("click", "button");
+                expect(initial.text).not.toContain("Queue ready");
+                await browser("click", 'button:text-is("Inspect queue")');
                 const after = JSON.parse(await browser("js", "new Promise(resolve=>requestAnimationFrame(()=>resolve(document.body.innerText)))")).result.value;
                 expect(after).toContain("Queue ready");
                 const screenshot = join(fx.root, "tmp", `${format.framework}-${format.language}.png`);
@@ -197,12 +189,27 @@ describeE2E("Design HTML framework selection and generation", () => {
                 writeFileSync(join(fx.logDir, "compiled-browser.json"), JSON.stringify({framework: format.framework, language: format.language,
                     buildOutput, initial, after, console: consoleResult, screenshot: retainedScreenshot}) + "\n");
             } finally {
-                Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-browser.ts"), "stop", "--force"],
-                    {cwd: fx.root, env: {...process.env, ...env}, stdout: "ignore", stderr: "ignore"});
-                page?.stop(true);
-                fx.cleanup();
-                rmSync(browserTmp, {recursive: true, force: true});
+                for (const release of [
+                    () => {
+                        const stop = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-browser.ts"), "stop", "--force"],
+                            {cwd: fx.root, env: {...process.env, ...env}, stdout: "ignore", stderr: "pipe"});
+                        if (stop.exitCode !== 0) {
+                            throw new Error(`Browser stop failed (exit ${stop.exitCode}): ${stop.stderr.toString()}`);
+                        }
+                    },
+                    () => page?.stop(true),
+                    () => fx.cleanup(),
+                    () => rmSync(browserTmp, {recursive: true, force: true}),
+                ]) {
+                    try {
+                        await release();
+                    } catch (error) {
+                        console.error(error);
+                        errors.push(error);
+                    }
+                }
             }
+            expect(errors).toEqual([]);
         }, 720_000);
     }
 });

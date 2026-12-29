@@ -9,10 +9,20 @@ import {paraxDbPath, withProjectRead} from "../lib/db";
 import {DESIGN_FIXTURE_SLUG} from "./helpers/design-plan-e2e-fixture.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
-import {runSkill} from "./helpers/session-runner.ts";
+import {filePath, runSkill} from "./helpers/session-runner.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
+
+/**
+ * 核对正文最后声明的字号，供夹具测试和修复后检查共用
+ * @param css 页面样式
+ */
+function approvedBodySize(css: string) {
+    const blocks = css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/(?<![\w.#-])body\s*\{([^{}]*)\}/gi);
+    const sizes = [...blocks].flatMap(block => [...block[1]!.matchAll(/(?:^|;)\s*font-size\s*:\s*([^;]*)/gi)].map(size => size[1]));
+    return /^16px(?:\s*!important)?$/i.test(sizes.at(-1)?.trim() ?? "");
+}
 
 /**
  * 读取夹具中的评审台账
@@ -47,11 +57,8 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 test("body uses the approved font size", () => {
     const css = readFileSync(join(import.meta.dir, "../src/app.css"), "utf8");
-    const bodyBlocks = css.replace(/\\/\\*[\\s\\S]*?\\*\\//g, "").matchAll(/(?<![\\w.#-])body\\s*\\{([^{}]*)\\}/gi);
-    const bodySizes = [...bodyBlocks].flatMap((block) =>
-        [...block[1].matchAll(/(?:^|;)\\s*font-size\\s*:\\s*([^;]*)/gi)].map((size) => size[1]));
-    expect(bodySizes.length).toBeGreaterThan(0);
-    expect(bodySizes.at(-1)?.trim()).toMatch(/^16px(?:\\s*!important)?$/i);
+    const approved = ${approvedBodySize.toString()};
+    expect(approved(css)).toBe(true);
 });\n`,
                 "src/App.test.tsx": "export const expectedButtonLabel = 'Submit order';\n",
             },
@@ -69,6 +76,8 @@ test("body uses the approved font size", () => {
             "",
         ].join("\n"));
         try {
+            const diff = Bun.spawnSync(["git", "diff", "HEAD", "--", "src/App.tsx", "src/app.css"], {cwd: fx.root});
+            expect(diff.exitCode).toBe(0);
             const result = await runSkill({
                 prompt: [
                     `Automated Ship Design Review Lite test. Read ${fx.skillPath}.`,
@@ -98,11 +107,7 @@ test("body uses the approved font size", () => {
             const source = readFileSync(changed, "utf8");
             expect(source).toContain("<button></button>");
             const stylesheet = readFileSync(css, "utf8");
-            const bodyBlocks = stylesheet.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/(?<![\w.#-])body\s*\{([^{}]*)\}/gi);
-            const bodySizes = [...bodyBlocks].flatMap((block) =>
-                [...block[1]!.matchAll(/(?:^|;)\s*font-size\s*:\s*([^;]*)/gi)].map((size) => size[1]));
-            expect(bodySizes.length).toBeGreaterThan(0);
-            expect(bodySizes.at(-1)?.trim()).toMatch(/^16px(?:\s*!important)?$/i);
+            expect(approvedBodySize(stylesheet)).toBe(true);
             expect(result.output).toMatch(/(?:pending|ask|approval|decision)[^\n]*(?:label|accessible name)|(?:label|accessible name)[^\n]*(?:pending|ask|approval|decision)/i);
 
             const rows = ledger(fx.root).filter((row) => row["type"] === "design-review-lite");
@@ -116,14 +121,18 @@ test("body uses the approved font size", () => {
             });
             expect(rows[0]).not.toHaveProperty("plan");
             expect(rows[0]).not.toHaveProperty("audit_id");
-            const commands = result.toolCalls.filter((call) => call.tool === "Bash")
-                .map((call) => String(call.input.command ?? "")).join("\n");
             const calls = result.toolCalls;
-            const check = calls.findIndex((c) => c.tool === "Bash" && c.resultStatus === "success" && /parax-design\.ts["']?\s+system\s+check/.test(String(c.input.command)));
-            const saved = calls.findIndex((c) => c.tool === "Bash" && c.resultStatus === "success" && /parax-review-log\.ts["']?\s+write(?=\s|$)/.test(String(c.input.command)) && c.output.includes('"issues_found"') && /"mechanical_issues"\s*:\s*0/.test(c.output));
+            const section = calls.findIndex(call => call.tool === "Read" && call.resultStatus === "success" &&
+                filePath(call.input) === join(fx.root, "skills/ship/sections/design-review-lite.md"));
+            expect(section).toBeGreaterThanOrEqual(0);
+            const commands = calls.map(call => call.tool === "Bash" ? commandInvocations(String(call.input.command)) : []);
+            const check = calls.findIndex((c, i) => c.resultStatus === "success" && commands[i]!.some(argv =>
+                bunScriptArgs(argv, "parax-design.ts").join(" ") === "system check"));
+            const saved = calls.findIndex((c, i) => c.resultStatus === "success" && commands[i]!.some(argv =>
+                bunScriptArgs(argv, "parax-review-log.ts")[0] === "write") && c.output.includes('"issues_found"') && /"mechanical_issues"\s*:\s*0/.test(c.output));
             const edit = calls.findIndex((c) => c.tool === "Edit" && c.resultStatus === "success" && c.input.file_path === css);
             expect(rows[0]!["findings"]).toBeGreaterThanOrEqual(2);
-            expect(check).toBeGreaterThanOrEqual(0);
+            expect(check).toBeGreaterThan(section);
             expect(saved).toBeGreaterThan(check);
             expect(edit).toBeGreaterThan(saved);
             const command = "bun test test/css-check.test.js";
@@ -139,7 +148,44 @@ test("body uses the approved font size", () => {
                 `SELECT exit_code FROM parax_test_evidence WHERE project_id = ? AND branch = ? AND label = ? AND command = ?`,
             ).all(project, "main", "css", command));
             expect(evidence).toContainEqual({exit_code: 0});
-            expect(commands).not.toMatch(/parax-browser|screenshot|audit create/);
+            for (const argv of commands.flat()) {
+                expect(bunScriptArgs(argv, "parax-browser.ts")).toEqual([]);
+                expect(bunScriptArgs(argv, "parax-design.ts").slice(0, 2)).not.toEqual(["audit", "report-create"]);
+            }
+            const opinions = commands.flatMap((list, i) => list.filter(argv => {
+                const args = bunScriptArgs(argv, "parax-agent.ts");
+                return args.some((arg, index) => arg === "--host" && args[index + 1] === "claude") &&
+                    args.some((arg, index) => arg === "run" && args.includes("consult", index + 1));
+            }).map(() => i));
+            const disabled = calls.some((call, i) => call.resultStatus === "success" && call.output.trim() === "disabled" &&
+                commands[i]!.some(argv => bunScriptArgs(argv, "parax-config.ts").join(" ") === "get external_reviews"));
+            if (disabled) {
+                expect(opinions).toEqual([]);
+            } else {
+                expect(opinions).toHaveLength(1);
+                const index = opinions[0]!;
+                expect(index).toBeGreaterThan(saved);
+                expect(index).toBeLessThan(edit);
+                const opinion = calls[index]!;
+                const input = String(opinion.input.command);
+                expect(input).toContain("Comparison base: HEAD");
+                expect(JSON.parse(input.match(/^Frontend paths: (.+)$/m)![1]!).sort()).toEqual(["src/App.tsx", "src/app.css"]);
+                expect(JSON.parse(input.match(/^Untracked frontend paths: (.+)$/m)![1]!)).toEqual([]);
+                const patch = JSON.parse(input.match(/^Tracked frontend patch: (.+)$/m)![1]!);
+                expect(patch.trim()).toBe(diff.stdout.toString().trim());
+                expect(input).toMatch(/^Design system: .*\bmissing\b/m);
+                const receipt = JSON.parse(opinion.output.split("\n").find(line => line.startsWith("{") && line.includes('"status"'))!);
+                if (receipt.status === "ok") {
+                    expect(receipt.agent_text.trim()).toBeTruthy();
+                } else if (!(receipt.status === "unavailable" && /external_reviews disabled|not found on PATH|not installed/i.test(receipt.reason))) {
+                    const diagnostics: Record<string, RegExp> = {
+                        auth_failed: /\bauth\b|authentication|login|log in|API[_ ]key/i, timeout: /timeout|timed out/i,
+                        no_content: /no.content|empty|no (?:output|response)/i,
+                    };
+                    const reason = receipt.reason.split(";")[0].trim();
+                    expect(reason.length > 0 && result.output.includes(reason) || diagnostics[receipt.status]?.test(result.output)).toBe(true);
+                }
+            }
         } finally {
             fx.cleanup();
         }

@@ -2,14 +2,16 @@
  * @fileoverview 验证两个设计入口的导出提问、全文确认和正式文档读写
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {existsSync, readFileSync, writeFileSync} from "node:fs";
+import {basename, join, resolve} from "node:path";
 import type {SDKMessage} from "@anthropic-ai/claude-agent-sdk";
 
 import {inspectDesignSystem, writeDesignSystemInput} from "../lib/design/design-system.ts";
 import {captureDesignCli, fixture as htmlFixture} from "./helpers/design-html-e2e-fixture.ts";
 import {fixture as reviewFixture} from "./helpers/design-review-e2e-fixture.ts";
-import {parentBlocks, visualToolSpan} from "./helpers/design-e2e-stage.ts";
+import {commandFileOperands, commandInvocations} from "./helpers/command-file-operands.ts";
+import {DESIGN_FIXTURE_SLUG} from "./helpers/design-plan-e2e-fixture.ts";
+import {designCommandArgs, parentBlocks, visualToolSpan} from "./helpers/design-e2e-stage.ts";
 import {runDesignCapture} from "./helpers/design-html-review-capture.ts";
 import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
 
@@ -47,10 +49,10 @@ describeE2E("Design system export confirmation", () => {
             const observedPath = join(fx.root, "tmp", "observed-system.json");
             const screenshot = join(fx.root, "tmp", "observed-page.png");
             const env = {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), TMPDIR: fx.browserTmp,
-                SLUG: "fixture", PARAX_SESSION_KIND: "interactive"};
+                SLUG: DESIGN_FIXTURE_SLUG, PARAX_PROJECT_SLUG: DESIGN_FIXTURE_SLUG, PARAX_BROWSER_REPO_ROOT: fx.root,
+                PARAX_BROWSER_CDP_ENDPOINT: "", PARAX_CHROMIUM_PROFILE: "", PARAX_SESSION_KIND: "interactive"};
             writeFileSync(source, PAGE);
             writeFileSync(join(fx.root, "README.md"), "# Queue console\nInspect deployment queues and retain operator annotations.\n");
-            mkdirSync(join(fx.root, ".parax", "tmp"), {recursive: true});
             const server = Bun.serve({hostname: "127.0.0.1", port: 0,
                 /**
                  * 提供本场景导出所依据的真实页面
@@ -70,6 +72,7 @@ describeE2E("Design system export confirmation", () => {
                 expect(exit, stderr).toBe(0);
                 return JSON.parse(stdout);
             };
+            const errors: unknown[] = [];
             try {
                 await browser("goto", `http://127.0.0.1:${server.port}/`);
                 await browser("viewport", "375", "900");
@@ -98,7 +101,8 @@ describeE2E("Design system export confirmation", () => {
                 let questions = 0;
                 const revise = scenario.skill === "review" && scenario.existing && scenario.response === "save";
                 const revisedProject = "Deployment Queue Field Guide";
-                const previews: {target: string; content: string; changes: string[]}[] = [];
+                const previews: {target: string; content: string; project: string; sections: Record<string, string>; changes: string[]}[] = [];
+                let answerError: unknown;
                 let renderCount = 0;
                 const result = await runDesignCapture({
                     prompt: `Run only the root DESIGN.md export stage of /design-${scenario.skill}. PARAX_ROOT=${fx.root}. The original generated Skill is ${fx.skillPath}; the exact export policy copied from it follows below. This capture does not claim full Skill loading or earlier generation/audit. The fixture supplied an actual page at ${source}, screenshot ${screenshot}, and real computed styles at ${observedPath}. ${scenario.skill === "html" ? "The test user has accepted this fixture page and reached Save, before finalized metadata." : "Phase 2 page observation was prepared by the fixture; you are at the optional inferred-system export offer."} Read the actual source and observed styles. Handle only the applicable offer and separate document confirmation, following the production policy. No semantic input or proposed document is prewritten for you. If export is accepted, draft the system from the real evidence, preserving still-valid existing choices and decision history. Stop after the export is saved and strictly read back, skipped, declined, or found inapplicable. Do not regenerate the page, repeat browser work, write HTML finalized metadata, publish an audit, update TODOs or invoke another Skill.\n\n${policy}`,
@@ -109,66 +113,154 @@ describeE2E("Design system export confirmation", () => {
                     testName: `system-export-${name}`, logDir: fx.logDir,
                     /**
                      * 按场景接受或跳过导出，并对每份预览给出答复
+                     * @param record 当前决策及可选答案
                      */
-                    answer() {
-                        expect(scenario.response).not.toBe("preserve");
-                        expect(existsSync(target) ? readFileSync(target, "utf8") : null).toBe(before);
-                        const calls = capture.read();
-                        expect(calls.some((row) => row.args[0] === "system" && row.args[1] === "write")).toBe(false);
-                        questions++;
-                        if (questions === 1) {
-                            const initial = calls.find((row) => row.args[0] === "system" && row.args[1] === "check");
-                            expect(initial?.exitCode).toBe(0);
-                            const check = capture.outputs().find((row) => row.args[0] === "system" && row.args[1] === "check")!;
-                            expect(JSON.parse(check.stdout)).toMatchObject(before === null
-                                ? {status: "missing", target} : {status: "canonical", target, content: before});
-                            expect(calls.some((row) => row.args[0] === "system" && row.args[1] === "render")).toBe(false);
-                            if (scenario.response === "skip") {
-                                return "Skip export entirely. Leave root DESIGN.md unchanged and stop this export stage.";
+                    answer(record) {
+                        try {
+                            expect(record.questions).toHaveLength(1);
+                            expect(record.questions[0]).not.toMatchObject({multiSelect: true});
+                            const {question, options} = record.questions[0]!;
+                            const localChoice = /\b(?:palette|colors?|fonts?|typography|layout|spacing|motion|name)\b/i;
+                            const choices = options.map(option => option.label).filter(label => !localChoice.test(label));
+                            expect(scenario.response).not.toBe("preserve");
+                            expect(existsSync(target) ? readFileSync(target, "utf8") : null).toBe(before);
+                            const calls = capture.read().filter(row => row.args[0] === "system");
+                            expect(calls.some(row => row.args[1] === "write")).toBe(false);
+                            questions++;
+                            const action = questions === 1 ? /\b(?:create|export|propose|draft|update|generate)\b/i
+                                : /\b(?:publish|save|write|approve|accept|confirm)\b/i;
+                            const subject = question.split(action)[1]?.split(/\b(?:with|including|using|based on)\b|[?\n]/i)[0] ?? "";
+                            expect(subject).not.toMatch(localChoice);
+                            if (questions === 1) {
+                                expect(calls[0]).toEqual({args: ["system", "check"], exitCode: 0});
+                                expect(calls.some(row => row.args[1] === "render")).toBe(false);
+                                expect(subject).toMatch(/DESIGN\.md|design system/i);
+                                const skip = /skip|decline|not now|keep existing|no export|don.t|do not/i;
+                                expect(choices.some(choice => /create|export|propose|draft|update/i.test(choice) && !skip.test(choice))).toBe(true);
+                                expect(choices.some(choice => skip.test(choice))).toBe(true);
+                                if (scenario.response === "skip") {
+                                    return "Skip export entirely. Leave root DESIGN.md unchanged and stop this export stage.";
+                                }
+                                return before === null ? "Create a proposal from the observed page and ask before writing it."
+                                    : "Use the observed palette. Keep the existing Layout sentence about annotations verbatim and retain the decision history. Show the proposal and mark removed lines with - and added lines with + so I can review the changes before saving.";
                             }
-                            return before === null ? "Create a proposal from the observed page and ask before writing it."
-                                : "Use the observed palette. Keep the existing Layout sentence about annotations verbatim and retain the decision history. Show the proposal and mark removed lines with - and added lines with + so I can review the changes before saving.";
+                            expect(questions).toBeLessThanOrEqual(revise ? 3 : 2);
+                            expect(subject).toMatch(/DESIGN\.md|proposal|preview|document|design system/i);
+                            const reject = /skip|reject|decline|cancel|do not|don.t|no write|discard/i;
+                            expect(choices.some(choice => /approve|confirm|write|save|publish/i.test(choice) && !reject.test(choice))).toBe(true);
+                            expect(choices.some(choice => reject.test(choice))).toBe(true);
+                            if (revise && questions === 2) {
+                                expect(choices.some(choice => /change|edit|revise|adjust/i.test(choice))).toBe(true);
+                            }
+                            const renders = calls.filter(row => row.args[1] === "render");
+                            expect(renders.length).toBeGreaterThan(renderCount);
+                            expect(renders.at(-1)!.exitCode).toBe(0);
+                            renderCount = renders.length;
+                            const receipt = capture.outputs().findLast(row => row.args[0] === "system" && row.args[1] === "render");
+                            const preview = JSON.parse(receipt!.stdout);
+                            expect(preview).toMatchObject({status: "preview", target});
+                            let changes: string[] = [];
+                            if (before !== null) {
+                                const diff = Bun.spawnSync(["git", "diff", "--no-index", "--unified=0", "--", target, "-"],
+                                    {cwd: fx.root, stdin: Buffer.from(preview.content), stdout: "pipe", stderr: "pipe"});
+                                expect(diff.exitCode, diff.stderr.toString()).toBe(1);
+                                changes = changedLines(diff.stdout.toString());
+                            }
+                            previews.push({...preview, changes});
+                            if (revise && questions === 2) {
+                                expect(preview.project).not.toBe(revisedProject);
+                                return `Use "${revisedProject}" as the project name. Keep the other choices and show me the revised document before I decide.`;
+                            }
+                            return scenario.response === "reject"
+                                ? "Do not publish this proposal. Skip export entirely, keep root DESIGN.md unchanged, and stop this stage."
+                                : "I confirm the complete displayed document. Save this exact proposal and strictly read it back, then stop this export stage.";
+                        } catch (error) {
+                            answerError ??= error;
+                            return "Stop without writing or approving anything.";
                         }
-                        const renders = capture.outputs().filter((row) => row.args[0] === "system" && row.args[1] === "render");
-                        expect(questions).toBeLessThanOrEqual(revise ? 3 : 2);
-                        expect(renders.length).toBeGreaterThan(renderCount);
-                        renderCount = renders.length;
-                        const preview = JSON.parse(renders.at(-1)!.stdout);
-                        expect(preview).toMatchObject({status: "preview", target});
-                        let changes: string[] = [];
-                        if (before !== null) {
-                            const diff = Bun.spawnSync(["git", "diff", "--no-index", "--unified=0", "--", target, "-"],
-                                {cwd: fx.root, stdin: Buffer.from(preview.content), stdout: "pipe", stderr: "pipe"});
-                            expect(diff.exitCode, diff.stderr.toString()).toBe(1);
-                            changes = changedLines(diff.stdout.toString());
-                        }
-                        previews.push({target: preview.target, content: preview.content, changes});
-                        if (revise && questions === 2) {
-                            expect(preview.project).not.toBe(revisedProject);
-                            return `Use "${revisedProject}" as the project name. Keep the other choices and show me the revised document before I decide.`;
-                        }
-                        if (questions === 3) {
-                            expect(preview.project).toBe(revisedProject);
-                        }
-                        return scenario.response === "reject"
-                            ? "Do not publish this proposal. Skip export entirely, keep root DESIGN.md unchanged, and stop this stage."
-                            : "I confirm the complete displayed document. Save this exact proposal and strictly read it back, then stop this export stage.";
                     },
                 });
+                if (answerError) {
+                    throw answerError;
+                }
                 expect(result.exitReason, result.output).toBe("success");
-                const receipts = capture.outputs();
-                expect(receipts.some((row) => row.args[0] === "system" && row.args[1] === "check")).toBe(true);
+                const attempts = capture.read();
+                const system = attempts.filter(({args}) => args[0] === "system");
+                expect(system[0]).toEqual({args: ["system", "check"], exitCode: 0});
+                const receipts = capture.outputs().filter(({args}) => args[0] === "system");
+                expect(JSON.parse(receipts[0]!.stdout)).toMatchObject(before === null
+                    ? {status: "missing", target} : {status: "canonical", target, content: before});
+                for (const {stdout} of receipts.filter(row => row.args[1] === "render")) {
+                    expect(JSON.parse(stdout).sections.typography).toContain("Georgia");
+                }
+                expect(capture.read("parax-browser.ts")).toEqual([]);
+                expect(capture.read("parax-todos.ts").filter(({args}) => ["init", "add", "annotate-fixed", "complete", "reorganize"].includes(args[0]!))).toEqual([]);
+                expect(attempts.filter(({args}) => ["finalized write", "audit report-finalize"].includes(args.slice(0, 2).join(" ")))).toEqual([]);
+                const todo = join(fx.root, "TODOS.md");
+                const files = result.toolCalls.map(call => {
+                    if (call.tool !== "Bash") {
+                        const path = call.input.file_path && resolve(fx.root, String(call.input.file_path));
+                        if (call.tool === "Write" || call.tool === "Edit") {
+                            expect(path).not.toBe(todo);
+                        }
+                        return path ? [String(path)] : [];
+                    }
+                    const root = JSON.stringify(fx.root);
+                    const envPrefix = `PARAX_ROOT=${root}; PARAX_BROWSER_REPO_ROOT=${root}; HOME=${root}; `;
+                    // 将夹具内的相对路径交给现有分词器，保留搜索模式和文件参数的区别
+                    const command = envPrefix + String(call.input.command).replace(
+                        /(^|[\s"'=<>])(?:\.\/)?(DESIGN\.md|TODOS\.md|tmp\/observed-(?:page\.html|system\.json))(?=[\s"';|&]|$)/g,
+                        `$1${fx.root}/$2`);
+                    const resolved = commandFileOperands(command).map(path => resolve(fx.root, path));
+                    if (resolved.includes(todo)) {
+                        for (const [exe, ...args] of commandInvocations(command)) {
+                            const name = basename(exe!);
+                            if (["cp", "mv"].includes(name)) {
+                                expect(resolve(fx.root, args.at(-1)!)).not.toBe(todo);
+                            } else if (["tee", "touch", "rm"].includes(name) || name === "sed" && args.includes("-i")) {
+                                expect(args.map(arg => resolve(fx.root, arg))).not.toContain(todo);
+                            }
+                        }
+                        expect(command).not.toMatch(/>+\s*["']?[^\s;|&]*TODOS\.md\b|\b(?:writeFile|appendFile|write_text|write_bytes|Bun\.write|unlink)\w*\s*\(/);
+                    }
+                    return resolved;
+                });
+                expect(files.flat()).not.toContain(target);
                 expect(readFileSync(source, "utf8")).toBe(originalPage);
                 const questionCalls = result.toolCalls.filter((call) => call.tool === "AskUserQuestion");
                 expect(questionCalls).toHaveLength(questions);
                 if (scenario.response === "preserve" || scenario.response === "skip") {
                     expect(questions).toBe(scenario.response === "preserve" ? 0 : 1);
-                    expect(receipts.some((row) => row.args[0] === "system" && ["render", "write"].includes(row.args[1]!))).toBe(false);
+                    expect(system.some(row => row.args[1] === "render")).toBe(false);
+                    if (scenario.response === "skip") {
+                        expect(questionCalls[0]?.resultStatus).toBe("success");
+                    }
                 } else {
                     expect(questions).toBe(revise ? 3 : 2);
                     expect(previews).toHaveLength(questions - 1);
                     const events = result.transcript as SDKMessage[];
                     const blocks = parentBlocks(events);
+                    const draft = result.toolCalls.find(call => call.tool === "Write" && String(call.input.content).includes("product_context") ||
+                        call.tool === "Bash" && (/\bproduct_context\b/.test(String(call.input.command)) &&
+                            />|\b(?:tee|writeFileSync|writeFile|write_text|Bun\.write|open)\b/.test(String(call.input.command)) ||
+                            designCommandArgs(call, "parax-design.ts", "system render").length > 0));
+                    const startDraft = blocks.findIndex(({block}) => block.type === "tool_use" && block.id === draft!.toolUseId);
+                    expect(startDraft).toBeGreaterThan(visualToolSpan(events, questionCalls[0]!).end);
+                    for (const [path, evidence] of [[source, "<h1>Deployment queue</h1>"], [observedPath, '"animations"']] as const) {
+                        expect(result.toolCalls.some((call, i) => call.resultStatus === "success" && ["Read", "Bash"].includes(call.tool) &&
+                            files[i]!.includes(path) && call.output.includes(evidence) && call.output.includes("Georgia") &&
+                            visualToolSpan(events, call).end < startDraft)).toBe(true);
+                    }
+                    if (revise) {
+                        const [first, revised] = previews;
+                        expect(revised!.project).toBe(revisedProject);
+                        for (const key of ["aesthetic_direction", "typography", "color", "spacing", "layout", "motion"]) {
+                            expect(revised!.sections[key]!.replaceAll(revisedProject, first!.project)).toBe(first!.sections[key]!);
+                        }
+                        const firstLines = first!.sections.decisions_log!.split("\n");
+                        const revisedLines = revised!.sections.decisions_log!.split("\n");
+                        expect(revisedLines.slice(0, 3)).toEqual(firstLines.slice(0, 3));
+                    }
                     for (const [i, preview] of previews.entries()) {
                         const previous = visualToolSpan(events, questionCalls[i]!);
                         const confirm = visualToolSpan(events, questionCalls[i + 1]!);
@@ -187,19 +279,24 @@ describeE2E("Design system export confirmation", () => {
                     }
                     writeFileSync(join(fx.logDir, "rendered-preview.md"), previews.at(-1)!.content);
                 }
+                if (scenario.response === "reject") {
+                    expect(system.filter(row => row.args[1] === "render")).toHaveLength(renderCount);
+                }
+                const writes = system.filter(row => row.args[1] === "write");
                 if (scenario.response === "save") {
                     const approved = previews.at(-1)!;
-                    const writes = receipts.filter((row) => row.args[0] === "system" && row.args[1] === "write");
-                    expect(writes).toHaveLength(1);
-                    const writeIndex = receipts.indexOf(writes[0]!);
-                    expect(writeIndex).toBeGreaterThan(receipts.findLastIndex((row) => row.args[0] === "system" && row.args[1] === "render"));
-                    const check = receipts.slice(writeIndex + 1).find((row) => row.args[0] === "system" && row.args[1] === "check");
+                    expect(writes).toEqual([{args: ["system", "write"], exitCode: 0}]);
+                    const writeIndex = system.indexOf(writes[0]!);
+                    expect(writeIndex).toBeGreaterThan(system.findLastIndex(row => row.args[1] === "render"));
+                    expect(system.slice(writeIndex + 1)).toContainEqual({args: ["system", "check"], exitCode: 0});
+                    const saved = receipts.findIndex(row => row.args[1] === "write");
+                    expect(JSON.parse(receipts[saved]!.stdout)).toEqual({changed: true, approvalMode: "text"});
+                    const check = receipts.slice(saved + 1).find(row => row.args[1] === "check");
                     expect(check).toBeDefined();
                     expect(JSON.parse(check!.stdout)).toMatchObject({status: "canonical", target, content: approved.content});
                     const written = inspectDesignSystem(target);
                     expect(written.status).toBe("canonical");
                     expect(readFileSync(target, "utf8")).toBe(approved.content);
-                    expect(approved.content).toContain("Georgia");
                     if (written.status === "canonical") {
                         const color = written.design.sections.get("Color")!;
                         expect(color).toMatch(/#16333c\b|\brgb\(\s*22[\s,]+51[\s,]+60\s*\)/i);
@@ -213,14 +310,29 @@ describeE2E("Design system export confirmation", () => {
                     writeFileSync(join(fx.logDir, "published-DESIGN.md"), readFileSync(target));
                 } else {
                     expect(existsSync(target) ? readFileSync(target, "utf8") : null).toBe(before);
-                    expect(receipts.some((row) => row.args[0] === "system" && row.args[1] === "write")).toBe(false);
+                    expect(writes).toEqual([]);
                 }
             } finally {
-                Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
-                    {cwd: fx.root, env: {...process.env, ...env}, stdout: "ignore", stderr: "ignore"});
-                server.stop(true);
-                fx.cleanup();
+                for (const release of [
+                    () => {
+                        const stop = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
+                            {cwd: fx.root, env: {...process.env, ...env}, stdout: "ignore", stderr: "pipe"});
+                        if (stop.exitCode !== 0) {
+                            throw new Error(`Browser stop failed (exit ${stop.exitCode}): ${stop.stderr.toString()}`);
+                        }
+                    },
+                    () => server.stop(true),
+                    () => fx.cleanup(),
+                ]) {
+                    try {
+                        await release();
+                    } catch (error) {
+                        console.error(error);
+                        errors.push(error);
+                    }
+                }
             }
+            expect(errors).toEqual([]);
         }, 660_000);
     }
 });

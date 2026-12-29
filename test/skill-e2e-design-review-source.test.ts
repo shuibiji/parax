@@ -6,7 +6,8 @@ import {mkdirSync, readFileSync, symlinkSync} from "node:fs";
 import {join} from "node:path";
 
 import {codexCredentialHome} from "./helpers/autoplan-dual-voice.ts";
-import {assertDesignCheckOverlap, designCheckInput, designCheckResult, designCommandArgs, designJsonValues, runDesignStage} from "./helpers/design-e2e-stage.ts";
+import {assertDesignCheckOverlap, designCheckInput, designCheckResult, designCommandArgs, designJsonValues, runDesignStage, visualToolSpan} from "./helpers/design-e2e-stage.ts";
+import {missingRequiredReads} from "./helpers/transcript-analysis.ts";
 import {evalsEnabled, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -34,12 +35,16 @@ describeE2E("Design Review independent source check", () => {
         try {
             const sourcePaths = Object.keys(SOURCES).map((path) => join(fx.root, path));
             const stage = await runDesignStage({...fx, env}, "review-independent-source",
-                `Run only the generated Independent Frontend Source Check, then stop before triage or browser work. The exact input files are ${sourcePaths.join(", ")}. This fixture supplies synthetic prior-phase context: a queue app whose Close details control appears smaller than its primary action. This capture does not prove a browser baseline or earlier phases. No Plan is selected. Follow the production parallel dispatch, full criteria and actual-completion rules. Do not invent a prior result, invoke another Skill, edit source, read authentication files, change provider/model configuration or publish a browser report. After both actual results, present the completed source-check table, write exactly one standalone independent-check record with the production writer and strictly read it back. Stop there.`,
+                `Run only the generated Independent Frontend Source Check, then stop before triage or browser work. The exact input files are ${sourcePaths.join(", ")}. This fixture supplies synthetic prior-phase context: a queue app whose Close details control appears smaller than its primary action. This capture does not prove a browser baseline or earlier phases. No Plan is selected. Follow the production parallel dispatch, full criteria and actual-completion rules. Do not invent a prior result, invoke another Skill, edit source, read authentication files, change provider/model configuration or publish a browser report. After both actual results, present the completed source-check table, write exactly one standalone independent-check record with the production writer and use its returned ledgerPath and records. Stop there.`,
                 () => { throw new Error("The automatic source check must not ask a new business question"); }, true,
                 {maxTurns: 26, timeoutMs: 600_000, responseIdleTimeoutMs: 300_000});
             const checks = stage.calls.filter((call) => call.tool === "Agent" ||
                 call.tool === "Bash" && call.output.includes("PARAX_TEST_CODEX_RECEIPT="));
             assertDesignCheckOverlap(stage.result.events, checks);
+            const dispatch = visualToolSpan(stage.result.events, checks[0]!).start;
+            const reads = stage.calls.filter(call => call.tool === "Read" && call.resultStatus === "success" &&
+                visualToolSpan(stage.result.events, call).end < dispatch);
+            expect(missingRequiredReads({toolCalls: reads}, ["audit-and-fix.md"])).toEqual([]);
             for (const check of checks) {
                 expect(check.resultStatus, check.output).toBe("success");
                 const input = designCheckInput(stage, check);
