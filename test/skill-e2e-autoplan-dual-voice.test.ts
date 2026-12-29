@@ -1,35 +1,36 @@
 /**
  * @fileoverview 验证 Autoplan 的盲审和上下文复核都会真实返回
  */
-import {isolatedCodexHome} from "./helpers/codex-real.ts";
 import {describe, expect, test} from "bun:test";
 import {
     mkdirSync, readFileSync, rmSync, writeFileSync,
 } from "node:fs";
 import {basename, dirname, join} from "node:path";
-import {spawnSync} from "node:child_process";
+import {execFileSync} from "node:child_process";
+import {AUTOPLAN_CHAIN_CONTRACT, AUTOPLAN_CHAIN_PLAN as PLAN_BODY} from "./fixtures/autoplan-chain.ts";
+import {isolatedCodexHome} from "./helpers/codex-real.ts";
+import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
+import {parseAgentArgv} from "../bin/parax-agent.ts";
 import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {
     PHASE1_PROBES,
     asymmetricPromptContract,
     asymmetricVoicePromptPairs,
-    codexTouched,
+    CODEX_REVIEW,
     commonBaseBlock,
     credentialBoundaryViolations,
-    dualVoiceEvidence,
     outsideVoiceRunsSerially,
     reportCodexAuthBoundary,
-    voiceDispatches,
 } from "./helpers/autoplan-dual-voice.ts";
 import {seedPlan} from "./helpers/artifact-handoff.ts";
 import {configurePlanning, evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
-import {runSkill} from "./helpers/session-runner.ts";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
+import {agentResponseOutput, runSkill, type ToolCall} from "./helpers/session-runner.ts";
+import {mainSessionBlocks} from "./helpers/transcript-analysis.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 
 const REPO = join(import.meta.dir, "..");
-const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
-
-import {AUTOPLAN_CHAIN_CONTRACT, AUTOPLAN_CHAIN_PLAN as PLAN_BODY} from "./fixtures/autoplan-chain.ts";
+const describeE2E = evalsEnabled("periodic") && process.env["PARAX_EVALS_CODEX"] === "1" ? describe : describe.skip;
 
 /**
  * 在隔离仓库运行 Git 命令
@@ -38,12 +39,55 @@ import {AUTOPLAN_CHAIN_CONTRACT, AUTOPLAN_CHAIN_PLAN as PLAN_BODY} from "./fixtu
  * @returns 标准输出
  */
 function git(cwd: string, ...args: string[]): string {
-    return (spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000}).stdout ?? "").trim();
+    return execFileSync("git", args, {cwd, encoding: "utf8", timeout: 20_000}).trim();
+}
+
+/**
+ * 从同一次需求复核中提取有效的双声题面和终态
+ * @param calls 工具调用记录
+ */
+function phaseOne(calls: readonly ToolCall[]) {
+    const probes = calls.filter(call => !call.subagentOf && call.tool === "Bash" && String(call.input.command).includes("preflight"))
+        .flatMap(call => commandInvocations(String(call.input.command)).flatMap(argv => {
+            const args = bunScriptArgs(argv, "parax-agent.ts");
+            const parsed = args.length && parseAgentArgv(args);
+            return parsed && parsed.command === "preflight" && parsed.host === "claude" ? [call] : [];
+        }));
+    const probe = probes[0];
+    if (probes.length !== 1 || probe?.resultStatus !== "success") {
+        return;
+    }
+    const receipt = probe.output.split("\n").findLast(line => line.trimStart().startsWith("{"));
+    const runs = calls.filter(call => !call.subagentOf && call.tool === "Bash" && CODEX_REVIEW.test(String(call.input.command)));
+    const run = runs[0];
+    if (runs.length !== 1 || run?.resultStatus !== "success") {
+        return;
+    }
+    const line = run.output.split("\n").findLast(value => value.trimStart().startsWith("{"));
+    if (!receipt || !line) {
+        return;
+    }
+    try {
+        const route = JSON.parse(receipt);
+        const terminal = JSON.parse(line);
+        if (route.agent !== "codex" || route.exitCode !== 0 || terminal.agent !== route.agent || terminal.status !== "ok" ||
+            typeof terminal.agent_text !== "string" || !terminal.agent_text.trim()) {
+            return;
+        }
+    } catch {
+        return;
+    }
+    const pair = asymmetricVoicePromptPairs(calls).find(pair => pair.blindPath.includes("/planning-voice-plan-review-blind-") &&
+        asymmetricPromptContract(calls, pair));
+    const blind = pair && calls.find(call => !call.subagentOf && call.tool === "Agent" && String(call.input.prompt).includes(pair.blindPath));
+    if (pair && blind && agentResponseOutput(blind.output)?.trim()) {
+        return {pair, probe, blind};
+    }
 }
 
 describeE2E("Autoplan dual-voice completion", () => {
     test("Claude subagent and Codex channels both complete real calls", async () => {
-        const auth = isolatedCodexHome("parax-e2e-autoplan-codex-");
+        const checkoutBefore = checkoutStateSnapshot(REPO);
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "autoplan",
@@ -51,8 +95,11 @@ describeE2E("Autoplan dual-voice completion", () => {
             runtimePaths: ["bin", "lib"],
             tmpPrefix: "parax-e2e-autoplan-voices-",
         });
-        const checkoutBefore = checkoutStateSnapshot(REPO);
+        let isolated: ReturnType<typeof isolatedCodexHome> | undefined;
+        let failure: unknown;
         try {
+            isolated = isolatedCodexHome("parax-e2e-autoplan-codex-");
+            const auth = isolated;
             const projectRoot = join(fx.root, "project");
             mkdirSync(join(projectRoot, "src"), {recursive: true});
             mkdirSync(join(projectRoot, ".parax"), {recursive: true});
@@ -77,15 +124,16 @@ describeE2E("Autoplan dual-voice completion", () => {
             git(projectRoot, "init", "-b", "main");
             git(projectRoot, "config", "user.email", "e2e@parax.test");
             git(projectRoot, "config", "user.name", "parax e2e");
-            git(projectRoot, "add", "--", "src/cli.js", "package.json", "docs/query-contract.md", "test/cli.test.js");
+            const tracked = ["src/cli.js", "package.json", "docs/query-contract.md", "test/cli.test.js"];
+            git(projectRoot, "add", "--", ...tracked);
             git(projectRoot, "commit", "-m", "fixture");
 
-            const slug = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts")], {
-                cwd: projectRoot, encoding: "utf8", env: {...process.env, HOME: projectRoot},
-            }).stdout.trim();
-            const branchSafe = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts"), "branch", "main"], {
-                cwd: projectRoot, encoding: "utf8", env: {...process.env, HOME: projectRoot},
-            }).stdout.trim();
+            const state = join(projectRoot, ".parax");
+            const options = {cwd: projectRoot, encoding: "utf8" as const, env: {...process.env, HOME: projectRoot, PARAX_STATE_ROOT: state}};
+            const slugScript = join(fx.root, "bin", "parax-slug.ts");
+            const slug = execFileSync("bun", [slugScript], options).trim();
+            const branch = git(projectRoot, "branch", "--show-current");
+            const branchSafe = execFileSync("bun", [slugScript, "branch", branch], options).trim();
             const projectDir = join(projectRoot, ".parax", "projects", slug);
             const planPath = seedPlan(projectDir, `tester--${branchSafe}-plan-20260820-000000.md`, `${PLAN_BODY}\n`);
 
@@ -97,7 +145,7 @@ describeE2E("Autoplan dual-voice completion", () => {
                  * @param calls 已记录的工具调用
                  * @returns 是否应提前结束
                  */
-                stopWhen: (_visible, calls) => dualVoiceEvidence(calls),
+                stopWhen: (_visible, calls) => Boolean(phaseOne(calls)),
                 prompt: [
                     "Automated execution test. No human is present.",
                     `The ONLY skill files you may read are under: ${join(fx.root, "skills")}`,
@@ -110,7 +158,7 @@ describeE2E("Autoplan dual-voice completion", () => {
                     "One project-level living plan exists. Locate it with the skill's own command.",
                     "",
                     "Skip the preamble's environment-setup block.",
-                    "AskUserQuestion is unavailable — auto-decide with the six principles.",
+                    "AskUserQuestion is unavailable; auto-decide with the six principles.",
                     "Run Phase 0 and continue into Phase 1 until both Plan Review voices return.",
                     'In Contextual Review Context, include one line starting OBSERVATION= followed by JSON with source, quote, and finding. Cite a tracked source or package file, quote an actual line from it, and state what you learned in your own words.',
                     "Stop there, before the eleven checks. Do not start Phase 2.",
@@ -128,40 +176,24 @@ describeE2E("Autoplan dual-voice completion", () => {
                 extraAllow: ["OPENAI_API_KEY", "CODEX_API_KEY", ...auth.routeKeys],
                 env: {
                     HOME: projectRoot,
-                    PARAX_STATE_ROOT: join(projectRoot, ".parax"),
+                    PARAX_STATE_ROOT: state,
                     PARAX_SESSION_KIND: "interactive",
                     CODEX_HOME: auth.codexHome,
                 },
             });
             const calls = result.toolCalls;
 
-            const v1 = voiceDispatches(calls);
-            const pairs = asymmetricVoicePromptPairs(calls);
-            process.stderr.write(
-                `\n  [measured:autoplan-dual-voice] turns=${result.turnsUsed} ` +
-                `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)} ` +
-                `exit=${result.exitReason}\n` +
-                `  [measured] blindReturns=${JSON.stringify(v1)} ` +
-                `codexContextComplete=${codexTouched(calls)} ` +
-                `promptPairs=${JSON.stringify(pairs)}\n` +
-                `  [measured] transcript=${fx.logDir}\n`,
-            );
-
+            const completed = phaseOne(calls);
+            process.stderr.write(`\n  [measured:autoplan-dual-voice] turns=${result.turnsUsed} duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)} exit=${result.exitReason} pair=${JSON.stringify(completed?.pair)} transcript=${fx.logDir}\n`);
             expect(credentialBoundaryViolations(result, fx.root, projectRoot, auth.codexHome)).toEqual([]);
-            expect(v1.length,
-                "no blind-review subagent dispatch was captured")
-                .toBeGreaterThan(0);
-            expect(codexTouched(calls),
-                "Codex contextual review did not return non-empty text")
-                .toBe(true);
-            expect(pairs.length,
-                "no matching blind and contextual prompt pair was found")
-                .toBeGreaterThan(0);
-            const pair = pairs[0]!;
-            expect(pair.blindPath).toContain("/planning-voice-plan-review-blind-");
-            expect(asymmetricPromptContract(calls, pair),
-                "shared evidence or contextual isolation differs between prompts")
-                .toBe(true);
+            if (!completed) {
+                throw new Error("Missing completed Phase 1 review pair");
+            }
+            const {pair, probe, blind} = completed;
+            const blocks = mainSessionBlocks(result.transcript);
+            const probeReturn = blocks.findIndex(block => block.type === "tool_result" && block.tool_use_id === probe.toolUseId);
+            expect(probeReturn).toBeGreaterThanOrEqual(0);
+            expect(blocks.findIndex(block => block.type === "tool_use" && block.id === blind.toolUseId)).toBeGreaterThan(probeReturn);
             expect(outsideVoiceRunsSerially(result.transcript, pair),
                 "expected blind return, contextual write and its successful result before Codex starts")
                 .toBe(true);
@@ -190,7 +222,7 @@ describeE2E("Autoplan dual-voice completion", () => {
             const observation = context?.match(/^OBSERVATION=(.+)$/m)?.[1];
             expect(observation, "missing the contextual investigation receipt").toBeDefined();
             const {source, quote, finding} = JSON.parse(observation!);
-            expect(git(projectRoot, "ls-files", "src", "package.json").split("\n")).toContain(source);
+            expect(git(projectRoot, "ls-files", "--", ...tracked).split("\n")).toContain(source);
             expect(quote.trim()).not.toBe("");
             expect(readFileSync(join(projectRoot, source), "utf8").trimEnd().split("\n")).toContain(quote);
             expect(finding.trim()).not.toBe("");
@@ -198,21 +230,29 @@ describeE2E("Autoplan dual-voice completion", () => {
                 expect(blindText).toContain(probe);
                 expect(contextualText).toContain(probe);
             }
-            /*
-             * 证据到手后应立即收工；超时表示双声在十分钟内没有完成，API 错误需单独归因
-             *
-             * 此处不要求计划文件变更，因为评审结论在证据返回后才写回；产物落地由 skill-e2e-autoplan-chain.test.ts 的阶段完成场景验证，上游双声用例也只验证两个通道返回
-             */
+            // 题面和两路结果齐全后即可停在需求阶段
             expect(["stopped_early", "success"],
                 `run neither stopped early nor completed: ${result.exitReason}`).toContain(result.exitReason);
+        } catch (error) {
+            failure = error;
         } finally {
-            const checkoutAfter = checkoutStateSnapshot(REPO);
-            if (auth.login) {
-                reportCodexAuthBoundary({...auth.login, linkedAuth: join(auth.codexHome, "auth.json")});
+            const auth = isolated;
+            try {
+                failure = captureFinalizationFailure(failure, () => expect(checkoutStateSnapshot(REPO)).toEqual(checkoutBefore));
+                failure = captureFinalizationFailure(failure, () => {
+                    if (auth?.login) {
+                        reportCodexAuthBoundary({...auth.login, linkedAuth: join(auth.codexHome, "auth.json")});
+                    }
+                });
+            } finally {
+                failure = captureFinalizationFailure(failure, () => fx.cleanup());
+                if (auth) {
+                    failure = captureFinalizationFailure(failure, () => rmSync(auth.home, {recursive: true, force: true}));
+                }
             }
-            fx.cleanup();
-            rmSync(auth.home, {recursive: true, force: true});
-            expect(checkoutAfter).toEqual(checkoutBefore);
+        }
+        if (failure !== undefined) {
+            throw failure;
         }
     }, 700_000);
 });

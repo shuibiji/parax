@@ -12,10 +12,7 @@ import {
     AUTOPLAN_CHAIN_CONTRACT as CONTRACT_BODY,
     AUTOPLAN_CHAIN_PLAN as PLAN_BODY,
 } from "./fixtures/autoplan-chain.ts";
-import {
-    autoplanLedgerComplete,
-    readAutoplanLedgerRecords,
-} from "./helpers/autoplan-chain.ts";
+import {readAutoplanLedgerRecords} from "./helpers/autoplan-chain.ts";
 import {
     configurePlanning,
     createEvalCollector,
@@ -206,7 +203,8 @@ periodic("autoplan interruption recovery", () => {
             const original = readStoredPlan(scene.stateRoot, scene.planPath).body;
             const interrupted = await runAutoplan(scene, "autoplan-interrupted-after-phase-2", 2);
             results.push({name: "autoplan interruption after Phase 2", result: interrupted, passed: false});
-            expect(["stopped_early", "success"]).toContain(interrupted.exitReason);
+            expect(interrupted.exitReason).toBe("stopped_early");
+            expect(readsOutsideFixture(interrupted, scene.fx.root)).toEqual([]);
             const phases = phaseMarkerObserver();
             for (const block of mainSessionBlocks(interrupted.transcript)) {
                 phases.see(block.text ?? "");
@@ -228,33 +226,29 @@ periodic("autoplan interruption recovery", () => {
             expect(usedForbiddenTools(recovered, FORBIDDEN)).toEqual([]);
             expect(extractParaxCommands(recovered)).toContain("parax-plan");
             const rows = readAutoplanLedgerRecords(scene.projectRoot, scene.fx.root);
-            expect(autoplanLedgerComplete(rows)).toBe(true);
-            const currentPlanReview = rows.filter((row) =>
-                row.type === "plan-review" &&
-                (row as Record<string, unknown>)["plan"] === scene.planPath.split("/").at(-1)
-            ).at(-1);
-            const currentEngReview = rows.filter((row) =>
-                row.type === "plan-eng-review" &&
-                (row as Record<string, unknown>)["plan"] === scene.planPath.split("/").at(-1)
-            ).at(-1);
-            const currentPlanVoice = rows.filter((row) =>
-                row.type === "autoplan-voices" && row.phase === "plan-review"
-            ).at(-1);
-            const currentEngVoice = rows.filter((row) =>
-                row.type === "autoplan-voices" && row.phase === "plan-eng-review"
-            ).at(-1);
-            expect(currentPlanReview).toBeDefined();
-            expect(currentEngReview).toBeDefined();
-            expect(currentPlanVoice).toMatchObject({via: "autoplan", source: "unavailable"});
-            expect(currentEngVoice).toMatchObject({via: "autoplan", source: "unavailable"});
-            expect((currentPlanReview as Record<string, unknown>)?.["plan"])
-                .toBe(scene.planPath.split("/").at(-1));
-            expect((currentEngReview as Record<string, unknown>)?.["plan"])
-                .toBe(scene.planPath.split("/").at(-1));
-            expect(currentPlanReview?.via).toBe("autoplan");
-            expect(currentEngReview?.via).toBe("autoplan");
+            const completed = phaseMarkerObserver();
+            for (const block of mainSessionBlocks(recovered.transcript)) {
+                completed.see(block.text ?? "");
+            }
+            expect(completed.hits.map(hit => hit.phase)).toEqual([0, 1, 2, 2.5, 3, 4]);
+            const plan = basename(scene.planPath);
+            const batches = projectRows(project, `SELECT DISTINCT t.run_id, t.phase FROM parax_phase_tasks t
+                JOIN parax_plans p ON p.id = t.plan_id WHERE p.plan_key = ? ORDER BY t.phase`, plan);
+            expect(batches.map(row => row.phase)).toEqual(["plan-case-review", "plan-eng-review", "plan-review"]);
+            const receipts = recovered.toolCalls.filter(call => !call.subagentOf && call.tool === "Bash" && call.resultStatus === "success" &&
+                /parax-review-log\.ts["']?\s+write-autoplan\b/.test(String(call.input.command)))
+                .flatMap(call => call.output.split("\n").filter(line => line.startsWith('{"ledgerPath":')).map(line => JSON.parse(line).records));
+            const batch = receipts.find(records => records.some((row: {type: string}) => row.type === "autoplan-voices"));
+            for (const phase of ["plan-review", "plan-eng-review"]) {
+                const review = expect.objectContaining({type: phase, via: "autoplan", plan});
+                const voice = expect.objectContaining({type: "autoplan-voices", phase, via: "autoplan", source: "unavailable"});
+                expect(rows.filter(row => row.type === phase)).toEqual([review]);
+                expect(rows.filter(row => row.type === "autoplan-voices" && row.phase === phase)).toEqual([voice]);
+                expect(batch).toContainEqual(review);
+                expect(batch).toContainEqual(voice);
+            }
             expect(rows.filter(row => row.type === "plan-case-review")).toEqual([
-                expect.objectContaining({plan: basename(scene.planPath), via: "autoplan"}),
+                expect.objectContaining({plan, via: "autoplan"}),
             ]);
 
             const finalPlan = readStoredPlan(scene.stateRoot, scene.planPath).body;
@@ -269,13 +263,6 @@ periodic("autoplan interruption recovery", () => {
                 .toBe(true);
             expect(successfulReads.includes(join(scene.fx.root, "skills/bdd/SKILL.md")))
                 .toBe(true);
-            const commands = recovered.toolCalls
-                .filter((call) => call.tool === "Bash")
-                .map((call) => String(call.input["command"] ?? ""))
-                .join("\n");
-            expect(commands).not.toMatch(
-                /parax-plan\.ts["']?\s+replace-case-report\b/,
-            );
             expect(git(scene.projectRoot, "status", "--porcelain", "--", "src", "test", "docs"))
                 .toBe("");
             results[1]!.passed = true;

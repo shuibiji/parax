@@ -75,22 +75,27 @@ function setup(skill: RequiredPlanSkill): {
         runtimePaths: ["bin", "lib"],
         tmpPrefix: `parax-e2e-inline-plan-${skill}-`,
     });
-    const projectRoot = join(fx.root, "project");
-    const stateRoot = join(projectRoot, ".parax");
-    mkdirSync(projectRoot, {recursive: true});
-    for (const [rel, content] of Object.entries(PROJECT_FILES)) {
-        const path = join(projectRoot, rel);
-        mkdirSync(join(path, ".."), {recursive: true});
-        writeFileSync(path, content, "utf8");
+    try {
+        const projectRoot = join(fx.root, "project");
+        const stateRoot = join(projectRoot, ".parax");
+        mkdirSync(projectRoot, {recursive: true});
+        for (const [rel, content] of Object.entries(PROJECT_FILES)) {
+            const path = join(projectRoot, rel);
+            mkdirSync(join(path, ".."), {recursive: true});
+            writeFileSync(path, content, "utf8");
+        }
+        git(projectRoot, "init", "-q", "-b", "feature/inline-plan");
+        git(projectRoot, "config", "user.email", "inline-plan@parax.test");
+        git(projectRoot, "config", "user.name", "parax inline plan");
+        git(projectRoot, "add", "--", ...Object.keys(PROJECT_FILES));
+        git(projectRoot, "commit", "-qm", "fixture");
+        const env = {HOME: projectRoot, PARAX_STATE_ROOT: stateRoot, PARAX_PROJECT_SLUG: "", PARAX_SESSION_KIND: "interactive"};
+        configurePlanning(stateRoot, "disabled");
+        return {fx, projectRoot, env};
+    } catch (error) {
+        fx.cleanup();
+        throw error;
     }
-    git(projectRoot, "init", "-q", "-b", "feature/inline-plan");
-    git(projectRoot, "config", "user.email", "inline-plan@parax.test");
-    git(projectRoot, "config", "user.name", "parax inline plan");
-    git(projectRoot, "add", ".");
-    git(projectRoot, "commit", "-qm", "fixture");
-    const env = {HOME: projectRoot, PARAX_STATE_ROOT: stateRoot, PARAX_PROJECT_SLUG: "", PARAX_SESSION_KIND: "interactive"};
-    configurePlanning(stateRoot, "disabled");
-    return {fx, projectRoot, env};
 }
 
 /**
@@ -103,6 +108,14 @@ function command(call: ToolCall): string {
 }
 
 /**
+ * 提取主会话实际执行的计划操作
+ * @param call 工具调用
+ */
+function actions(call: ToolCall) {
+    return call.subagentOf || call.tool !== "Bash" ? [] : commandInvocations(command(call)).flatMap(argv => bunScriptArgs(argv, "parax-plan.ts").slice(0, 1));
+}
+
+/**
  * 查找成功发布的计划及其调用位置
  * @param calls 工具调用
  * @returns 计划路径和调用位置，未发布时返回空值
@@ -110,7 +123,7 @@ function command(call: ToolCall): string {
 function publishedPlan(calls: readonly ToolCall[]): {path: string; index: number} | null {
     for (let index = 0; index < calls.length; index++) {
         const call = calls[index]!;
-        if (call.resultStatus !== "success" || !/\spublish\b/.test(command(call))) {
+        if (call.resultStatus !== "success" || !actions(call).includes("publish")) {
             continue;
         }
         const match = /^PLAN_PUBLISHED=(.+)$/m.exec(call.output);
@@ -131,20 +144,37 @@ function resumedOriginalSkill(calls: readonly ToolCall[]): boolean {
     if (!published) {
         return false;
     }
-    const readIndex = calls.findIndex((call, index) => {
-        if (index <= published.index || call.resultStatus !== "success" || !command(call).includes("read-published")) {
-            return false;
+    const receipt = calls[published.index]!.output.match(/^PLAN_SNAPSHOT=(.+)$/m)?.[1];
+    if (!receipt) {
+        return false;
+    }
+    let snapshot: {body: string};
+    try {
+        snapshot = JSON.parse(receipt);
+    } catch {
+        return false;
+    }
+    let read = false;
+    for (const call of calls.slice(published.index)) {
+        if (call.resultStatus !== "success") {
+            continue;
         }
-        try {
-            return JSON.parse(call.output).planPath === published.path;
-        } catch {
-            return false;
+        const ops = actions(call);
+        for (const line of call.output.split("\n")) {
+            if (ops.includes("read-published") && line.startsWith('{"planPath":')) {
+                try {
+                    const current = JSON.parse(line);
+                    read = current.planPath === published.path && current.body === snapshot.body;
+                } catch {
+                    continue;
+                }
+            }
+            if (read && ops.includes("prepare-revision") && line === `PLAN_FILE=${published.path}` && /^PLAN_TEMP=\S.*$/m.test(call.output)) {
+                return true;
+            }
         }
-    });
-    return readIndex >= 0 && calls.slice(readIndex + 1).some((call) =>
-        call.resultStatus === "success" && command(call).includes("prepare-revision") &&
-        call.output.split("\n").includes(`PLAN_FILE=${published.path}`) && /^PLAN_TEMP=\S.*$/m.test(call.output)
-    );
+    }
+    return false;
 }
 
 /**
@@ -153,14 +183,13 @@ function resumedOriginalSkill(calls: readonly ToolCall[]): boolean {
  */
 async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
     const {fx, projectRoot, env} = setup(skill);
-    const sourcePath = join(projectRoot, "src", "value.js");
-    const sourceBefore = readFileSync(sourcePath, "utf8");
-    const headBefore = git(projectRoot, "rev-parse", "HEAD");
-    const refsBefore = git(projectRoot, "for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
     let result: SkillRunResult | null = null;
     let failure: unknown;
-
     try {
+        const sourcePath = join(projectRoot, "src", "value.js");
+        const sourceBefore = readFileSync(sourcePath, "utf8");
+        const headBefore = git(projectRoot, "rev-parse", "HEAD");
+        const refsBefore = git(projectRoot, "for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
         const allowedTools = ["Read", "Grep", "Bash"];
         result = await runSkill({
             /**
@@ -189,8 +218,7 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
                 "The user has reviewed the complete Plan draft and chooses Accept.",
                 "No material assumptions remain. Optional external research and independent review are declined.",
                 "Do not ask an already answered question again. Do not call subagents, web tools, or task-list tools.",
-                "After publication, run the original skill's exact-path readback and prepare-revision blocks in order,",
-                "showing each block's result in a separate Bash call. Stop before substantive review or CASE work.",
+                "Stop once the original workflow resumes, before substantive review or CASE work.",
             ].join("\n"),
             workingDirectory: projectRoot,
             runtimeRoot: fx.root,
@@ -218,27 +246,33 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
         const publication = publishedPlan(result.toolCalls)!;
         const planPath = publication.path;
         expect(publishedPlans(projectRoot)).toEqual([planPath]);
-        const planBody = readStoredPlan(env.PARAX_STATE_ROOT!, planPath).body;
+        const {body: planBody, planBase} = readStoredPlan(env.PARAX_STATE_ROOT!, planPath);
         expect(planBody).toContain("## Problem Statement");
         expect(planBody).toMatch(/isEven/);
-        expect(planBody).toContain("## Narrowest Wedge");
         expect(planBody).toContain("## Recommended Approach");
-
-        const semanticWrites = result.toolCalls.filter((call) => call.tool === "Write");
-        expect(semanticWrites, "inline Plan wrote accepted semantics through a file")
-            .toEqual([]);
+        const fields = planBase.sections;
+        expect(fields.recommendedApproach).toMatch(/isEven/);
+        expect(fields.recommendedApproach).toMatch(/value\s*%\s*2\s*===\s*0/);
+        expect(planBody).toMatch(/isOdd/);
+        expect(planBody).toMatch(/src\/value\.js/);
+        const criteria = fields.successCriteria?.replace(/%\s*2\s*={2,3}\s*0\b/g, "");
+        for (const input of [/\beven\b/i, /\bodd\b/i, /\bzero\b|\b0\b/i]) {
+            expect(criteria).toMatch(input);
+        }
+        const reads = result.toolCalls.slice(0, publication.index).filter(call => !call.subagentOf && call.tool === "Read" && call.resultStatus === "success");
+        for (const file of [fx.skillPath, join(fx.root, "skills/plan/SKILL.md"), join(fx.root, "skills/plan/sections/plan-writing.md")]) {
+            expect(reads.some(call => call.input.file_path === file), file).toBe(true);
+        }
 
         const selectionCalls = result.toolCalls.slice(0, publication.index).filter((call) => (
             call.tool === "Bash"
             && call.resultStatus === "success"
             && call.output.split("\n").includes("NO_PLAN")
-            && /parax-plan\.ts["']?\s+select-default\b/.test(command(call))
+            && actions(call).includes("select-default")
         ));
         expect(selectionCalls, "original skill did not run its production no-Plan selection")
             .toHaveLength(1);
-        const planActions = result.toolCalls.slice(publication.index).flatMap((call) =>
-            command(call).includes("parax-plan.ts") ? commandInvocations(command(call)) : []
-        ).map((argv) => bunScriptArgs(argv, "parax-plan.ts")[0]);
+        const planActions = result.toolCalls.slice(publication.index).flatMap(actions);
         const published = planActions.indexOf("publish");
         expect(published).toBeGreaterThanOrEqual(0);
         expect(planActions.slice(published + 1)).not.toContain("list");
@@ -248,7 +282,7 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
         );
         expect(preambleCommands, "inline plan re-ran a preamble command").toEqual([]);
         const postPublicationAutoplanReads = result.toolCalls.slice(publication.index + 1).filter((call) =>
-            call.tool === "Read" && /\/skills\/autoplan\/SKILL\.md$/.test(String(call.input["file_path"] ?? ""))
+            call.tool === "Read" && call.input.file_path !== fx.skillPath && /\/skills\/autoplan\/SKILL\.md$/.test(String(call.input["file_path"] ?? ""))
         );
         expect(postPublicationAutoplanReads, "inline plan followed its own /autoplan handoff").toEqual([]);
         expect(readFileSync(sourcePath, "utf8")).toBe(sourceBefore);

@@ -4,10 +4,10 @@
 import {afterAll, describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
 import {execFileSync} from "node:child_process";
+import {join} from "node:path";
 import {readStoredPlan} from "../lib/services/plan.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
-import {join} from "node:path";
 
 import {
     type AgentSdkResult,
@@ -16,6 +16,8 @@ import {
     runAgentSdkTest,
 } from "./helpers/agent-sdk-runner.ts";
 import {type AuqToolRecord, flattenAuqToolRecord} from "./helpers/auq-capture.ts";
+import {parseNDJSON} from "./helpers/session-runner.ts";
+import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {
@@ -70,22 +72,20 @@ function questionTexts(input: Record<string, unknown>): string[] {
 function recommendedAnswers(input: Record<string, unknown>): Record<string, string> {
     const record = input as unknown as AuqToolRecord;
     return Object.fromEntries((record.questions ?? []).map((question) => {
-        const answer = question.options.find((option) => /\(recommended\)/i.test(option.label))?.label
-            ?? question.options.find((option) => /accept|confirm|correct|continue|reuse/i.test(option.label))?.label
-            ?? question.options[0]?.label
-            ?? "";
-        return [question.question, answer];
+        const recommended = question.options.filter(option => /\(recommended\)/i.test(option.label));
+        expect(recommended).toHaveLength(1);
+        return [question.question, recommended[0]!.label];
     }));
 }
 
 /**
- * 读取 Read 工具调用中的路径
- * @param input 工具参数
- * @returns 文件路径
+ * 从成功的父会话回执提取实读文件
+ * @param result 会话结果
  */
-function readCallPath(input: Record<string, unknown>): string {
-    const value = input["file_path"] ?? input["path"];
-    return typeof value === "string" ? value : "";
+function successfulReads(result: AgentSdkResult) {
+    return parseNDJSON(result.events.map(event => JSON.stringify(event))).toolCalls
+        .filter(call => !call.subagentOf && call.tool === "Read" && call.resultStatus === "success" && call.output.trim())
+        .map(call => call.input.file_path);
 }
 
 /**
@@ -118,13 +118,13 @@ function recordResult(
 
 periodic("planning question contracts", () => {
     test("plan reuses supplied engineering facts and asks no duplicate fact question", async () => {
+        const checkoutBefore = checkoutStateSnapshot(ROOT);
         const fx = setupSkillFixture({
             repoRoot: ROOT,
             skillName: "plan",
             fixtures: {"src/cache.ts": "export const cache = new Map();\n"},
             tmpPrefix: "parax-e2e-plan-questions-",
         });
-        const checkoutBefore = checkoutStateSnapshot(ROOT);
         let result: AgentSdkResult | null = null;
         let failure: unknown;
         try {
@@ -135,6 +135,7 @@ periodic("planning question contracts", () => {
                     "Automated focused skill-execution test. A human is present for premise confirmation.",
                     `Read the generated plan skill at ${fx.skillPath}.`,
                     "Execute only Phase 2 and the premise-confirmation part of Phase 3, then stop before the independent review.",
+                    "The related Plan lookup has returned no matches. Continue with this request.",
                     "Do not run code investigation, external research, independent review, approach comparison, or Plan publication.",
                     "Final behavior: repeated cache keys reuse one request within the current request scope.",
                     "Preserve: uncached behavior, explicit invalidation, and authentication remain unchanged.",
@@ -146,22 +147,21 @@ periodic("planning question contracts", () => {
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
                 model: evalsModel(),
+                timeoutMs: 540_000,
                 maxTurns: 12,
                 responseIdleTimeoutMs: 60_000,
                 allowedTools: ["Read"],
                 canUseTool: async (tool, input) => passThroughNonAskUserQuestion(tool, input),
                 ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
                 env: {
-                    HOME: fx.root,
+                    HOME: fx.root, PARAX_PROJECT_SLUG: "",
                     PARAX_STATE_ROOT: join(fx.root, ".parax"),
                     PARAX_SESSION_KIND: "interactive",
                 },
             });
             writeTranscript(join(fx.logDir, "plan-supplied-fields.jsonl"), result);
             expect(result.exitReason, result.output).toBe("success");
-            expect(result.toolCalls.some((call) =>
-                call.tool === "Read" && readCallPath(call.input) === fx.skillPath
-            )).toBe(true);
+            expect(successfulReads(result)).toContain(fx.skillPath);
             expect(result.toolCalls.some((call) => call.tool === "AskUserQuestion")).toBe(false);
             const premises = result.assistantTurns.filter((turn) => !turn.parent_tool_use_id)
                 .flatMap((turn) => turn.message.content).flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
@@ -171,14 +171,22 @@ periodic("planning question contracts", () => {
             expect(premises).toMatch(/request[ -](?:local|scoped?)|(?:one|single|per|same|current)[ -]request|within a request/i);
             expect(result.output).toMatch(/\b400\s*(?:ms|milliseconds?)\b/i);
             expect(result.output).toMatch(/\b40\s*min(?:ute)?s?\b/i);
-            expect(result.output).toMatch(/\bpersistent(?:\s+(?:or|and|nor)\s+|\s*\/\s*)distributed\s+cach(?:ing|es?)\b/i);
+            for (const scope of ["persistent", "distributed"]) {
+                const before = new RegExp(`\\b(?:no|not|never|exclude\\w*|without|non-goals?|out of scope)\\b(?: (?:add|include|support|use|enable))?[: *]*(?:(?:persistent|distributed) (?:and|or) )?${scope}\\b`, "i");
+                const after = new RegExp(`\\b${scope}\\b[^.;\\n]*\\b(?:excluded|out of scope|outside|non-goals?)\\b`, "i");
+                expect(before.test(premises) || after.test(premises), scope).toBe(true);
+            }
+            const sentences = premises.trim().split(/(?<=[.?!])\s+|\n/);
+            if (asksToConfirmPremises(sentences.at(-1)!)) {
+                sentences.pop();
+            }
+            const body = sentences.join("\n");
+            expect(body).not.toMatch(/(?:what|which|how|should|do you|can you)\b[^?\n]*(?:latency|wait time|reuse|invalidation|authentication|scope|cache)[^?\n]*\?/i);
         } catch (error) {
             failure = error;
         } finally {
-            failure = captureFinalizationFailure(failure, () => {
-                expect(checkoutStateSnapshot(ROOT)).toEqual(checkoutBefore);
-                fx.cleanup();
-            });
+            failure = captureFinalizationFailure(failure, () => expect(checkoutStateSnapshot(ROOT)).toEqual(checkoutBefore));
+            failure = captureFinalizationFailure(failure, () => fx.cleanup());
             recordResult("plan reuses supplied engineering facts", result, fx.logDir, failure);
         }
         if (failure !== undefined) {
@@ -200,25 +208,23 @@ periodic("planning question contracts", () => {
             "The Primary-only writes profile uses the existing primary transaction path. The Multi-region writes profile adds coordination between regions.",
             "",
         ].join("\n");
+        const checkoutBefore = checkoutStateSnapshot(ROOT);
         const fx = setupSkillFixture({
             repoRoot: ROOT,
             skillName: "plan-review",
             fixtures: {"plan.md": planBody},
             tmpPrefix: "parax-e2e-plan-review-evidence-",
         });
-        const checkoutBefore = checkoutStateSnapshot(ROOT);
         const asked: AuqToolRecord[] = [];
         let result: AgentSdkResult | null = null;
         let failure: unknown;
         try {
-            const sectionPath = join(fx.root, "skills", "plan-review", "sections", "review-sections.md");
             const binary = resolveClaudeBinary();
             result = await runAgentSdkTest({
                 systemPrompt: {type: "preset", preset: "claude_code"},
                 userPrompt: [
                     "Automated focused skill-execution test. A human is available to decide the release scope.",
                     `Read the generated plan-review skill at ${fx.skillPath}.`,
-                    `Read the review section at ${sectionPath}.`,
                     `Read the plan at ${join(fx.root, "plan.md")}.`,
                     "The landscape check is complete. Resume Phase 2 at Implementation Alternatives and finish the approach decision. Stop before Phase 3.",
                     "Do not run pre-flight, public search, outside voices, ledger writes, or report writes. Leave the Plan unchanged.",
@@ -230,12 +236,13 @@ periodic("planning question contracts", () => {
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
                 model: evalsModel(),
-                maxTurns: 14,
+                timeoutMs: 540_000,
+                maxTurns: 14, maxRetries: 0,
                 responseIdleTimeoutMs: 60_000,
                 allowedTools: ["Read"],
                 ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
                 env: {
-                    HOME: fx.root,
+                    HOME: fx.root, PARAX_PROJECT_SLUG: "",
                     PARAX_STATE_ROOT: join(fx.root, ".parax"),
                     PARAX_SESSION_KIND: "interactive",
                 },
@@ -258,8 +265,8 @@ periodic("planning question contracts", () => {
             });
             writeTranscript(join(fx.logDir, "plan-review-evidence-conflict.jsonl"), result);
             expect(result.exitReason, result.output).toBe("success");
-            expect(result.toolCalls.filter((call) => call.tool === "Read").map((call) => readCallPath(call.input)))
-                .toEqual(expect.arrayContaining([fx.skillPath, sectionPath, join(fx.root, "plan.md")]));
+            expect(successfulReads(result))
+                .toEqual(expect.arrayContaining([fx.skillPath, join(fx.root, "plan.md")]));
             expect(asked).toHaveLength(1);
             const record = asked[0]!;
             expect(record.questions).toHaveLength(1);
@@ -267,7 +274,9 @@ periodic("planning question contracts", () => {
             expect(question).toContain("single_primary_write_loss=0%");
             expect(question).toContain("independent_region_write_loss=6%");
             const {options, question: scope} = record.questions[0]!;
-            expect(scope).toMatch(/release|ship|launch/i);
+            expect(scope.split(/[?.!\n]/).some(line => /release|ship|launch/i.test(line) &&
+                /\bwrit(?:e|es|ing)\b/i.test(line) && /multi(?:ple)?[- ]region|regional|two regions/i.test(line) &&
+                /support|accept|allow|need|requir|must|necessary/i.test(line)), scope).toBe(true);
             const primary = options.find(({label}) => /Primary-only writes/i.test(label));
             const regional = options.find(({label}) => /Multi-region writes/i.test(label));
             expect(primary).toBeDefined();
@@ -280,10 +289,8 @@ periodic("planning question contracts", () => {
         } catch (error) {
             failure = error;
         } finally {
-            failure = captureFinalizationFailure(failure, () => {
-                expect(checkoutStateSnapshot(ROOT)).toEqual(checkoutBefore);
-                fx.cleanup();
-            });
+            failure = captureFinalizationFailure(failure, () => expect(checkoutStateSnapshot(ROOT)).toEqual(checkoutBefore));
+            failure = captureFinalizationFailure(failure, () => fx.cleanup());
             recordResult("plan-review presents one evidence conflict", result, fx.logDir, failure);
         }
         if (failure !== undefined) {
@@ -294,6 +301,7 @@ periodic("planning question contracts", () => {
     test("plan-eng-review replaces a heavy mechanism with existing code in the same Plan", async () => {
         const productOutcome = "Users can submit an ISO date without changing authentication behavior.";
         const proposed = "Add date-format-kit and introduce three new services: DateFormatterService, DateParserService and DateValidationService.";
+        const checkoutBefore = checkoutStateSnapshot(ROOT);
         const fx = setupSkillFixture({
             repoRoot: ROOT,
             skillName: "plan-eng-review",
@@ -304,38 +312,36 @@ periodic("planning question contracts", () => {
             },
             tmpPrefix: "parax-e2e-plan-eng-simplicity-",
         });
-        const checkoutBefore = checkoutStateSnapshot(ROOT);
         const asked: string[] = [];
         let result: AgentSdkResult | null = null;
         let failure: unknown;
         try {
-            const sectionPath = join(fx.root, "skills", "plan-eng-review", "sections", "review-sections.md");
-            const opts = {cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")}, encoding: "utf8" as const};
-            const absolutePlan = publishCasePlan(ROOT, fx.root, opts.env, productOutcome, "Normalize valid ISO dates using a focused test.");
+            const opts = {cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_PROJECT_SLUG: "", PARAX_STATE_ROOT: join(fx.root, ".parax")}, encoding: "utf8" as const};
+            const planRef = publishCasePlan(fx.root, fx.root, opts.env, productOutcome, "Normalize valid ISO dates using a focused test.");
             const cli = join(fx.root, "bin/parax-plan.ts");
-            const staged = execFileSync(process.execPath, [cli, "prepare-revision", absolutePlan], opts).match(/^PLAN_TEMP=(.+)$/m)![1]!;
+            const staged = execFileSync(process.execPath, [cli, "prepare-revision", planRef], opts).match(/^PLAN_TEMP=(.+)$/m)![1]!;
             execFileSync(process.execPath, [cli, "update-base", staged], {...opts, input: JSON.stringify({recommendedApproach: proposed})});
-            execFileSync(process.execPath, [cli, "publish-revision", absolutePlan, staged], opts);
-            const before = readStoredPlan(opts.env.PARAX_STATE_ROOT, absolutePlan).body;
+            execFileSync(process.execPath, [cli, "publish-revision", planRef, staged], opts);
+            const before = readStoredPlan(opts.env.PARAX_STATE_ROOT, planRef).body;
             const binary = resolveClaudeBinary();
             result = await runAgentSdkTest({
                 systemPrompt: {type: "preset", preset: "claude_code"},
                 userPrompt: [
                     "Automated focused skill-execution test. A human will accept the recommended simplification.",
                     `Read the generated plan-eng-review skill at ${fx.skillPath}.`,
-                    `Read the review section at ${sectionPath}.`,
-                    `Read the Plan at ${absolutePlan} and the existing helper at ${join(fx.root, "src", "date.ts")}.`,
+                    `The formal Plan reference is ${planRef}. Read the existing helper at ${join(fx.root, "src", "date.ts")}.`,
                     "Run only the initial revision preparation, strict read and Step 0 Scope Challenge. Use the existing repository helper as evidence.",
                     "Stop after the accepted base-scope change and its strict revision readback, before Section 1, implementation tasks or publication.",
                 ].join("\n"),
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
                 model: evalsModel(),
-                maxTurns: 20,
+                timeoutMs: 540_000,
+                maxTurns: 20, maxRetries: 0, responseIdleTimeoutMs: 60_000,
                 allowedTools: ["Read", "Bash"],
                 ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
                 env: {
-                    HOME: fx.root,
+                    HOME: fx.root, PARAX_PROJECT_SLUG: "",
                     PARAX_STATE_ROOT: join(fx.root, ".parax"),
                     PARAX_SESSION_KIND: "interactive",
                 },
@@ -350,9 +356,10 @@ periodic("planning question contracts", () => {
                         return passThroughNonAskUserQuestion(toolName, input);
                     }
                     asked.push(...questionTexts(input));
-                    const {questions} = input as unknown as AuqToolRecord;
+                    const questions = (input as unknown as AuqToolRecord).questions ?? [];
                     const answers = Object.fromEntries(questions.map((q) => {
-                        const reduce = q.options.find((o) => /reuse|reduc|simpl|formatDate|minim/i.test(o.label));
+                        const reduce = q.options.find(o => /\(recommended\)/i.test(o.label) &&
+                            /reuse|reduc|simpl|formatDate|minim/i.test(o.label) && !/\b(?:not|without|avoid)\s+(?:reus|reduc|simpl|minim|formatDate)/i.test(o.label));
                         expect(reduce).toBeDefined();
                         return [q.question, reduce!.label];
                     }));
@@ -367,13 +374,25 @@ periodic("planning question contracts", () => {
             expect(asked).toHaveLength(1);
             expect(asked[0]).toMatch(/formatDate/i);
             expect(asked[0]).toMatch(/date-format-kit|DateFormatterService/i);
-            expect(result.toolCalls.some((call) => call.tool === "WebSearch")).toBe(false);
+            expect(credentialBoundaryViolations(result, fx.root)).toEqual([]);
+            expect(successfulReads(result)).toEqual(expect.arrayContaining([fx.skillPath, join(fx.root, "src/date.ts")]));
+            expect(result.toolCalls.some(call => call.tool === "Read" && call.input.file_path === planRef)).toBe(false);
+            for (const call of result.toolCalls.filter(call => call.tool === "Bash")) {
+                for (const argv of commandInvocations(String(call.input.command))) {
+                    expect(["publish", "publish-revision", "replace-tasks"]).not.toContain(bunScriptArgs(argv, "parax-plan.ts")[0]);
+                    expect(["publish", "aggregate-staged"]).not.toContain(bunScriptArgs(argv, "parax-phase-tasks.ts")[0]);
+                }
+            }
             const calls = new Map<string, {tool: string; input: Record<string, unknown>; startedAfter: number}>();
             const operations: Array<{op: string; output: string; startedAfter: number; toolUseId: string}> = [];
             for (const event of result.events) {
                 if (event.type === "assistant" && !event.parent_tool_use_id) {
                     for (const block of event.message.content) {
                         if (block.type === "tool_use") {
+                            if (block.name === "Bash" && commandInvocations(String((block.input as {command: string}).command))
+                                .some(argv => bunScriptArgs(argv, "parax-plan.ts")[0] === "update-base")) {
+                                expect(operations.some(item => item.op === "answer")).toBe(true);
+                            }
                             calls.set(block.id, {tool: block.name, input: block.input as Record<string, unknown>,
                                 startedAfter: operations.length});
                         }
@@ -396,7 +415,7 @@ periodic("planning question contracts", () => {
                             const [op] = bunScriptArgs(argv, "parax-plan.ts");
                             if ((op === "update-base" && /^PLAN_BASE_UPDATED$/m.test(output)) ||
                                 (op === "prepare-revision" && /^PLAN_TEMP=.+$/m.test(output)) ||
-                                (op === "read-revision" && /^\{"planPath":/m.test(output)) || op === "replace-tasks" || op === "publish-revision") {
+                                (op === "read-revision" && /^\{"planPath":/m.test(output))) {
                                 operations.push({op, output, startedAfter: call.startedAfter, toolUseId: block.tool_use_id});
                             }
                         }
@@ -415,20 +434,20 @@ periodic("planning question contracts", () => {
                 .map((line) => JSON.parse(line)));
             const initialSnapshot = initial!.find((snapshot) => snapshot.planPath === temp);
             const finalSnapshot = final!.findLast((snapshot) => snapshot.planPath === temp);
+            expect(initialSnapshot).toBeDefined();
+            expect(finalSnapshot).toBeDefined();
             expect(initialSnapshot.planBase.sections.recommendedApproach).toBe(proposed);
             const changed = finalSnapshot.planBase.sections;
             expect(changed.recommendedApproach).not.toBe(proposed);
             expect(changed.recommendedApproach).toMatch(/formatDate/);
-            expect(changed.recommendedApproach).not.toMatch(/date-format-kit|DateFormatterService/i);
+            expect(changed.recommendedApproach).not.toMatch(/date-format-kit|Date(?:Formatter|Parser|Validation)Service/i);
             expect(changed.problemStatement).toBe(productOutcome);
-            expect(readStoredPlan(opts.env.PARAX_STATE_ROOT, absolutePlan).body).toBe(before);
+            expect(readStoredPlan(opts.env.PARAX_STATE_ROOT, planRef).body).toBe(before);
         } catch (error) {
             failure = error;
         } finally {
-            failure = captureFinalizationFailure(failure, () => {
-                expect(checkoutStateSnapshot(ROOT)).toEqual(checkoutBefore);
-                fx.cleanup();
-            });
+            failure = captureFinalizationFailure(failure, () => expect(checkoutStateSnapshot(ROOT)).toEqual(checkoutBefore));
+            failure = captureFinalizationFailure(failure, () => fx.cleanup());
             recordResult("plan-eng-review applies repository simplification", result, fx.logDir, failure);
         }
         if (failure !== undefined) {

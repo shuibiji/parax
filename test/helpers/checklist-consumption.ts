@@ -54,7 +54,10 @@ export const REVIEW_CHECKLIST_CASES: readonly ReviewChecklistCase[] = [
         checklist: "gap-sweep",
         defectPath: "src/backend/checkout.ts",
         relatedPaths: ["src/backend/fulfillment.ts"],
-        findingPatterns: [/integration|event|order\.paid|payment\.completed|fulfill|mismatch/i],
+        findingPatterns: [
+            /(?=.*order\.paid)(?=.*payment\.completed)(?=.*(?:mismatch|different|instead of|does not match|never match|(?:emit|publish|send).*(?:listen|subscrib|expect|consum)|(?:listen|subscrib|expect|consum).*(?:emit|publish|send)))/i,
+            /(?:event|checkout|fulfillment).*(?:mismatch|never (?:fires|starts|runs|triggers)|not (?:handled|received|triggered))|mismatch.*(?:event|checkout|fulfillment)/i,
+        ],
     },
 ];
 
@@ -129,7 +132,7 @@ function findingText(finding: Record<string, unknown>): string {
  * @param report 主会话报告
  */
 function mergedRows(report: string) {
-    const pattern = /^[ \t]*\[(CRITICAL|INFORMATIONAL|ADVISORY)\] \(confidence: (10|[1-9])\/10, checklist: ([\w-]+)\) (\S+?)(?::(\d+))?[ \t]+[—-][ \t]+([^\n]+)((?:\n(?![ \t]*\[)[ \t]+[^\n]*)*)/gm;
+    const pattern = /^[ \t]*\[(CRITICAL|INFORMATIONAL|ADVISORY)\] \(confidence: (10|[1-9])\/10, checklist: ([\w-]+)\) (\S+?)(?::(\d+))?[ \t]+[\u2014-][ \t]+([^\n]+)((?:\n(?![ \t]*\[)[ \t]+[^\n]*)*)/gm;
     return Array.from(report.matchAll(pattern), ([, severity, confidence, checklist, path, line, summary, detail]) => ({
         severity, confidence: Number(confidence), checklist, path, line, summary: summary!.trim(),
         confirmed: detail!.match(/MULTI-CHECKLIST CONFIRMED \(([^)]+)\)/)?.[1]?.split(/,\s*/) ?? [],
@@ -199,9 +202,12 @@ export function reviewChecklistFindings(result: SkillRunResult, fixtureRoot: str
     const parentCalls = mainSessionCalls(result);
     const gap = checklist === "gap-sweep";
     const material = gap ? path : readFileSync(path, "utf8").trimEnd();
-    const dispatch = parentCalls.find((call) => {
-        if (call.tool !== "Agent" || call.resultStatus !== "success" || !call.toolUseId ||
-            typeof call.input.prompt !== "string" || !call.input.prompt.includes(material)) {
+    const candidates = parentCalls.filter(call => call.tool === "Agent" && String(call.input.prompt).includes(material));
+    if (gap && (candidates.length !== 1 || candidates[0]!.input.run_in_background !== false)) {
+        return undefined;
+    }
+    const dispatch = candidates.find((call) => {
+        if (call.resultStatus !== "success" || !call.toolUseId) {
             return false;
         }
         if (gap) {

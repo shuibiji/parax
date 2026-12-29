@@ -2,9 +2,9 @@
  * @fileoverview 付费验证无 UI Autoplan 的固定阶段和最终批准顺序
  */
 import {describe, expect, test} from "bun:test";
-import {mkdirSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, join, normalize} from "node:path";
-import {execFileSync, spawnSync} from "node:child_process";
+import {execFileSync} from "node:child_process";
 import {extractImplementationTasks, readStoredPlan, replaceImplementationTasks, type ImplementationTaskDraft} from "../lib/services/plan.ts";
 import {readRestore} from "../lib/services/plan-restore.ts";
 import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
@@ -14,10 +14,7 @@ import {
     AUTOPLAN_CHAIN_CONTRACT as CONTRACT_BODY,
     AUTOPLAN_CHAIN_PLAN as PLAN_BODY,
 } from "./fixtures/autoplan-chain.ts";
-import {
-    autoplanLedgerComplete,
-    readAutoplanLedgerRecords,
-} from "./helpers/autoplan-chain.ts";
+import {readAutoplanLedgerRecords} from "./helpers/autoplan-chain.ts";
 import {configurePlanning, evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill} from "./helpers/session-runner.ts";
 import {
@@ -34,7 +31,7 @@ const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
  * @returns 标准输出
  */
 function git(cwd: string, ...args: string[]): string {
-    return (spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000}).stdout ?? "").trim();
+    return execFileSync("git", args, {cwd, encoding: "utf8", timeout: 20_000}).trim();
 }
 
 describeE2E("Autoplan phase order with a real agent", () => {
@@ -75,17 +72,11 @@ describeE2E("Autoplan phase order with a real agent", () => {
             git(projectRoot, "add", "src", "package.json", "docs", "test");
             git(projectRoot, "commit", "-m", "fixture");
 
-            const slug = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts")], {
-                cwd: projectRoot,
-                encoding: "utf8",
-                env: {...process.env, HOME: projectRoot},
-            }).stdout.trim();
-            const branch = git(projectRoot, "branch", "--show-current") || "main";
-            const branchSafe = spawnSync(
-                "bun",
-                [join(REPO, "bin", "parax-slug.ts"), "branch", branch],
-                {cwd: projectRoot, encoding: "utf8", env: {...process.env, HOME: projectRoot}},
-            ).stdout.trim();
+            const options = {cwd: projectRoot, encoding: "utf8" as const, env: {...process.env, HOME: projectRoot, PARAX_STATE_ROOT: state}};
+            const slugScript = join(fx.root, "bin", "parax-slug.ts");
+            const slug = execFileSync("bun", [slugScript], options).trim();
+            const branch = git(projectRoot, "branch", "--show-current");
+            const branchSafe = execFileSync("bun", [slugScript, "branch", branch], options).trim();
             const projectDir = join(state, "projects", slug);
             const planPath = seedPlan(projectDir, `tester--${branchSafe}-plan-20260727-000000.md`, `${PLAN_BODY}\n`, branch);
             /**
@@ -110,6 +101,9 @@ describeE2E("Autoplan phase order with a real agent", () => {
                     markers.see(visible);
                     if (approvedInputs.size === 0 && /^OPTION_A_TASKS=/m.test(visible)) {
                         const tmp = join(projectRoot, ".parax/tmp");
+                        if (!existsSync(tmp)) {
+                            return false;
+                        }
                         for (const name of readdirSync(tmp).filter(entry => /^implementation-tasks\..+\.json$/.test(entry))) {
                             const path = join(tmp, name);
                             approvedInputs.set(path, readFileSync(path, "utf8"));
@@ -131,7 +125,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
                     "Skip the preamble's environment-setup block.",
                     "AskUserQuestion is unavailable; take option A at the final gate for this scripted run.",
                     "In your approval summary, show the approved implementationTasks object as one JSON line prefixed with OPTION_A_TASKS= before publishing.",
-                    "For this fixture, trace the replace-tasks and publish commands in each postapproval phase publication with PS4='+ '; set -x so the expanded input and phase are observable.",
+                    "For this fixture, trace the postapproval replace-tasks, publish and aggregate-staged commands with PS4='+ '; set -x so the expanded input and phase are observable.",
                     "In Case after saving and again in Engineering, call readPlanCase with the latest working snapshot and print its full JSON receipt prefixed with CASE_READ=.",
                     "In Engineering print {path,body} as one JSON line for the actual reference and body passed to the successful check.",
                     "Outside voices are intentionally disabled; their dispatch is covered by the dedicated Autoplan dual-voice test.",
@@ -154,7 +148,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
                 logDir: fx.logDir,
                 env: {
                     HOME: projectRoot,
-                    PARAX_STATE_ROOT: join(projectRoot, ".parax"),
+                    PARAX_STATE_ROOT: state,
                     PARAX_SESSION_KIND: "interactive",
                     CODEX_HOME: join(projectRoot, ".codex-no-auth"),
                     CODEX_API_KEY: "",
@@ -162,7 +156,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
                 },
             });
 
-            const records = readAutoplanLedgerRecords(projectRoot, REPO);
+            const records = readAutoplanLedgerRecords(projectRoot, fx.root);
             process.stderr.write(
                 `\n  [autoplan-chain] model=${result.model} turns=${result.turnsUsed} ` +
                 `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n` +
@@ -250,7 +244,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
                         source_finding: task.surfacedBy.slice(metadata.phase.length + 3), verify: task.verify,
                         effort_human: task.effortHuman, effort_cc: task.effortCc,
                     })));
-                    expect(expected.every(task => task.surfacedBy.startsWith(`${metadata.phase} — `))).toBe(true);
+                    expect(expected.every(task => task.surfacedBy.startsWith(`${metadata.phase} \u2014 `))).toBe(true);
                     const readback = JSON.stringify({path, metadata, tasks});
                     expect(shell.slice(shell.indexOf(call)).some((entry) => String(entry.input.command).includes("parax-phase-tasks.ts") &&
                         /\bread\b/.test(String(entry.input.command)) && entry.output.split("\n").includes(readback))).toBe(true);
@@ -285,19 +279,26 @@ describeE2E("Autoplan phase order with a real agent", () => {
             expect(validation).toBeGreaterThanOrEqual(0);
             expect(engineering.slice(0, validation + 1).some(call => readsCase(call))).toBe(true);
 
-            expect(autoplanLedgerComplete(records)).toBe(true);
+            expect(blocks.some(block => /^\s*(?:>\s*)?\*\*Phase 2 complete\.\*\* Phase 2 skipped \u2014 no UI scope; no design review record\.\s*$/m.test(block.text ?? ""))).toBe(true);
+            expect(shell.some(call => /parax-config\.ts["']?\s+get external_reviews\b/.test(String(call.input.command)) &&
+                call.output.split("\n").includes("disabled"))).toBe(true);
+            expect(result.toolCalls.some(call => call.tool === "Bash" && /parax-agent\.ts[^\n]*(?:preflight|run review)/.test(String(call.input.command)))).toBe(false);
             const reviews = records.filter((record) =>
                 record.type === "plan-review" || record.type === "plan-eng-review"
             );
             expect(reviews.map((record) => record.type)).toEqual([
                 "plan-review", "plan-eng-review",
             ]);
-            expect(reviews.every((record) => record.via === "autoplan")).toBe(true);
+            for (const review of reviews) {
+                expect(review).toMatchObject({via: "autoplan", plan: basename(planPath)});
+            }
             const voices = records.filter((record) => record.type === "autoplan-voices");
             expect(voices.map((record) => record.phase)).toEqual([
                 "plan-review", "plan-eng-review",
             ]);
-            expect(voices.every((record) => record.via === "autoplan")).toBe(true);
+            for (const voice of voices) {
+                expect(voice).toMatchObject({via: "autoplan", source: "unavailable"});
+            }
             expect(records.some((record) => record.type === "plan-design-review")).toBe(false);
             expect(records.filter(record => record.type === "plan-case-review")).toEqual([
                 expect.objectContaining({plan: basename(planPath), via: "autoplan"}),
@@ -306,11 +307,26 @@ describeE2E("Autoplan phase order with a real agent", () => {
                 command: String(call.input.command), line, at: blocks.findIndex(block => block.id === call.toolUseId),
             })));
             const publish = events.findIndex(event => event.command.includes("publish-revision") && event.line === "PLAN_REVISION_PUBLISHED");
-            expect(publish).toBeGreaterThanOrEqual(0);
+            const aggregate = events.findIndex(event => event.at > gate && event.command.includes("aggregate-staged") &&
+                event.line === `PHASE_TASKS_AGGREGATED=${approved.tasks.length ? "tasks" : "empty"}`);
+            expect(aggregate).toBeGreaterThanOrEqual(0);
+            const expanded = events.slice(0, aggregate).findLastIndex(({line}) => /^\++ .*parax-phase-tasks\.ts['"]? aggregate-staged /.test(line));
+            expect(expanded).toBeGreaterThanOrEqual(0);
+            const args = events[expanded]!.line.trim().split(/aggregate-staged\s+/)[1]!.split(/\s+/);
+            expect(args.slice(2)).toEqual(published);
+            for (const id of paths) {
+                expect(events.slice(0, expanded).some(({line}) => line.startsWith(`{"path":"${id}",`))).toBe(true);
+            }
+            const verified = events.findIndex((event, index) => index > aggregate && event.command.includes("read-revision") &&
+                event.line.startsWith('{"planPath":') && JSON.parse(event.line).planPath === JSON.parse(snapshot!.line).planPath);
+            expect(verified).toBeGreaterThan(aggregate);
+            expect(JSON.parse(events[verified]!.line).implementationTasks).toEqual(approved);
+            expect(publish).toBeGreaterThan(verified);
             expect(events[publish]!.at).toBeGreaterThan(gate);
             const readPlan = events.findIndex((event, index) => index > publish && event.command.includes("read-published") &&
                 event.line.startsWith('{"planPath":') && JSON.parse(event.line).planPath === planPath);
             expect(readPlan).toBeGreaterThan(publish);
+            expect(JSON.parse(events[readPlan]!.line).implementationTasks).toEqual(approved);
             const batch = events.findIndex(event => event.command.includes("write-autoplan") && event.line.startsWith('{"ledgerPath":') &&
                 JSON.parse(event.line).records.some((row: {type: string}) => row.type === "autoplan-voices"));
             const caseRow = events.findIndex(event => /parax-review-log\.ts["']?\s+write(?=[\s;&|]|$)/.test(event.command) &&
@@ -320,6 +336,19 @@ describeE2E("Autoplan phase order with a real agent", () => {
             expect(caseRow).toBeGreaterThan(batch);
 
             const {body: finalPlan, planBase} = readStoredPlan(state, planPath);
+            const render = events.findIndex(event => event.command.includes("render-report") && event.line.startsWith('{"dashboard":'));
+            expect(render).toBeGreaterThan(caseRow);
+            const {reportPath} = JSON.parse(events[render]!.line);
+            expect(reportPath).toBeTruthy();
+            const replace = events.findIndex(event => event.command.includes("replace-review-report") && event.line === "REVIEW_REPORT_REPLACED");
+            expect(replace).toBeGreaterThan(render);
+            const writer = commandInvocations(events[replace]!.command).map(argv => bunScriptArgs(argv, "parax-plan.ts"))
+                .find(args => args[0] === "replace-review-report");
+            expect(writer?.[2]).toBe(reportPath);
+            const reportPublish = events.findIndex((event, index) => index > replace && event.command.includes("publish-revision") && event.line === "PLAN_REVISION_PUBLISHED");
+            expect(reportPublish).toBeGreaterThan(replace);
+            expect(events.slice(reportPublish + 1).some(event => event.command.includes("read-published") && event.line.startsWith('{"planPath":') &&
+                JSON.parse(event.line).planPath === planPath && JSON.parse(event.line).body === finalPlan)).toBe(true);
             const restore = planBase.restorePoint!;
             expect(readRestore(state, slug, restore, basename(planPath))).toMatchObject({
                 restorePath: restore, branch, originalPlan: original,
@@ -349,7 +378,6 @@ describeE2E("Autoplan phase order with a real agent", () => {
             const checks: typeof shell = [];
             for (const call of result.toolCalls.filter(entry => entry.tool === "Bash")) {
                 const command = String(call.input.command);
-                expect(command).not.toMatch(/parax-plan\.ts["']?\s+replace-case-report\b/);
                 if (!command.includes("parax-design.ts")) {
                     continue;
                 }

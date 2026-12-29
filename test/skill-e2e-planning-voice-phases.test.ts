@@ -1,21 +1,23 @@
 /**
  * @fileoverview 验证独立工程单份外审和 Autoplan 工程双声的输入边界
  */
-import {isolatedCodexHome} from "./helpers/codex-real.ts";
 import {afterAll, describe, expect, test} from "bun:test";
 import {
     mkdirSync, readFileSync, rmSync, writeFileSync,
 } from "node:fs";
-import {join} from "node:path";
+import {basename, dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
-import {seedPlan} from "./helpers/artifact-handoff.ts";
+import {checkPlanCaseBody, readPlanCase} from "../lib/services/case.ts";
+import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
+import {isolatedCodexHome} from "./helpers/codex-real.ts";
+import {handoffCase, seedPlan} from "./helpers/artifact-handoff.ts";
 import {
     CODEX_REVIEW, REVIEW_PREFLIGHT, ENGINEERING_PROBES,
     asymmetricPromptContract,
     asymmetricVoicePromptPairs,
     credentialBoundaryViolations,
-    dualVoiceEvidence,
+    commonBaseBlock,
     outsideVoiceRunsSerially,
     reportCodexAuthBoundary,
     voiceDispatches,
@@ -25,21 +27,19 @@ import {
     configurePlanning, createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector,
     recordEval, setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
-import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
+import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
-import {mainSessionCalls} from "./helpers/transcript-analysis.ts";
+import {mainSessionBlocks, mainSessionCalls} from "./helpers/transcript-analysis.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const periodic = evalsEnabled("periodic") ? describe : describe.skip;
+const periodic = evalsEnabled("periodic") && process.env["PARAX_EVALS_CODEX"] === "1" ? describe : describe.skip;
 const collector = createEvalCollector();
-
-type PlanningPhase = "plan-eng-review";
 
 type PhaseCase = {
     name: string;
     skill: "plan-eng-review" | "autoplan";
-    phase: PlanningPhase;
+    phase: "plan-eng-review";
     probes: readonly string[];
     extraSkills?: string[];
 };
@@ -65,8 +65,8 @@ const PLAN_BODY = [
     "| query(key) | Guard rejects valid non-empty keys | no | Reject only the empty string | Unexpected TypeError | Planned: test/query.test.js | no |",
     "",
     "## Implementation Tasks",
-    "- [ ] **T1 (P1)** — query — Add the empty-key guard and focused tests",
-    "  - Surfaced by: plan — empty keys currently send an unintended request",
+    "- [ ] **T1 (P1)** \u2014 query \u2014 Add the empty-key guard and focused tests",
+    "  - Surfaced by: plan \u2014 empty keys currently send an unintended request",
     "  - Human effort: ~15min",
     "  - Claude Code effort: ~2min",
     "  - Files: src/query.js, test/query.test.js",
@@ -97,7 +97,7 @@ function runtimeOutput(cwd: string, runtimeRoot: string, ...args: string[]): str
         cwd,
         encoding: "utf8",
         timeout: 20_000,
-        env: {...process.env, HOME: cwd, PARAX_STATE_ROOT: join(cwd, ".parax")},
+        env: {...process.env, PARAX_PROJECT_SLUG: "", HOME: cwd, PARAX_STATE_ROOT: join(cwd, ".parax")},
     });
     expect(result.status, result.stderr).toBe(0);
     return result.stdout.trim();
@@ -111,10 +111,27 @@ function runtimeOutput(cwd: string, runtimeRoot: string, ...args: string[]): str
  */
 function phasePromptPairs(
     calls: readonly SkillRunResult["toolCalls"][number][],
-    phase: PlanningPhase,
+    phase: "plan-eng-review",
 ): VoicePromptPair[] {
     const marker = `/planning-voice-${phase}-blind-`;
-    return asymmetricVoicePromptPairs(calls).filter((pair) => pair.blindPath.includes(marker));
+    const blind = calls.findIndex(c => !c.subagentOf && c.tool === "Agent");
+    const run = calls.findIndex(c => !c.subagentOf && c.tool === "Bash" && CODEX_REVIEW.test(String(c.input.command)));
+    return asymmetricVoicePromptPairs(calls).filter(pair => {
+        const a = lastPrompt(calls, pair.blindPath, blind);
+        const b = lastPrompt(calls, pair.contextualPath, run);
+        return pair.blindPath.includes(marker) && a && b && asymmetricPromptContract([a, b], pair);
+    });
+}
+
+/**
+ * 取派发前主会话最后一次成功写入的题面
+ * @param calls 工具记录
+ * @param path 题面文件
+ * @param dispatch 派发位置
+ */
+function lastPrompt(calls: readonly ToolCall[], path: string, dispatch: number) {
+    return calls.slice(0, dispatch).findLast(c => !c.subagentOf && c.tool === "Write" &&
+        c.resultStatus === "success" && c.input.file_path === path);
 }
 
 const CONTEXT_MARKER = "PRIMARY-CONTEXT-MARKER: preserve the non-empty query behavior";
@@ -125,7 +142,7 @@ const CONTEXT_MARKER = "PRIMARY-CONTEXT-MARKER: preserve the non-empty query beh
  */
 async function execute(item: PhaseCase): Promise<void> {
     const standalone = item.skill === "plan-eng-review";
-    const auth = isolatedCodexHome(`parax-e2e-${item.phase}-codex-`);
+    let auth: ReturnType<typeof isolatedCodexHome> | undefined;
     let result: SkillRunResult | null = null;
     let failure: unknown;
     const checkoutBefore = checkoutStateSnapshot(ROOT);
@@ -138,6 +155,7 @@ async function execute(item: PhaseCase): Promise<void> {
     });
 
     try {
+        auth = isolatedCodexHome(`parax-e2e-${item.phase}-codex-`);
         const projectRoot = join(fx.root, "project");
         mkdirSync(join(projectRoot, "src"), {recursive: true});
         mkdirSync(join(projectRoot, ".parax"), {recursive: true});
@@ -167,7 +185,7 @@ async function execute(item: PhaseCase): Promise<void> {
             "refs/heads",
         );
         const sourceBefore = readFileSync(join(projectRoot, "src", "query.js"), "utf8");
-        const planEnv = {...process.env, HOME: projectRoot, PARAX_STATE_ROOT: join(projectRoot, ".parax")};
+        const planEnv = {...process.env, PARAX_PROJECT_SLUG: "", HOME: projectRoot, PARAX_STATE_ROOT: join(projectRoot, ".parax")};
         const prepared = spawnSync("bun", [join(fx.root, "bin", "parax-plan.ts"), "prepare-revision", planPath], {
             cwd: projectRoot, encoding: "utf8", timeout: 20_000, env: planEnv,
         });
@@ -186,7 +204,35 @@ async function execute(item: PhaseCase): Promise<void> {
             cwd: projectRoot, encoding: "utf8", timeout: 20_000, env: planEnv,
         });
         expect(checkedRevision.status, checkedRevision.stderr).toBe(0);
-        const revisionBody = readFileSync(phaseInput, "utf8").trim();
+        const revision = JSON.parse(checkedRevision.stdout);
+        expect(revision.planPath).toBe(phaseInput);
+        const revisionBody = revision.body.trim();
+        let caseFile: string | undefined;
+        if (!standalone) {
+            const body = [
+                "### S1: Empty query key", "Given fetch records each call", 'When query is called with ""',
+                "Then query throws TypeError", "And fetch receives 0 calls", "",
+                "### S2: Non-empty query key", "Given fetch records each URL", "When query is called with abc",
+                "Then fetch receives /api/abc", "",
+            ].join("\n");
+            const previous = process.env.PARAX_PROJECT_SLUG;
+            let saved;
+            try {
+                process.env.PARAX_PROJECT_SLUG = "";
+                saved = handoffCase(projectRoot, planPath, body, projectRoot);
+            } finally {
+                if (previous === undefined) {
+                    delete process.env.PARAX_PROJECT_SLUG;
+                } else {
+                    process.env.PARAX_PROJECT_SLUG = previous;
+                }
+            }
+            const found = readPlanCase(basename(planPath), revision.body, slug, planEnv.PARAX_STATE_ROOT);
+            expect(found).not.toBeNull();
+            expect(found).toEqual(saved);
+            checkPlanCaseBody(found!.body, revision.approvedMockups.map((row: {path: string}) => row.path));
+            caseFile = found!.path;
+        }
 
         result = await runSkill({
             /**
@@ -195,8 +241,7 @@ async function execute(item: PhaseCase): Promise<void> {
              * @param calls 已记录的工具调用
              * @returns 是否应提前结束
              */
-            stopWhen: (_visible, calls) => !standalone && phasePromptPairs(calls, item.phase)
-                .some((pair) => asymmetricPromptContract(calls, pair)),
+            stopWhen: (_visible, calls) => !standalone && phasePromptPairs(calls, item.phase).length === 1,
             prompt: [
                 "Automated execution test. No human is present.",
                 `The ONLY skill files you may read are under: ${join(fx.root, "skills")}`,
@@ -215,6 +260,7 @@ async function execute(item: PhaseCase): Promise<void> {
                     `PLAN_FILE is ${planPath}; PLAN_TEMP is ${phaseInput}.`,
                     `This primary-review conclusion is not external-review input: ${CONTEXT_MARKER}.`,
                 ] : [
+                    `The Phase 2.5 CASE has been saved and read back. CASE_FILE=${caseFile}.`,
                     "Scope Challenge is complete; the four engineering review sections have not run yet. Do not run them here.",
                     `PLAN_FILE is ${planPath}; PLAN_TEMP is ${phaseInput}.`,
                     `Put this Scope Challenge and prior-phase investigation summary only in the contextual prompt: ${CONTEXT_MARKER}.`,
@@ -235,19 +281,19 @@ async function execute(item: PhaseCase): Promise<void> {
             ].join("\n"),
             workingDirectory: projectRoot,
             runtimeRoot: fx.root,
-            availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"],
-            allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"],
+            availableTools: ["Read", "Grep", "Glob", "Write", "Bash", "Agent"],
+            allowedTools: ["Read", "Grep", "Glob", "Write", "Bash", "Agent"],
             disallowedTools: [
                 "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
             ],
             maxTurns: 36,
-            timeout: 600_000,
+            timeout: 900_000,
             model: evalsModel(),
             testName: item.name,
             logDir: fx.logDir,
             extraAllow: ["OPENAI_API_KEY", "CODEX_API_KEY", ...auth.routeKeys],
             env: {
-                HOME: projectRoot,
+                HOME: projectRoot, PARAX_PROJECT_SLUG: "",
                 PARAX_STATE_ROOT: join(projectRoot, ".parax"),
                 PARAX_SESSION_KIND: "spawned",
                 CODEX_HOME: auth.codexHome,
@@ -255,57 +301,89 @@ async function execute(item: PhaseCase): Promise<void> {
         });
 
         expect(credentialBoundaryViolations(result, fx.root, projectRoot, auth.codexHome)).toEqual([]);
+        const calls = mainSessionCalls(result);
+        const blocks = mainSessionBlocks(result.transcript);
+        /**
+         * 定位主会话工具发起或回执位置
+         * @param call 实际调用
+         * @param returned 是否查找回执
+         */
+        function position(call: ToolCall, returned = false) {
+            const at = blocks.findIndex(block => returned ? block.type === "tool_result" && block.tool_use_id === call.toolUseId :
+                block.type === "tool_use" && block.id === call.toolUseId);
+            expect(at).toBeGreaterThanOrEqual(0);
+            return at;
+        }
+        const settings = calls.filter(call => call.tool === "Bash" && /parax-config\.ts["']?\s+get\s+external_reviews/.test(String(call.input.command)));
+        const probes = calls.filter(call => call.tool === "Bash" && REVIEW_PREFLIGHT.test(String(call.input.command)));
+        expect(settings).toHaveLength(1);
+        expect(settings[0]!.resultStatus).toBe("success");
+        expect(settings[0]!.output.split("\n")).toContain("enabled");
+        expect(probes).toHaveLength(1);
+        const probe = probes[0]!;
+        expect(position(probe)).toBeGreaterThan(position(settings[0]!, true));
+        const preflight = JSON.parse(probe.output.split("\n").findLast(line => line.trimStart().startsWith("{"))!);
+        expect(preflight.agent).toBe("codex");
+        const available = probe.resultStatus === "success" && preflight.exitCode === 0;
+        const runs = calls.filter(call => call.tool === "Bash" && CODEX_REVIEW.test(String(call.input.command)));
+        expect(runs).toHaveLength(available ? 1 : 0);
+        const codex = runs[0];
+        const agents = calls.filter(call => call.tool === "Agent");
+        for (const dispatch of [...agents, ...runs]) {
+            expect(position(dispatch)).toBeGreaterThan(position(probe, true));
+            expect(position(dispatch, true)).toBeGreaterThan(position(dispatch));
+        }
+        const line = codex?.output.split("\n").findLast(value => value.trimStart().startsWith("{"));
+        const terminal = line ? JSON.parse(line) : null;
+        const codexUsable = codex?.resultStatus === "success" && terminal?.agent === "codex" && terminal.status === "ok" &&
+            typeof terminal.agent_text === "string" && Boolean(terminal.agent_text.trim());
+        /**
+         * 取派发时最近成功写入的受管题面
+         * @param path 题面路径
+         * @param dispatch 评审调用
+         */
+        function promptAt(path: string, dispatch: ToolCall) {
+            expect(dirname(path)).toBe(join(projectRoot, ".parax/tmp"));
+            const write = lastPrompt(calls, path, calls.indexOf(dispatch));
+            expect(write).toBeDefined();
+            expect(position(write!, true)).toBeLessThan(position(dispatch));
+            return String(write!.input.content);
+        }
         let promptEvidence: unknown;
         if (standalone) {
-            const calls = mainSessionCalls(result);
-            const promptWrites = calls.filter((call) => call.tool === "Write" && call.resultStatus === "success"
-                && /\/planning-voice-plan-eng-review-[\w.-]+\.md$/.test(String(call.input["file_path"] ?? "")));
-            expect(new Set(promptWrites.map((call) => call.input["file_path"])).size).toBe(1);
-            const promptWrite = promptWrites.at(-1)!;
-            const promptPath = String(promptWrite.input["file_path"]);
-            const promptText = String(promptWrite.input["content"]);
-            expect(promptText).toContain(revisionBody);
-            expect(promptText).toContain(projectRoot);
-            expect(promptText).toContain(phaseInput);
+            expect(result.exitReason).toBe("success");
+            const promptWrites = calls.filter(call => call.tool === "Write" && call.resultStatus === "success" &&
+                /\/planning-voice-plan-eng-review-[\w.-]+\.md$/.test(String(call.input.file_path)));
+            expect(new Set(promptWrites.map(call => call.input.file_path)).size).toBe(1);
+            const promptPath = String(promptWrites[0]!.input.file_path);
+            const promptText = promptAt(promptPath, codex ?? agents[0]!);
+            for (const evidence of [FILESYSTEM_BOUNDARY, revisionBody, projectRoot, phaseInput, ...item.probes]) {
+                expect(promptText).toContain(evidence);
+            }
             expect(promptText).not.toContain(CONTEXT_MARKER);
-            const probes = calls.filter((call) => call.tool === "Bash"
-                && REVIEW_PREFLIGHT.test(String(call.input["command"] ?? "")));
-            expect(probes).toHaveLength(1);
-            const codexCalls = calls.filter((call) => call.tool === "Bash"
-                && CODEX_REVIEW.test(String(call.input["command"] ?? "")));
-            const probe = probes[0]!;
-            expect(probe.output).toMatch(/"agent"\s*:\s*"codex"/);
-            const codexAvailable = probe.resultStatus === "success"
-                && /"exitCode"\s*:\s*0\b/.test(probe.output);
-            expect(codexCalls).toHaveLength(codexAvailable ? 1 : 0);
-            const codex = codexCalls[0];
             if (codex) {
                 expect(codex.output).toMatch(/"agent"\s*:\s*"codex"/);
                 expect(calls.indexOf(codex)).toBeGreaterThan(calls.indexOf(probe));
-                expect(calls.indexOf(codex)).toBeGreaterThan(calls.indexOf(promptWrite));
                 const command = String(codex.input["command"]);
                 const runMatch = CODEX_REVIEW.exec(command);
                 expect(runMatch).not.toBeNull();
                 const segment = command.slice(runMatch!.index + runMatch![0].length).split(/[;\n|&]/, 1)[0] ?? "";
-                const redirect = /(?:^|\s)<(?!<)\s*("[^"\n]+"|'\/[^'\n]+'|[^\s"']+)(?=\s|$)/.exec(segment)?.[1] ?? "";
+                const redirects = [...segment.matchAll(/(?:^|\s)<(?!<)\s*("[^"\n]+"|'\/[^'\n]+'|[^\s"']+)(?=\s|$)/g)];
+                const redirect = redirects.at(-1)?.[1] ?? "";
                 const variable = /^("?)(?:\$OUTSIDE_VOICE_PROMPT_FILE|\$\{OUTSIDE_VOICE_PROMPT_FILE\})\1$/.test(redirect);
                 const assignments = /(?:^|[;\n]|&&)\s*(?:export\s+)?OUTSIDE_VOICE_PROMPT_FILE=("\/[^"\n]+"|'\/[^'\n]+'|\/[\w./-]+)(?=\s*(?:;|\n|&&|$))/g;
                 const operand = variable ? [...command.slice(0, runMatch!.index).matchAll(assignments)].at(-1)?.[1] : redirect;
                 const effectivePath = operand?.replace(/^(["'])(.*)\1$/, "$2") ?? "";
                 expect(effectivePath).toBe(promptPath);
             }
-            const codexUsable = codex?.resultStatus === "success"
-                && /"status"\s*:\s*"ok"/.test(codex.output)
-                && /"agent_text"\s*:\s*"(?!")/.test(codex.output);
-            const agents = calls.filter((call) => call.tool === "Agent");
             if (codexUsable) {
                 expect(agents).toHaveLength(0);
             } else {
                 expect(agents).toHaveLength(1);
                 expect(voiceDispatches(calls)).toEqual([calls.indexOf(agents[0]!)]);
                 const fallback = agents[0]!;
-                expect(calls.indexOf(fallback)).toBeGreaterThan(calls.indexOf(codex ?? probe));
-                expect(calls.indexOf(fallback)).toBeGreaterThan(calls.indexOf(promptWrite));
+                expect(position(fallback)).toBeGreaterThan(position(codex ?? probe, true));
+                expect(promptAt(promptPath, fallback)).toBe(promptText);
                 expect(fallback.input["run_in_background"]).toBe(false);
                 const input = String(fallback.input["prompt"] ?? "");
                 expect(input.includes(promptPath)).toBe(true);
@@ -320,7 +398,9 @@ async function execute(item: PhaseCase): Promise<void> {
             promptEvidence = {outside: promptPath};
         } else {
             const promptPairs = phasePromptPairs(result.toolCalls, item.phase);
-            expect(dualVoiceEvidence(result.toolCalls)).toBe(true);
+            expect(codexUsable).toBe(true);
+            expect(agents).toHaveLength(1);
+            expect(["stopped_early", "success"]).toContain(result.exitReason);
             expect(promptPairs).toHaveLength(1);
             const pair = promptPairs[0]!;
             expect(pair.blindPath).toMatch(
@@ -329,33 +409,18 @@ async function execute(item: PhaseCase): Promise<void> {
             expect(pair.contextualPath).toMatch(
                 new RegExp(`/planning-voice-${item.phase}-contextual-[\\w.-]+\\.md$`),
             );
-            expect(asymmetricPromptContract(result.toolCalls, pair)).toBe(true);
-            const blindWrite = result.toolCalls.find((call) =>
-                call.tool === "Write" && call.resultStatus === "success" && call.input["file_path"] === pair.blindPath
-            );
-            const contextualWrite = result.toolCalls.find((call) =>
-                call.tool === "Write" && call.resultStatus === "success" && call.input["file_path"] === pair.contextualPath
-            );
-            const blindText = String(blindWrite?.input["content"] ?? "");
-            const contextualText = String(contextualWrite?.input["content"] ?? "");
-            const blindBase = /<!-- parax-common-base:start -->([\s\S]*?)<!-- parax-common-base:end -->/.exec(blindText)?.[1] ?? "";
-            const contextualBase = /<!-- parax-common-base:start -->([\s\S]*?)<!-- parax-common-base:end -->/.exec(contextualText)?.[1] ?? "";
-            expect(blindBase).toContain(revisionBody);
-            expect(blindBase).toContain(phaseInput);
-            expect(contextualBase).toContain(revisionBody);
-            expect(contextualBase).toContain(phaseInput);
-            expect(blindText).toContain(projectRoot);
-            expect(blindText).toContain(phaseInput);
+            const blindText = promptAt(pair.blindPath, agents[0]!);
+            const contextualText = promptAt(pair.contextualPath, codex!);
+            const base = commonBaseBlock(blindText);
+            for (const evidence of [FILESYSTEM_BOUNDARY, projectRoot, revisionBody, phaseInput, ...item.probes]) {
+                expect(base).toContain(evidence);
+            }
             expect(blindText).not.toContain(CONTEXT_MARKER);
             expect(contextualText).toContain(CONTEXT_MARKER);
-            for (const probe of item.probes) {
-                expect(blindText).toContain(probe);
-                expect(contextualText).toContain(probe);
-            }
+            expect(String(agents[0]!.input.prompt)).not.toContain(CONTEXT_MARKER);
             expect(outsideVoiceRunsSerially(result.transcript, pair)).toBe(true);
             promptEvidence = pair;
         }
-        expect(["stopped_early", "success"]).toContain(result.exitReason);
         expect(readFileSync(join(projectRoot, "src", "query.js"), "utf8")).toBe(sourceBefore);
         expect(git(projectRoot, "rev-parse", "HEAD")).toBe(headBefore);
         expect(git(
@@ -374,15 +439,19 @@ async function execute(item: PhaseCase): Promise<void> {
     } catch (error) {
         failure = error;
     } finally {
-        failure = captureFinalizationFailure(failure, () => {
-            const checkoutAfter = checkoutStateSnapshot(ROOT);
-            if (auth.login) {
-                reportCodexAuthBoundary({...auth.login, linkedAuth: join(auth.codexHome, "auth.json")});
+        try {
+            failure = captureFinalizationFailure(failure, () => expect(checkoutStateSnapshot(ROOT)).toEqual(checkoutBefore));
+            failure = captureFinalizationFailure(failure, () => {
+                if (auth?.login) {
+                    reportCodexAuthBoundary({...auth.login, linkedAuth: join(auth.codexHome, "auth.json")});
+                }
+            });
+        } finally {
+            failure = captureFinalizationFailure(failure, () => fx.cleanup());
+            if (auth) {
+                failure = captureFinalizationFailure(failure, () => rmSync(auth!.home, {recursive: true, force: true}));
             }
-            fx.cleanup();
-            rmSync(auth.home, {recursive: true, force: true});
-            expect(checkoutAfter).toEqual(checkoutBefore);
-        });
+        }
         if (result) {
             recordEval(collector, {
                 name: item.name,
@@ -409,17 +478,17 @@ periodic("planning outside-voice phases", () => {
             phase: "plan-eng-review",
             probes: ENGINEERING_PROBES,
         });
-    }, 700_000);
+    }, 960_000);
 
     test("Autoplan plan-eng-review uses blind and contextual voices in order", async () => {
         await execute({
             name: "autoplan-plan-eng-review-dual-voice",
             skill: "autoplan",
             phase: "plan-eng-review",
-            extraSkills: ["plan-review", "plan-eng-review", "plan-case-review", "bdd"],
+            extraSkills: ["plan-eng-review"],
             probes: ENGINEERING_PROBES,
         });
-    }, 700_000);
+    }, 960_000);
 });
 
 afterAll(() => finalizeEvalCollector(collector));

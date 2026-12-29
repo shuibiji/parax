@@ -5,6 +5,7 @@ import {extractPlanBase, readStoredPlan} from "../../lib/services/plan.ts";
 import {bunScriptArgs, commandInvocations} from "./command-file-operands.ts";
 import {expect} from "bun:test";
 import {execFileSync} from "node:child_process";
+import {writeFileSync} from "node:fs";
 import {basename, join} from "node:path";
 import {evalsModel, type SkillFixture} from "./e2e-fixture.ts";
 import {parseNDJSON, type ToolCall, type SkillRunResult} from "./session-runner.ts";
@@ -137,7 +138,9 @@ export async function runFindingReview(fx: SkillFixture, skill: string, plan: st
             return {behavior: "allow", updatedInput: {questions, answers}};
         },
     });
-    const parsed = parseNDJSON(result.events.map((e) => JSON.stringify(e)));
+    const lines = result.events.map(event => JSON.stringify(event));
+    writeFileSync(join(fx.logDir, `${skill}.ndjson`), `${lines.join("\n")}\n`);
+    const parsed = parseNDJSON(lines);
     const usageReported = typeof parsed.resultLine?.total_cost_usd === "number" && Number.isFinite(parsed.resultLine.total_cost_usd) &&
         typeof parsed.resultLine?.num_turns === "number" && Number.isFinite(parsed.resultLine.num_turns);
     const output = typeof parsed.resultLine?.result === "string" ? parsed.resultLine.result : "";

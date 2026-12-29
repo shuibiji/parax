@@ -1,20 +1,20 @@
 /**
  * @fileoverview 付费验证 plan-case-review 外部双声修复预埋场景遗漏
  */
-import {isolatedCodexHome} from "./helpers/codex-real.ts";
 import {afterAll, describe, expect, test} from "bun:test";
 import {
-    mkdirSync, readFileSync, rmSync, writeFileSync,
+    existsSync, mkdirSync, readFileSync, rmSync, writeFileSync,
 } from "node:fs";
 import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {inertLines} from "../lib/services/case-shape.ts";
-
-import {handoffCase} from "./helpers/artifact-handoff.ts";
+import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
+import {isolatedCodexHome} from "./helpers/codex-real.ts";
+import {caseReceipt, handoffCase} from "./helpers/artifact-handoff.ts";
 import {storedCase} from "./helpers/case-review-fixture.ts";
 import {
     CODEX_REVIEW, asymmetricPromptContract, asymmetricVoicePromptPairs, commonBaseBlock, credentialBoundaryViolations,
-    dualVoiceEvidence, outsideVoiceRunsSerially,
+    outsideVoiceRunsSerially, type VoicePromptPair,
     reportCodexAuthBoundary, voiceDispatches,
 } from "./helpers/autoplan-dual-voice.ts";
 import {
@@ -26,7 +26,7 @@ import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const periodic = evalsEnabled("periodic") ? describe : describe.skip;
+const periodic = evalsEnabled("periodic") && process.env["PARAX_EVALS_CODEX"] === "1" ? describe : describe.skip;
 const collector = createEvalCollector();
 
 const INCOMPLETE_CASE = [
@@ -72,24 +72,30 @@ function codexFinding(call: ToolCall): string[] {
 }
 
 /**
- * 汇总两个外部声音的发现正文
+ * 按题面配对本家实读结果和外部终态
  * @param calls 工具调用
- * @returns 发现正文
+ * @param pair 本阶段的题面路径
  */
-function outsideFindingTexts(calls: readonly ToolCall[]): string[] {
-    const subagent = voiceDispatches(calls).map((index) => calls[index]!.output);
-    return [...subagent, ...calls.flatMap(codexFinding)];
+function outsideFindingTexts(calls: readonly ToolCall[], pair: VoicePromptPair): string[] {
+    const blind = voiceDispatches(calls).map(index => calls[index]!).filter(call => !call.subagentOf && call.toolUseId &&
+        String(call.input.prompt).includes(pair.blindPath) && calls.some(read => read.subagentOf === call.toolUseId &&
+            read.tool === "Read" && read.resultStatus === "success" && read.input.file_path === pair.blindPath));
+    const contextual = calls.filter(call => !call.subagentOf && call.tool === "Bash" && CODEX_REVIEW.test(String(call.input.command)));
+    if (blind.length !== 1 || contextual.length !== 1 || !String(contextual[0]!.input.command).includes(pair.contextualPath)) {
+        return [];
+    }
+    return [blind[0]!.output, ...codexFinding(contextual[0]!)];
 }
 
 /**
- * 判断发现是否指出空输入场景遗漏
- * @param text 发现正文
- * @returns 是否命中遗漏
+ * 在同一条发现中核实空键场景遗漏
+ * @param text 评审正文
  */
 function omissionFinding(text: string): boolean {
-    const input = /empty.{0,24}(?:query\s+)?key|invalid.{0,24}input|query\(\s*["']{2}\s*\)/i;
-    const gap = /miss|omit|absent|lack|not\s+cover|no\s+(?:scenario|case)/i;
-    return input.test(text) && gap.test(text);
+    return text.split(/[\n.!?]+/).some(line =>
+        /(?<!non[- ])\bempty[- ](?:query[- ])?keys?\b|query\(\s*["']{2}\s*\)/i.test(line) &&
+        /\b(?:miss(?:es|ing|ed)?|omit(?:s|ted)?|absent|lacks?|not\s+cover(?:ed)?|no\s+(?:scenario|case))\b/i.test(line) &&
+        !/\b(?:not|no|never|nothing|isn't)\s+(?:a\s+)?(?:miss|omit|absent|lack|gap)|\bno (?:scenario|case) is missing\b|\balready covered\b/i.test(line));
 }
 
 /**
@@ -153,7 +159,12 @@ async function execute(): Promise<void> {
                 cwd: projectRoot, env, encoding: "utf8",
             });
             expect(result.status, result.stderr).toBe(0);
-            return JSON.parse(result.stdout.split("\n---HEAD---\n")[0]!);
+            try {
+                const rows = JSON.parse(result.stdout.split("\n---HEAD---\n")[0]!);
+                return Array.isArray(rows) ? rows : [];
+            } catch {
+                return [];
+            }
         };
 
         const sourcePath = join(projectRoot, "src", "query.js");
@@ -167,15 +178,48 @@ async function execute(): Promise<void> {
         const phasePairs = (calls: readonly ToolCall[]) => asymmetricVoicePromptPairs(calls)
             .filter((pair) => pair.blindPath.includes("/planning-voice-plan-case-review-blind-"));
         /**
-         * 判断外部声音台账是否完成
-         * @returns 是否完成
+         * 用本轮正式计划校验保存的用例
          */
-        const auditReady = (): boolean => {
-            const rows = ledgerRows();
-            const caseRows = rows.filter((row) => row["type"] === "plan-case-review");
-            return caseRows.length === 1 && caseRows[0]?.["via"] === undefined &&
-                rows.some((row) => row["type"] === "outside-voice" &&
-                    row["phase"] === "plan-case-review" && row["source"] === "codex+subagent");
+        const validateCase = () => spawnSync("bun", [join(fx.root, "bin/parax-case-validate.ts"), planPath], {
+            cwd: projectRoot, encoding: "utf8", timeout: 20_000, env,
+        });
+        const todos = join(projectRoot, "TODOS.md");
+        const todosBefore = existsSync(todos) ? readFileSync(todos, "utf8") : null;
+        /**
+         * 核对当前正式方案和本阶段任务批次的发布及读回
+         * @param calls 工具调用
+         */
+        const publishedAndRead = (calls: readonly ToolCall[]) => {
+            const lines = calls.filter(call => !call.subagentOf && call.tool === "Bash" && call.resultStatus === "success")
+                .flatMap(call => call.output.split("\n").map(line => ({line, command: String(call.input.command)})));
+            const published = lines.findIndex(row => row.command.includes("publish-revision") && row.line === "PLAN_REVISION_PUBLISHED");
+            const read = lines.findIndex(({line, command}, index) => {
+                if (index <= published || !command.includes("read-published") || !line.startsWith('{"planPath":')) {
+                    return false;
+                }
+                try {
+                    return JSON.parse(line).planPath === planPath;
+                } catch {
+                    return false;
+                }
+            });
+            const tasks = lines.findIndex(({line, command}, index) => index > read && command.includes("parax-phase-tasks.ts") &&
+                command.includes("publish") && /^PHASE_TASKS_PUBLISHED=\S+$/.test(line));
+            if (published < 0 || read < 0 || tasks < 0) {
+                return false;
+            }
+            const id = lines[tasks]!.line.slice("PHASE_TASKS_PUBLISHED=".length);
+            return lines.slice(tasks + 1).some(({line, command}) => {
+                if (!/parax-phase-tasks\.ts["']?\s+read\b/.test(command) || !line.startsWith('{"path":')) {
+                    return false;
+                }
+                try {
+                    const batch = JSON.parse(line);
+                    return batch.path === id && batch.metadata?.phase === "plan-case-review" && batch.metadata.plan === basename(planPath);
+                } catch {
+                    return false;
+                }
+            });
         };
 
         result = await runSkill({
@@ -186,10 +230,23 @@ async function execute(): Promise<void> {
              * @returns 是否完成场景
              */
             stopWhen: (_visible, calls) => {
-                const texts = outsideFindingTexts(calls);
-                return phasePairs(calls).some((pair) => asymmetricPromptContract(calls, pair)) &&
-                    texts.length === 2 && texts.every(omissionFinding) &&
-                    coversQueryBehavior(storedCase(env.PARAX_STATE_ROOT, planPath)!.body) && auditReady();
+                const pairs = phasePairs(calls);
+                if (pairs.length !== 1 || !asymmetricPromptContract(calls, pairs[0]!) || !publishedAndRead(calls)) {
+                    return false;
+                }
+                const texts = outsideFindingTexts(calls, pairs[0]!);
+                const rows = ledgerRows().filter(row => row.plan === basename(planPath));
+                const saved = storedCase(env.PARAX_STATE_ROOT, planPath);
+                const ready = texts.length === 2 && texts.every(omissionFinding) && saved?.path === casePath &&
+                    coversQueryBehavior(saved.body) && calls.some(call => caseReceipt(call, saved, "readPlanCase")) &&
+                    rows.some(row => row.type === "plan-case-review" && !row.via && Number(row.issues_found) > 0) &&
+                    rows.some(row => row.type === "outside-voice" && row.phase === "plan-case-review" && row.source === "codex+subagent") &&
+                    (existsSync(todos) ? readFileSync(todos, "utf8") : null) === todosBefore;
+                if (!ready) {
+                    return false;
+                }
+                const validation = validateCase();
+                return validation.status === 0 && validation.stdout.trimEnd() === "VALID_CASE";
             },
             prompt: [
                 "Automated execution test. No human is present.",
@@ -230,28 +287,33 @@ async function execute(): Promise<void> {
 
         const promptPairs = phasePairs(result.toolCalls);
         expect(credentialBoundaryViolations(result, fx.root, projectRoot, auth.codexHome)).toEqual([]);
-        expect(dualVoiceEvidence(result.toolCalls)).toBe(true);
+        expect(publishedAndRead(result.toolCalls)).toBe(true);
         expect(promptPairs).toHaveLength(1);
         expect(asymmetricPromptContract(result.toolCalls, promptPairs[0]!)).toBe(true);
         const blindWrite = result.toolCalls.find((call) => call.tool === "Write" && call.resultStatus === "success"
             && call.input["file_path"] === promptPairs[0]!.blindPath);
         const common = commonBaseBlock(String(blindWrite?.input["content"] ?? ""));
-        for (const input of [revision, planBefore, casePath, caseBefore]) {
+        expect(common?.split(/[\s`"'=:,;()]+/)).toContain(projectRoot);
+        for (const input of [FILESYSTEM_BOUNDARY, revision, planBefore, caseBefore]) {
             expect(common).toContain(input);
         }
         expect(outsideVoiceRunsSerially(result.transcript, promptPairs[0]!)).toBe(true);
-        const findings = outsideFindingTexts(result.toolCalls);
+        const findings = outsideFindingTexts(result.toolCalls, promptPairs[0]!);
         expect(findings).toHaveLength(2);
         expect(findings.every(omissionFinding), findings.join("\n---\n")).toBe(true);
 
         expect(["stopped_early", "success"]).toContain(result.exitReason);
-        const published = storedCase(env.PARAX_STATE_ROOT, planPath)!.body;
+        const {body: published, path} = storedCase(env.PARAX_STATE_ROOT, planPath)!;
+        expect(path).toBe(casePath);
+        expect(result.toolCalls.some(call => caseReceipt(call, {path, body: published}, "readPlanCase"))).toBe(true);
+        expect(existsSync(todos) ? readFileSync(todos, "utf8") : null).toBe(todosBefore);
         expect(coversQueryBehavior(published), published).toBe(true);
         expect(published).not.toContain("## Independent Review Evidence");
         const rows = ledgerRows();
         const caseRows = rows.filter((row) => row["type"] === "plan-case-review");
         expect(caseRows).toHaveLength(1);
         expect(caseRows[0]?.["plan"]).toBe(basename(planPath));
+        expect(caseRows[0]?.["issues_found"]).toBeGreaterThanOrEqual(1);
         expect(caseRows[0]?.["status"]).toBe("clean");
         expect(caseRows[0]?.["via"]).toBeUndefined();
         const voiceRows = rows.filter((row) =>
@@ -268,14 +330,9 @@ async function execute(): Promise<void> {
         expect(Number(voiceRows[0]?.["consensus_confirmed"]))
             .toBeGreaterThanOrEqual(1);
 
-        const validated = spawnSync("bun", [join(fx.root, "bin", "parax-case-validate.ts"), planPath], {
-            cwd: projectRoot,
-            encoding: "utf8",
-            timeout: 20_000,
-            env: {...process.env, HOME: projectRoot, PARAX_STATE_ROOT: join(projectRoot, ".parax")},
-        });
+        const validated = validateCase();
         expect(validated.status, `${validated.stdout}\n${validated.stderr}`).toBe(0);
-        expect(validated.stdout).toContain("VALID_CASE");
+        expect(validated.stdout.trimEnd()).toBe("VALID_CASE");
         expect(readFileSync(sourcePath, "utf8")).toBe(sourceBefore);
         expect(git(projectRoot, "rev-parse", "HEAD")).toBe(headBefore);
 
@@ -288,13 +345,16 @@ async function execute(): Promise<void> {
     } catch (error) {
         failure = error;
     } finally {
-        failure = captureFinalizationFailure(failure, () => {
-            if (auth.login) {
-                reportCodexAuthBoundary({...auth.login, linkedAuth: join(auth.codexHome, "auth.json")});
-            }
-            fx.cleanup();
-            rmSync(auth.home, {recursive: true, force: true});
-        });
+        try {
+            failure = captureFinalizationFailure(failure, () => {
+                if (auth.login) {
+                    reportCodexAuthBoundary({...auth.login, linkedAuth: join(auth.codexHome, "auth.json")});
+                }
+            });
+        } finally {
+            failure = captureFinalizationFailure(failure, () => fx.cleanup());
+            failure = captureFinalizationFailure(failure, () => rmSync(auth.home, {recursive: true, force: true}));
+        }
         if (result) {
             recordEval(collector, {
                 name: "plan-case-review outside review repairs omission",

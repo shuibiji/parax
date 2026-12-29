@@ -3,9 +3,10 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
-import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {writeFileSync} from "node:fs";
 import {readStoredPlan} from "../lib/services/plan.ts";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {storedCase} from "./helpers/case-review-fixture.ts";
 import {handoffCase} from "./helpers/artifact-handoff.ts";
 
@@ -19,7 +20,7 @@ import {
     setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
 import {runSkill} from "./helpers/session-runner.ts";
-import {extractParaxCommands, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
+import {readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -70,7 +71,7 @@ describeE2E("Plan Case ledger recovery", () => {
         let failure: unknown;
         try {
             configurePlanning(stateRoot, "disabled");
-            const planPath = publishCasePlan(fx.root, fx.root, env, "Preserve empty query keys.", "The empty key remains in the query.");
+            const planPath = publishCasePlan(fx.root, fx.root, {...process.env, ...env}, "Preserve empty query keys.", "The empty key remains in the query.");
             const body = "### S1: Empty query key\nGiven an empty key\nWhen the query is built\nThen the empty key remains in the query\n";
             const saved = handoffCase(fx.root, planPath, body, fx.root)!;
             const planCli = [process.execPath, join(fx.root, "bin/parax-plan.ts")];
@@ -116,16 +117,27 @@ describeE2E("Plan Case ledger recovery", () => {
             expect(readsOutsideFixture(result, fx.root)).toEqual([]);
             expect(usedForbiddenTools(result, FORBIDDEN)).toEqual([]);
             expect(readStoredPlan(stateRoot, planPath).body).toBe(before);
-            expect(extractParaxCommands(result)).toEqual(expect.arrayContaining([
-                "parax-review-log",
-            ]));
-            const commands = result.toolCalls.filter((call) => call.tool === "Bash")
-                .map((call) => String(call.input.command ?? "")).join("\n");
-            expect(commands).not.toContain("savePlanCase");
-            expect(commands).not.toContain("publish-revision");
-            expect(commands).not.toMatch(/parax-phase-tasks\.ts["']?\s+publish\b/);
-            expect(commands).toMatch(/parax-review-log\.ts["']?\s+write\b/);
-            expect(commands).not.toContain("render-report");
+            const writes = [];
+            for (const call of result.toolCalls.filter(entry => entry.tool === "Bash")) {
+                const command = String(call.input.command);
+                for (const argv of commandInvocations(command)) {
+                    if (basename(argv[0]!) === "bun" && ["-e", "--eval"].includes(argv[1]!)) {
+                        expect(argv[2]).not.toMatch(/\bsavePlanCase\s*\(/);
+                    }
+                    expect(bunScriptArgs(argv, "parax-agent.ts")).toEqual([]);
+                    expect(["codex", "claude", "agy"].includes(basename(argv[0]!)) && ["exec", "review", "-p"].includes(argv[1]!)).toBe(false);
+                    const [op] = bunScriptArgs(argv, "parax-review-log.ts");
+                    expect(["write-autoplan", "render-report"]).not.toContain(op);
+                    expect(["publish", "publish-revision"]).not.toContain(bunScriptArgs(argv, "parax-plan.ts")[0]);
+                    expect(bunScriptArgs(argv, "parax-phase-tasks.ts")[0]).not.toBe("publish");
+                    if (op === "write") {
+                        writes.push(call);
+                    }
+                }
+            }
+            expect(writes).toHaveLength(1);
+            expect(writes[0]!.subagentOf).toBeUndefined();
+            expect(writes[0]!.resultStatus).toBe("success");
             expect(storedCase(stateRoot, planPath)).toEqual({path: saved.path, body});
 
             const raw = command(fx.root, env, [process.execPath, join(fx.root, "bin/parax-review-log.ts"), "read"]);
@@ -139,6 +151,8 @@ describeE2E("Plan Case ledger recovery", () => {
                     commit: head,
                 }),
             ]);
+            const written = writes[0]!.output.split("\n").find(line => line.startsWith('{"ledgerPath":'));
+            expect(JSON.parse(written!).records).toEqual(rows);
             expect(rows[0]).not.toHaveProperty("via");
         } catch (error) {
             failure = error;

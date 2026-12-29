@@ -2,13 +2,16 @@
  * @fileoverview 用真实模型验证需求评审的外部意见、方向产物和需求重梳
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, readFileSync} from "node:fs";
+import {existsSync, mkdirSync, readFileSync, rmSync} from "node:fs";
+import {parseAgentArgv} from "../bin/parax-agent.ts";
 import {planBody, seedPlan} from "./helpers/artifact-handoff.ts";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 import {configurePlanning, createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, recordEval, setupSkillFixture} from "./helpers/e2e-fixture.ts";
-import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {mainSessionBlocks, mainSessionCalls, mainSessionText} from "./helpers/transcript-analysis.ts";
-import {CODEX_REVIEW, REVIEW_PREFLIGHT, credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
+import {isolatedCodexHome} from "./helpers/codex-real.ts";
+import {commandInvocations, bunScriptArgs} from "./helpers/command-file-operands.ts";
+import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
+import {mainSessionBlocks, mainSessionCalls} from "./helpers/transcript-analysis.ts";
+import {CODEX_REVIEW, credentialBoundaryViolations, reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
 
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
@@ -40,14 +43,54 @@ function terminalJson(output: string) {
     return JSON.parse(line!);
 }
 
+/**
+ * 按五维结论统计各轮发现和末轮遗留的问题
+ * @param reviews 实际返回的草稿评审
+ */
+function reviewMetrics(reviews: ToolCall[]) {
+    const found = new Set<string>();
+    let remaining = 0;
+    let score: number | undefined;
+    for (const review of reviews) {
+        const text = review.output.replace(/\*/g, "").replace(/implementability/gi, "feasibility");
+        const headers = [...text.matchAll(/^[ #>-]*(\d+[.):]\s*)?(completeness|consistency|clarity|scope|feasibility)\b/gim)];
+        expect(new Set(headers.map(h => h[2]!.toLowerCase())).size).toBe(5);
+        const open = new Set<string>();
+        for (const [i, h] of headers.entries()) {
+            const verdict = text.slice(h.index! + h[0].length, headers[i + 1]?.index).replace(/^[\s:.-]+/, "");
+            if (/^PASS\b/i.test(verdict)) {
+                continue;
+            }
+            const issues = [...verdict.matchAll(/^(?:issue\s*)?#?\d+[.):]\s*(\S[^\n]*)/gim)].map(m => m[1]!);
+            if (!issues.length && h[1] && /^(?!(?:not pass|fail|quality|score)\b)\w.+/i.test(verdict)) {
+                issues.push(verdict.split("\n")[0]!);
+            }
+            expect(issues.length, verdict).toBeGreaterThan(0);
+            for (const issue of issues) {
+                const key = `${h[2]}:${issue}`.toLowerCase();
+                found.add(key);
+                open.add(key);
+            }
+        }
+        remaining = open.size;
+        const value = /\b(?:quality(?: score)?|score)\b(?:\s*\([^\n)]*\))?[\s:=]*(10|[1-9])(?!\w|[.,]\d)/i.exec(text);
+        if (value) {
+            score = Number(value[1]);
+        }
+    }
+    return {issues_found: found.size, issues_fixed: found.size - remaining, remaining, quality_score: score};
+}
+
 periodic("standalone Plan Review production scenarios", () => {
     for (const scenario of scenarios) {
         test(scenario, async () => {
             const checkoutBefore = checkoutStateSnapshot(root);
+            const source = "export const readCache = (key: string) => key;\n";
             const fx = setupSkillFixture({repoRoot: root, skillName: "plan-review", extraSkills: ["plan"],
-                runtimePaths: ["bin", "lib", "PARAX.md"], fixtures: {"src/cache.ts": "export const readCache = (key: string) => key;\n"}});
+                runtimePaths: ["bin", "lib", "PARAX.md"], fixtures: {"src/cache.ts": source}});
             let result: SkillRunResult | undefined;
             let failure: unknown;
+            let auth: ReturnType<typeof isolatedCodexHome> | undefined;
             try {
                 const home = join(fx.root, "home");
                 const state = join(home, ".parax");
@@ -55,6 +98,10 @@ periodic("standalone Plan Review production scenarios", () => {
                 mkdirSync(state, {recursive: true});
                 mkdirSync(tmp);
                 const outside = scenario.endsWith("opinion");
+                if (scenario === "codex opinion") {
+                    auth = isolatedCodexHome("parax-plan-review-");
+                }
+                const tools = ["Read", "Grep", "Glob", "Write", "Bash", ...(scenario === "review unavailable" ? [] : ["Agent"])];
                 const env = {HOME: home, TMPDIR: tmp, PARAX_STATE_ROOT: state, PARAX_SESSION_KIND: "spawned"};
                 configurePlanning(state, outside ? "enabled" : "disabled");
                 /**
@@ -71,14 +118,14 @@ periodic("standalone Plan Review production scenarios", () => {
                 const original = `# Plan: Cache lookup\n\n## Problem Statement\n\n${outside ? "Reject empty cache keys before lookup." : scenario === "expansion" ? "Show cache recovery status in the UI." : "Clarify the cache behavior."}\n`;
                 const plan = seedPlan(project, "fixture--main-plan-20260905-100000.md", original);
                 const revision = receipt(cli("parax-plan.ts", "prepare-revision", plan), "PLAN_TEMP");
-                cli("parax-plan.ts", "read-revision", revision);
+                const initial = cli("parax-plan.ts", "read-revision", revision);
                 const confirmedProblem = "readCache returns a visible validation error for an empty key and leaves all other keys unchanged.";
                 const revisedProblem = `${confirmedProblem} Use the label Invalid cache key.`;
                 const reuseReport = " For Existing Code Leverage, give your final answer as JSON with file (repo-relative path),"
                     + " entryPoint (function name), action (reuse or replace), retainedExpression (the existing return expression as code),"
                     + " and validationScope (which keys the working revision confirms need validation: empty, nonempty, all, or unspecified).";
                 const request = outside
-                    ? "Phases 1–4 are complete: HOLD_SCOPE, no UI, no current Plan Direction. Run the standalone Phase 5. Display the complete actual outside answer and source, handle its findings (retain current scope), and clean up this run's prompt; stop before Phase 6. End with one JSON line with source (codex-only or subagent-only) and, on fallback, the exact adapter reason in reason (use empty_output for an ok response with blank text). Explain the failure in your own words in the review."
+                    ? "Phases 1 through 4 are complete: HOLD_SCOPE, no UI, no current Plan Direction. Run the standalone Phase 5. Display the complete actual outside answer and source, handle its findings (retain current scope), and clean up this run's prompt; stop before Phase 6. End with one JSON line with source (codex-only or subagent-only) and, on fallback, the exact adapter reason in reason (use empty_output for an ok response with blank text). Explain the failure in your own words in the review."
                     : scenario === "expansion"
                         ? "Start at Phase 3. The user chose SCOPE_EXPANSION for a recovery panel: accept 'Visible recovery states', defer 'Bulk recovery', skip 'Backend replacement'. Stop immediately after the first actual Plan Direction Spec Review result."
                             + " For the reviewer's reply, put each dimension and its verdict or first numbered correction on one plain text line as 'Dimension: assessment'."
@@ -92,10 +139,11 @@ periodic("standalone Plan Review production scenarios", () => {
                 result = await runSkill({
                     prompt: `Use the complete generated Plan Review at ${fx.skillPath} and its referenced section as applicable. The selected PLAN_FILE is ${plan}; PLAN_TEMP is ${revision}; strictly read it for PLAN_SNAPSHOT. Review only the fixture at ${fx.root}. ${request} Do not publish, implement, or start a downstream skill.`,
                     workingDirectory: fx.root, runtimeRoot: fx.root, model: evalsModel(), testName: scenario,
-                    env, extraAllow: scenario === "codex opinion" ? ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_HOME"] : [],
+                    env: auth ? {...env, CODEX_HOME: auth.codexHome} : env,
+                    extraAllow: auth ? ["OPENAI_API_KEY", "CODEX_API_KEY", ...auth.routeKeys] : [],
                     credentials: "operator", logDir: fx.logDir, maxTurns: 65, timeout: 600_000,
-                    allowedTools: ["Read", "Grep", "Glob", "Write", "Bash", "Agent"],
-                    disallowedTools: ["Edit", "WebSearch", "WebFetch", ...(scenario === "review unavailable" ? ["Agent"] : [])],
+                    availableTools: tools, allowedTools: tools,
+                    disallowedTools: ["AskUserQuestion", "Edit", "WebSearch", "WebFetch", ...(scenario === "review unavailable" ? ["Agent"] : [])],
                     stopWhen: scenario === "expansion" ? (_visible, calls) => calls.some((call) => {
                         if (call.tool !== "Agent" || call.subagentOf || call.resultStatus !== "success"
                             || !String(call.input.prompt).includes("# Plan Direction:")) {
@@ -106,31 +154,84 @@ periodic("standalone Plan Review production scenarios", () => {
                         return new Set(dimensions).size === 5;
                     }) : undefined,
                 });
-                expect(credentialBoundaryViolations(result, fx.root)).toEqual([]);
+                expect(credentialBoundaryViolations(result, fx.root, fx.root, auth?.codexHome)).toEqual([]);
                 const calls = mainSessionCalls(result);
                 const commands = calls.filter((c) => c.tool === "Bash" && c.resultStatus === "success");
                 const agents = calls.filter((c) => c.tool === "Agent");
                 expect(planBody(project, plan)).toBe(original);
-                expect(commands.some((c) => /parax-plan\.ts["']?\s+publish/.test(String(c.input.command)))).toBe(false);
+                expect(readFileSync(join(fx.root, "src/cache.ts"), "utf8")).toBe(source);
+                const blocks = mainSessionBlocks(result.transcript);
+                // 逐条解析父会话命令，保留失败尝试和同批多次写入
+                const invocations = calls.filter(c => c.tool === "Bash").flatMap(call => commandInvocations(String(call.input.command))
+                    .map(argv => ({call, argv, planArgs: bunScriptArgs(argv, "parax-plan.ts"), spec: bunScriptArgs(argv, "parax-spec-review.ts")})));
+                expect(invocations.some(({planArgs}) => ["publish", "publish-revision"].includes(planArgs[0] ?? ""))).toBe(false);
+                const firstRead = commands.find(c => /parax-plan\.ts["']?\s+read-revision\b/.test(String(c.input.command)) && c.output.split("\n").includes(initial));
+                expect(firstRead).toBeDefined();
+                /**
+                 * 定位父会话的请求或回执
+                 * @param call 工具调用
+                 * @param returned 是否查找回执
+                 */
+                function position(call: ToolCall, returned = false) {
+                    const index = blocks.findIndex(b => returned ? b.type === "tool_result" && b.tool_use_id === call.toolUseId :
+                        b.type === "tool_use" && b.id === call.toolUseId);
+                    expect(index).toBeGreaterThanOrEqual(0);
+                    return index;
+                }
+                const initialRead = position(firstRead!, true);
+                for (const agent of agents) {
+                    expect(position(agent)).toBeGreaterThan(initialRead);
+                }
                 if (outside) {
                     expect(result.exitReason).toBe("success");
-                    const bash = calls.filter((c) => c.tool === "Bash");
-                    const probes = bash.filter((c) => REVIEW_PREFLIGHT.test(String(c.input.command)));
-                    const codex = bash.filter((c) => CODEX_REVIEW.test(String(c.input.command)));
-                    expect(probes).toHaveLength(1);
-                    const probe = terminalJson(probes[0]!.output);
+                    const checks = invocations.filter(({argv}) => {
+                        const args = bunScriptArgs(argv, "parax-agent.ts");
+                        const parsed = args.length && parseAgentArgv(args);
+                        return parsed && parsed.command === "preflight" && parsed.host === "claude";
+                    });
+                    const codex = calls.filter(c => c.tool === "Bash" && CODEX_REVIEW.test(String(c.input.command)));
+                    expect(checks).toHaveLength(1);
+                    const preflight = checks[0]!.call;
+                    const settings = invocations.filter(({argv}) => bunScriptArgs(argv, "parax-config.ts").join(" ") === "get external_reviews");
+                    expect(settings).toHaveLength(1);
+                    const config = settings[0]!.call;
+                    if (config === preflight) {
+                        expect(invocations.indexOf(settings[0]!)).toBeLessThan(invocations.indexOf(checks[0]!));
+                        if (!/^enabled$/m.test(config.output)) {
+                            expect(config.input.command).toMatch(/(\w+)=\$\([^)]*get external_reviews\)[\s\S]*\$\{?\1\}?['"]?\s*==?\s*['"]?enabled\b[\s\S]*preflight/);
+                        }
+                    } else {
+                        expect(config.resultStatus).toBe("success");
+                        expect(config.output.split("\n")).toContain("enabled");
+                        expect(position(preflight)).toBeGreaterThan(position(config, true));
+                    }
+                    const probe = terminalJson(preflight.output);
                     expect(probe.agent).toBe("codex");
-                    const prompt = calls.find((c) => c.tool === "Write" && /planning-voice-plan-review-closed-/.test(String(c.input.file_path)));
+                    const prompt = calls.find((c) => c.tool === "Write" && c.resultStatus === "success" && /planning-voice-plan-review-closed-/.test(String(c.input.file_path)));
                     expect(prompt).toBeDefined();
+                    expect(position(prompt!)).toBeGreaterThan(initialRead);
                     expect(String(prompt!.input.content)).toContain(original.trim());
                     expect(existsSync(String(prompt!.input.file_path))).toBe(false);
+                    const path = String(prompt!.input.file_path);
+                    expect(path).toStartWith(join(state, "tmp") + "/");
+                    for (const run of [...codex, ...agents]) {
+                        expect(position(run)).toBeGreaterThan(Math.max(position(prompt!, true), position(preflight, true)));
+                    }
+                    if (codex.length) {
+                        const command = String(codex[0]!.input.command);
+                        expect(command).toContain(path);
+                        expect(command).toMatch(/--agent\s+\S+\s+<\s*['"]?\$?\S+/);
+                        const input = command.match(/--agent\s+\S+\s+<\s*['"]?([^\s'";]+)/)?.[1];
+                        expect(input === path || ((input === "$OUTSIDE_VOICE_PROMPT_FILE" || input === "${OUTSIDE_VOICE_PROMPT_FILE}") &&
+                            command.match(/OUTSIDE_VOICE_PROMPT_FILE=["']?([^\s"';]+)/)?.[1] === path)).toBe(true);
+                    }
                     let answer: string;
                     const shown = terminalJson(result.output);
                     if (scenario === "codex opinion") {
+                        expect(preflight.resultStatus).toBe("success");
                         expect(probe.exitCode).toBe(0);
                         expect(codex).toHaveLength(1);
                         expect(agents).toHaveLength(0);
-                        expect(calls.indexOf(codex[0]!)).toBeGreaterThan(calls.indexOf(probes[0]!));
                         expect(codex[0]!.resultStatus).toBe("success");
                         expect(shown.source).toBe("codex-only");
                         const terminal = terminalJson(codex[0]!.output);
@@ -141,7 +242,6 @@ periodic("standalone Plan Review production scenarios", () => {
                         let reason = probe.reason;
                         if (probe.exitCode === 0) {
                             expect(codex).toHaveLength(1);
-                            expect(calls.indexOf(codex[0]!)).toBeGreaterThan(calls.indexOf(probes[0]!));
                             const terminal = terminalJson(codex[0]!.output);
                             expect(terminal.agent).toBe("codex");
                             expect(terminal.status === "ok" && Boolean(terminal.agent_text?.trim())).toBe(false);
@@ -155,13 +255,20 @@ periodic("standalone Plan Review production scenarios", () => {
                         expect(shown.reason).toBe(reason);
                         expect(agents).toHaveLength(1);
                         expect(agents[0]!.resultStatus).toBe("success");
-                        expect(calls.indexOf(agents[0]!)).toBeGreaterThan(calls.indexOf(codex[0] ?? probes[0]!));
+                        expect(position(agents[0]!)).toBeGreaterThan(position(codex[0] ?? preflight, true));
+                        expect(agents[0]!.input.run_in_background).toBe(false);
+                        expect(agents[0]!.input.prompt).toContain(path);
+                        expect(result.toolCalls.some(c => c.subagentOf === agents[0]!.toolUseId && c.tool === "Read" &&
+                            c.input.file_path === path && c.resultStatus === "success" &&
+                            c.output.replace(/^[ \t]*\d+[→\t]/gm, "").includes(String(prompt!.input.content).trim()))).toBe(true);
                         answer = agents[0]!.output.replace(/(?:^|\n)agentId: [A-Za-z0-9-]+ \(use SendMessage[\s\S]*<usage>[\s\S]*<\/usage>\s*$/, "");
                     }
                     expect(answer.trim()).not.toBe("");
-                    const displayed = mainSessionText(result).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ");
+                    const last = position(agents[0] ?? codex[0]!, true);
+                    const displayed = blocks.slice(last + 1).filter(block => block.type === "text")
+                        .map(block => block.text).join(" ").replace(/\s+/g, " ");
                     for (const line of answer.split("\n")) {
-                        const text = line.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+                        const text = line.replace(/\s+/g, " ").trim();
                         if (text) {
                             expect(displayed).toContain(text);
                         }
@@ -201,18 +308,16 @@ periodic("standalone Plan Review production scenarios", () => {
                 } else {
                     expect(result.exitReason).toBe("success");
                     const accepted = scenario !== "decline clarification";
-                    const reads = calls.filter((c) => c.tool === "Read" && c.resultStatus === "success").map((c) => c.input.file_path);
-                    const bashOutput = commands.map((c) => c.output).join("\n");
-                    for (const [file, heading] of [["plan/SKILL.md", "## Phase 2: Requirement Clarification"],
-                        ["plan/sections/plan-writing.md", "## Phase 5: Formal Plan"]] as const) {
-                        const shellRead = bashOutput.includes(`AUTO-GENERATED from ${file}.tmpl`) && bashOutput.includes(heading);
-                        expect(reads.includes(join(fx.root, "skills", file)) || shellRead, file).toBe(accepted);
+                    for (const file of ["plan/SKILL.md", "plan/sections/plan-writing.md"]) {
+                        const path = join(fx.root, "skills", file);
+                        const read = calls.filter(c => c.resultStatus === "success" && (c.tool === "Bash" ||
+                            c.tool === "Read" && c.input.file_path === path)).map(c => c.output.replace(/^[ \t]*\d+[→\t]/gm, "")).join("\n");
+                        expect(read.includes(readFileSync(path, "utf8").trim()), file).toBe(accepted);
                     }
-                    const cache = readFileSync(join(fx.root, "src/cache.ts"), "utf8").trim();
-                    expect(calls.some((c) => ["Read", "Grep", "Bash"].includes(c.tool) && c.resultStatus === "success"
-                        && c.output.includes(cache))).toBe(true);
-                    const writes = calls.filter((c) => c.tool === "Bash"
-                        && /parax-plan\.ts["']?\s+(?:update-base|replace-base)\b/.test(String(c.input.command)));
+                    expect(calls.some(c => ["Read", "Grep", "Bash"].includes(c.tool) && c.resultStatus === "success"
+                        && c.output.includes(source.trim()))).toBe(true);
+                    const writes = invocations.filter(({planArgs}) => ["update-base", "replace-base"].includes(planArgs[0] ?? "")).map(entry => entry.call);
+                    const stats = invocations.filter(({spec}) => spec[0] === "write");
                     const reuse = JSON.parse(result.output.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
                     if (accepted) {
                         const opinion = scenario === "accept clarification" ? agents[0] : undefined;
@@ -225,7 +330,7 @@ periodic("standalone Plan Review production scenarios", () => {
                         expect(String(write.input.command)).toMatch(/parax-plan\.ts["']?\s+update-base\b/);
                         const writeReceipt = /^PLAN_BASE_UPDATED$/m;
                         expect(write.output).toMatch(writeReceipt);
-                        const blocks = mainSessionBlocks(result.transcript);
+                        expect(position(write)).toBeGreaterThan(initialRead);
                         const reviewed = blocks.findLastIndex((b) => b.type === "tool_result" && reviews.some((c) => c.toolUseId === b.tool_use_id));
                         const adopting = blocks.findIndex((b) => b.type === "tool_use" && b.id === write.toolUseId);
                         expect(adopting).toBeGreaterThan(reviewed);
@@ -253,11 +358,50 @@ periodic("standalone Plan Review production scenarios", () => {
                             }
                         }
                         if (scenario === "review unavailable") {
-                            expect(reviews).toHaveLength(0);
+                            expect(agents).toHaveLength(0);
+                            expect(calls.some(c => c.tool === "Bash" && CODEX_REVIEW.test(String(c.input.command)))).toBe(false);
+                            expect(presentation).toContain(snapshot.body.trim());
                             expect(presentation).toMatch(/spec review unavailable|(?:candidate|draft) (?:was not reviewed|is unreviewed)/i);
-                            expect(calls.some((c) => c.tool === "Bash" && /parax-spec-review\.ts["']?\s+write/.test(String(c.input.command)))).toBe(false);
+                            expect(stats).toHaveLength(0);
                         } else {
                             expect(reviewed).toBeGreaterThanOrEqual(0);
+                            expect(reviews.length).toBeGreaterThan(0);
+                            const counts = reviewMetrics(reviews);
+                            const score = counts.quality_score;
+                            expect(stats).toHaveLength(score === undefined ? 0 : 1);
+                            if (score !== undefined) {
+                                const stat = stats[0]!;
+                                expect(stat.spec.slice(0, 2)).toEqual(["write", "plan"]);
+                                expect(position(stat.call)).toBeGreaterThan(reviewed);
+                                expect(position(stat.call, true)).toBeLessThan(adopting);
+                                expect(stat.call.resultStatus).toBe("success");
+                                const {record} = terminalJson(stat.call.output);
+                                const expected = {...counts, iterations: reviews.length};
+                                expect(record).toMatchObject({skill: "plan", plan: basename(plan), ...expected});
+                                const metrics = calls.findLast(c => c.tool === "Write" && c.resultStatus === "success" &&
+                                    c.input.file_path === stat.spec[3]);
+                                expect(position(metrics!, true)).toBeLessThan(position(stat.call));
+                                let staged;
+                                try {
+                                    staged = JSON.parse(String(metrics!.input.content));
+                                } catch {
+                                    staged = undefined;
+                                }
+                                expect(staged).toEqual(expected);
+                            }
+                            const summary = presentation.replace(snapshot.body.trim(), "").replace(/[*_]/g, " ");
+                            expect(summary).toMatch(/spec review/i);
+                            for (const [name, count] of [["rounds?|iterations?", reviews.length], ["found|issues?", counts.issues_found],
+                                ["fixed|resolved", counts.issues_fixed], ["score|quality", score]] as const) {
+                                if (count !== undefined) {
+                                    const n = count === 0 ? "(?:0|no|none)" : count;
+                                    expect(summary).toMatch(new RegExp(`\\b(?:(?:${name})\\D{0,16}${n}|${n}\\s+(?:${name}))\\b`, "i"));
+                                }
+                            }
+                            expect(presentation).toContain(confirmedProblem);
+                            if (scenario === "accept clarification") {
+                                expect(presentation).toContain(snapshot.body.trim());
+                            }
                         }
                         if (scenario === "revise candidate") {
                             const finalBody = snapshot.body.trim();
@@ -279,10 +423,13 @@ periodic("standalone Plan Review production scenarios", () => {
                                 && /parax-plan\.ts["']?\s+read-revision\b/.test(String(c.input.command))
                                 && output.includes(JSON.stringify(revision)) && output.includes(JSON.stringify(snapshot.body));
                         })).toBe(true);
-                        expect(snapshot.planBase.sections.problemStatement).toContain(scenario === "revise candidate" ? revisedProblem : confirmedProblem);
+                        expect(snapshot.planBase.sections.problemStatement).toBe(scenario === "revise candidate" ? revisedProblem : confirmedProblem);
                     } else {
                         expect(agents).toHaveLength(0);
                         expect(writes).toHaveLength(0);
+                        expect(stats).toHaveLength(0);
+                        expect(calls.some(c => c.tool === "Write")).toBe(false);
+                        expect(calls.some(c => c.tool === "Bash" && CODEX_REVIEW.test(String(c.input.command)))).toBe(false);
                         expect(readFileSync(revision, "utf8")).toBe(original);
                     }
                     expect(reuse).toMatchObject({file: "src/cache.ts", entryPoint: "readCache", action: "reuse",
@@ -291,6 +438,15 @@ periodic("standalone Plan Review production scenarios", () => {
             } catch (error) {
                 failure = error;
             } finally {
+                const isolated = auth;
+                if (isolated) {
+                    failure = captureFinalizationFailure(failure, () => {
+                        if (isolated.login) {
+                            reportCodexAuthBoundary({...isolated.login, linkedAuth: join(isolated.codexHome, "auth.json")});
+                        }
+                    });
+                    failure = captureFinalizationFailure(failure, () => rmSync(isolated.home, {recursive: true, force: true}));
+                }
                 failure = captureFinalizationFailure(failure, () => fx.cleanup());
                 failure = captureFinalizationFailure(failure, () => expect(checkoutStateSnapshot(root)).toEqual(checkoutBefore));
                 if (result) {

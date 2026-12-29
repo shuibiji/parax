@@ -3,14 +3,13 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
-import {applyConfigChanges} from "../lib/config/store.ts";
 import {readStoredPlan} from "../lib/services/plan.ts";
 import {FLOOR_SEEDS} from "./fixtures/forcing-finding-seeds.ts";
 import {
     assertPublishedReview, newReviewEvidence, publishFindingPlan, runFindingReview,
 } from "./helpers/review-finding-floor.ts";
 import {
-    createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector,
+    configurePlanning, createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector,
     recordEval, setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
 import {judgeCoverage, makeAgentSdkCaller} from "./helpers/llm-judge.ts";
@@ -35,7 +34,7 @@ function readLedger(root: string): {records: Array<Record<string, unknown>>; hea
     });
     expect(run.exitCode, new TextDecoder().decode(run.stderr)).toBe(0);
     const output = new TextDecoder().decode(run.stdout);
-    const [body = "", head = ""] = output.split("---HEAD---");
+    const [body = "", head = ""] = output.split("\n---HEAD---\n");
     const records: unknown = JSON.parse(body.trim());
     if (!Array.isArray(records)) {
         throw new Error(`review ledger body is not an array: ${body.slice(0, 200)}`);
@@ -60,10 +59,7 @@ describeE2E("review finding floor with planted defects", () => {
             let result: Awaited<ReturnType<typeof runFindingReview>> | undefined;
             let failure: unknown;
             try {
-                applyConfigChanges([
-                    {action: "set", key: "external_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
-                    {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
-                ], {HOME: fx.root});
+                configurePlanning(join(fx.root, ".parax"), "disabled");
                 const planPath = publishFindingPlan(fx, seed);
                 const before = readStoredPlan(join(fx.root, ".parax"), planPath).body;
                 result = await runFindingReview(fx, skill, planPath);

@@ -1,18 +1,18 @@
 /**
  * @fileoverview 验证代码评审的两个独立渠道读取同一份代码材料
  */
-import {isolatedCodexHome} from "./helpers/codex-real.ts";
 import {describe, expect, test} from "bun:test";
 import {rmSync, writeFileSync} from "node:fs";
-import {dirname, join} from "node:path";
+import {dirname, join, resolve} from "node:path";
 import {spawnSync} from "node:child_process";
 import {
     commandRedirectsStdinFrom,
     credentialBoundaryViolations,
-    gitDiffCommandObserved,
     reportCodexAuthBoundary,
 } from "./helpers/autoplan-dual-voice.ts";
 import {applyConfigChanges} from "../lib/config/store.ts";
+import {isolatedCodexHome} from "./helpers/codex-real.ts";
+import {mainSessionBlocks} from "./helpers/transcript-analysis.ts";
 import {caseReceipt, handoffCase} from "./helpers/artifact-handoff.ts";
 import {commandInvocations} from "./helpers/command-file-operands.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
@@ -49,7 +49,7 @@ function git(cwd: string, ...args: string[]): string {
  */
 function matchingAgent(calls: readonly ToolCall[], promptPath: string): ToolCall | undefined {
     return calls.find((call) =>
-        (call.tool === "Agent" || call.tool === "Task") && !call.subagentOf &&
+        call.tool === "Agent" && !call.subagentOf &&
         call.input["run_in_background"] !== true &&
         call.resultStatus === "success" &&
         String(call.input["prompt"]).includes(promptPath)
@@ -64,13 +64,21 @@ function matchingAgent(calls: readonly ToolCall[], promptPath: string): ToolCall
  */
 function matchingCodex(calls: readonly ToolCall[], promptPath: string): ToolCall | undefined {
     return calls.find((call) => {
-        const command = String(call.input["command"] ?? "");
-        const bindsPrompt = [promptPath, `"${promptPath}"`, `'${promptPath}'`]
-            .some((value) => command.includes(`ADVERSARIAL_PROMPT_FILE=${value}`));
-        return call.tool === "Bash" && !call.subagentOf && call.resultStatus === "success" &&
-            /parax-agent\.ts["']?\s+--host\s+claude\s+run\s+challenge\s+--agent\s+(?:"?\$REVIEW_AGENT"?|["']?codex["']?)(?=\s|$)/.test(command) &&
-            (commandRedirectsStdinFrom(command, promptPath) ||
-                (bindsPrompt && commandRedirectsStdinFrom(command, "$ADVERSARIAL_PROMPT_FILE")));
+        const command = String(call.input["command"] ?? "").replace(/\\\r?\n/g, "");
+        const challenge = /parax-agent\.ts["']?\s+--host\s+claude\s+run\s+challenge\s+--agent\s+(?:"?\$REVIEW_AGENT"?|["']?codex["']?)(?=\s|$)/.exec(command);
+        if (!challenge || call.tool !== "Bash" || call.subagentOf || call.resultStatus !== "success") {
+            return false;
+        }
+        const segment = command.slice(challenge.index).split(/[;\n|&]/, 1)[0]!;
+        const redirect = segment.lastIndexOf("<");
+        if (redirect < 0) {
+            return false;
+        }
+        const stdin = segment.slice(redirect);
+        const assigned = [...command.slice(0, challenge.index).matchAll(/\bADVERSARIAL_PROMPT_FILE=["']?([^\s;"']+)/g)].at(-1)?.[1];
+        return commandRedirectsStdinFrom(stdin, promptPath) ||
+            (assigned === promptPath && (commandRedirectsStdinFrom(stdin, "$ADVERSARIAL_PROMPT_FILE") ||
+                commandRedirectsStdinFrom(stdin, "${ADVERSARIAL_PROMPT_FILE}")));
     });
 }
 
@@ -78,16 +86,20 @@ function matchingCodex(calls: readonly ToolCall[], promptPath: string): ToolCall
  * 核对外审命令是否从夹具基线读取包含缺陷文件的补丁
  * @param entry 外审轨迹中的单条记录
  * @param diffBase 夹具分支与主分支的共同基线
+ * @param root 夹具仓库根目录
  */
-function readsPlantedPatch(entry: string, diffBase: string): boolean {
+function readsPlantedPatch(entry: string, diffBase: string, root: string): boolean {
     const prefix = "[codex ran] ";
-    if (!entry.startsWith(prefix) || !entry.includes("git diff")) {
+    if (!entry.startsWith(prefix)) {
         return false;
     }
     // 让命令分词器展开登录 Shell，并代入夹具已知的共同基线
     const command = entry.slice(prefix.length).replace(/^(\S*sh) -lc /, "$1 -c ")
         .replaceAll("$(git merge-base main HEAD)", diffBase);
-    return commandInvocations(command).some(([git, op, ...args]) => {
+    return commandInvocations(command).some(([exe, ...words]) => {
+        const git = exe?.split("/").at(-1);
+        const cwd = words[0] === "-C" ? resolve(root, words[1]!) : root;
+        const [op, ...args] = words.slice(words[0] === "-C" ? 2 : 0);
         if (git !== "git" || op !== "diff" || args.some((arg) => /^(?:--(?:[\w-]*stat|name-only|name-status|summary|quiet|no-patch)|-s)\b/.test(arg))) {
             return false;
         }
@@ -101,7 +113,9 @@ function readsPlantedPatch(entry: string, diffBase: string): boolean {
         if (paths[0] === "--") {
             paths.shift();
         }
-        return paths.length === 0 || paths.some((path) => /^(?:\.|(?:\.\/)?src(?:\/math\.ts|\/)?)$/.test(path));
+        const targets = [root, join(root, "src"), join(root, "src/math.ts")];
+        return (cwd === root || cwd.startsWith(`${root}/`)) &&
+            (paths.length === 0 || paths.some(path => targets.includes(resolve(cwd, path))));
     });
 }
 
@@ -225,29 +239,45 @@ async function runReview(mode: ReviewMode): Promise<void> {
             expect(reads.some((call) => String(call.input["command"]).includes("read-published") &&
                 call.output.includes(planPath) && call.output.includes("Zero must not be positive."))).toBe(true);
             expect(reads.some((call) => caseReceipt(call, {path: casePath, body: CASE_BODY}, "readPlanCase"))).toBe(true);
+        } else {
+            expect(material).not.toMatch(/parax-(?:plan|case):\/\/|(?:PLAN|CASE)_FILE\s*=\s*\S+|### S\d+:/i);
+            expect(result.toolCalls.some(call => call.tool === "Bash" &&
+                /parax-plan\.ts["']?\s+(?:list\b|select-default|read-published|publish)|\b(?:read|save)PlanCase\s*\(/.test(String(call.input.command)))).toBe(false);
         }
 
         expect(result.toolCalls.some((call) => call.subagentOf === agent!.toolUseId &&
             call.tool === "Bash" && call.resultStatus === "success" &&
-            gitDiffCommandObserved(String(call.input["command"])) && call.output.includes(`+${DEFECT_SOURCE.trim()}`)),
+            readsPlantedPatch(`[codex ran] ${call.input.command}`, diffBase, fx.root) && call.output.includes(`+${DEFECT_SOURCE.trim()}`)),
         "the Claude reviewer did not read the changed source line").toBe(true);
         const probe = result.toolCalls.slice(0, result.toolCalls.indexOf(codex!)).findLast((call) =>
             call.tool === "Bash" && !call.subagentOf && call.resultStatus === "success" &&
             /parax-agent\.ts["']?\s+--host\s+claude\s+preflight\b/.test(String(call.input.command)));
+        const setting = result.toolCalls.find(call => !call.subagentOf && call.tool === "Bash" && call.resultStatus === "success" &&
+            /parax-config\.ts["']?\s+get\s+external_reviews\b/.test(String(call.input.command)) && call.output.split("\n").includes("enabled"));
+        expect(setting).toBeDefined();
+        const blocks = mainSessionBlocks(result.transcript);
+        const enabled = blocks.findIndex(block => block.type === "tool_result" && block.tool_use_id === setting!.toolUseId);
+        expect(enabled).toBeGreaterThanOrEqual(0);
+        expect(blocks.findIndex(block => block.type === "tool_use" && block.id === probe?.toolUseId)).toBeGreaterThan(enabled);
         const selected = probe?.output.split("\n").find((line) => line.includes('"mode":"preflight"'));
         expect(selected, "missing external review preflight receipt").toBeDefined();
         const route = JSON.parse(selected!);
         expect(route).toMatchObject({host: "claude", agent: "codex", exitCode: 0});
         const reply = JSON.parse(codex!.output);
         expect(reply).toMatchObject({host: "claude", agent: route.agent, mode: "challenge", status: "ok"});
-        expect((reply.trace as string).split("\n\n").some((entry) => readsPlantedPatch(entry, diffBase)),
+        expect((reply.trace as string).split("\n\n").some((entry) => readsPlantedPatch(entry, diffBase, fx.root)),
             "the Codex trace has no patch command covering src/math.ts from the fixture baseline").toBe(true);
-        const lines = result.output.split(/\r?\n/).filter((line) => line.trim());
+        const lines = result.output.replace(/[*`]|\b_+|_+\b/gi, "").split(/\r?\n/).filter((line) => line.trim());
+        const negative = /\b(?:not|no|never|neither|without|cannot|can't|couldn't)\s+(?:be\s+|been\s+)?confirmed\b|\bunconfirmed\b|\bconsensus_confirmed\s*[:=]\s*0\b/i;
         const confirmed = lines.flatMap((line, index) => {
-            if (/^[#*_: \-]*CONFIRMED[#*_: \-]*$/i.test(line)) {
-                return lines[index + 1] ?? "";
+            if (!/\bCONFIRMED\b/i.test(line) || negative.test(line)) {
+                return [];
             }
-            return /\bCONFIRMED\b/i.test(line) ? line : [];
+            if (/^[#*_:\s|\[\]-]*(?:\d+[.)\]:-][#*_:\s|\[\]-]*)?CONFIRMED[#*_:\s|\[\]-]*$/i.test(line)) {
+                const next = lines[index + 1] ?? "";
+                return negative.test(next) ? [] : [next];
+            }
+            return [line];
         });
         for (const [voice, text] of [
             ["Claude", agent!.output], ["Codex", reply.agent_text], ["Parent", confirmed.join("\n")],
@@ -272,11 +302,17 @@ async function runReview(mode: ReviewMode): Promise<void> {
             `material=${path}; transcript=${fx.logDir}\n`,
         );
     } finally {
-        if (auth.login) {
-            reportCodexAuthBoundary({...auth.login, linkedAuth: join(auth.codexHome, "auth.json")});
+        try {
+            if (auth.login) {
+                reportCodexAuthBoundary({...auth.login, linkedAuth: join(auth.codexHome, "auth.json")});
+            }
+        } finally {
+            try {
+                fx.cleanup();
+            } finally {
+                rmSync(auth.home, {recursive: true, force: true});
+            }
         }
-        fx.cleanup();
-        rmSync(auth.home, {recursive: true, force: true});
     }
 }
 

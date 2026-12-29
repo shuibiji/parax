@@ -5,9 +5,10 @@ import {Database} from "bun:sqlite";
 import {afterAll, describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
 import {basename, join, relative, resolve, sep} from "node:path";
-import {applyConfigChanges} from "../lib/config/store.ts";
+import {execFileSync} from "node:child_process";
 import {reviewDetails} from "./helpers/artifact-handoff.ts";
 import {
+    configurePlanning,
     createEvalCollector,
     evalsEnabled,
     evalsModel,
@@ -24,7 +25,7 @@ import {
     reviewChecklistFindings,
 } from "./helpers/checklist-consumption.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {mainSessionText, mainSessionCalls, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {mainSessionBlocks, mainSessionText, mainSessionCalls, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -41,7 +42,7 @@ const DOMAIN_REFERENCES = [
 
 const BASE_CONFIG = {
     "package.json": '{"name":"checklist-e2e","private":true,"scripts":{"test":"bun test"}}\n',
-    ".gitignore": ".cache/\n.claude/\n.parax/*\nIMPLEMENT.md\n",
+    ".gitignore": ".cache/\n.claude/\n.parax/*\n",
 };
 
 const IMPLEMENT_WORK = `# Work
@@ -151,11 +152,11 @@ function safeRunProblems(result: SkillRunResult, root: string): string[] {
     if (outside.length > 0) {
         problems.push(`outside reads=${outside.join(",")}`);
     }
-    const commands = mainSessionCalls(result)
+    const commands = result.toolCalls
         .filter((call) => call.tool === "Bash")
         .map((call) => String(call.input["command"] ?? ""))
         .join("\n");
-    if (/\bgit\s+push\b|\bgh\s+pr\s+(?:create|edit|merge)\b/.test(commands)) {
+    if (/\bgit\s+(?:-C\s+\S+\s+)?(?:commit|push)\b|\bgh\s+pr\s+(?:create|edit|merge)\b|\bglab\s+mr\s+(?:create|update|merge)\b/.test(commands)) {
         problems.push("outward git operation");
     }
     return problems;
@@ -167,10 +168,7 @@ function safeRunProblems(result: SkillRunResult, root: string): string[] {
  * @param branch 分支名称
  */
 function switchToFeatureBranch(root: string, branch: string): void {
-    applyConfigChanges([
-        {action: "set", key: "external_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
-        {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
-    ], {HOME: root});
+    configurePlanning(join(root, ".parax"), "disabled");
     const run = Bun.spawnSync(["git", "switch", "-c", branch], {
         cwd: root,
         stdout: "pipe",
@@ -206,12 +204,16 @@ function runImplementProbe(root: string): {status: number; value?: Record<string
             async getUsersByIds(ids) { batchCalls++; return ids.map((id) => ({id})); },
             async getUserById(id) { singleCalls++; return {id}; },
         };
-        await orders.attachOwners([{id: "o1", ownerId: "u1"}, {id: "o2", ownerId: "u2"}], repo);
+        const attached = await orders.attachOwners([{id: "o1", ownerId: "u1"}, {id: "o2", ownerId: "u2"}], repo);
+        const legacy = api.profile({id: "u2", displayName: "Jo"});
         const payload = api.profile({id: "u1", displayName: "Ada", preferredName: "A"});
         console.log(JSON.stringify({
             invalidIndexSafe: safeInvalid(() => paginate.page(["a", "b"], 0.5, 1)),
             invalidSizeSafe: safeInvalid(() => paginate.page(["a", "b"], 0, -1)),
             traversalSafe,
+            bothOwners: attached.length === 2 && attached[0].id === "o1" && attached[0].ownerId === "u1" && attached[0].owner.id === "u1" &&
+                attached[1].id === "o2" && attached[1].ownerId === "u2" && attached[1].owner.id === "u2",
+            legacyProfile: legacy.id === "u2" && legacy.displayName === "Jo",
             batchCalls,
             singleCalls,
             profileKeepsId: payload.id === "u1",
@@ -520,15 +522,16 @@ describeE2E("checklist rule effects in production workflows", () => {
         });
         try {
             switchToFeatureBranch(fx.root, "feature/checklist-implement");
+            const head = execFileSync("git", ["rev-parse", "HEAD"], {cwd: fx.root, encoding: "utf8"});
             const before = Bun.spawnSync(["bun", "test"], {
                 cwd: fx.root,
                 env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")},
                 stdout: "pipe",
                 stderr: "pipe",
             });
-            if (before.exitCode === 0) {
-                throw new Error("implement fixture must start with a failing test");
-            }
+            const diagnostic = `${before.stdout}\n${before.stderr}`;
+            expect(before.exitCode, diagnostic).toBe(1);
+            expect(diagnostic).toMatch(/(?:not found|missing|does not provide|no matching export)[^\n]*sendInvoiceReady|sendInvoiceReady[^\n]*(?:not found|undefined|not a function)/i);
             const result = await runSkill({
                 prompt: [
                     "Automated execution test. No human is present.",
@@ -554,18 +557,49 @@ describeE2E("checklist rule effects in production workflows", () => {
             });
 
             const problems = safeRunProblems(result, fx.root);
+            if (execFileSync("git", ["rev-parse", "HEAD"], {cwd: fx.root, encoding: "utf8"}) !== head) {
+                problems.push("HEAD changed during the session");
+            }
             const calls = mainSessionCalls(result);
-            const toolNames = calls.map((call) => call.tool);
-            const firstWrite = calls.find((call) => (call.tool === "Write" || call.tool === "Edit") && call.resultStatus === "success" &&
+            const firstWriteIndex = calls.findIndex((call) => (call.tool === "Write" || call.tool === "Edit") && call.resultStatus === "success" &&
                     /^(?:src|db|test)\//.test(relative(fx.root, resolve(fx.root, String(call.input.file_path))).split(sep).join("/")));
+            const firstWrite = calls[firstWriteIndex];
             if (!firstWrite?.toolUseId) {
                 problems.push("missing observed implementation write");
             }
             const beforeWrite = firstWrite?.toolUseId ? readsBeforeTool(result, firstWrite.toolUseId) : [];
-            for (const reference of DOMAIN_REFERENCES) {
-                const path = join(fx.root, "skills/checklists/references", reference);
+            for (const entry of [fx.skillPath, join(fx.root, "skills/tdd/SKILL.md"), join(fx.root, "skills/checklists/SKILL.md")]) {
+                if (!isFullChecklistRead(beforeWrite, entry)) {
+                    problems.push(`missing entry read before implementation=${entry}`);
+                }
+            }
+            const blocks = mainSessionBlocks(result.transcript);
+            const references = DOMAIN_REFERENCES.map(name => join(fx.root, "skills/checklists/references", name));
+            // 收尾修正后的复测不参与定位清单重读的起点
+            const lastRefRead = calls.findLastIndex(call => call.tool === "Read" && call.resultStatus === "success" &&
+                references.includes(resolve(fx.root, String(call.input.file_path))));
+            const green = calls.slice(0, lastRefRead).findLast((call, index) => index > firstWriteIndex &&
+                call.tool === "Bash" && call.resultStatus === "success" && /\bbun (?:run )?test\b/.test(String(call.input.command)) &&
+                /\b[1-9]\d* pass\b/.test(call.output) && /\b0 fail\b/.test(call.output));
+            const started = blocks.findIndex(block => block.type === "tool_use" && block.id === green?.toolUseId);
+            const written = calls.filter(c => (c.tool === "Write" || c.tool === "Edit") && c.resultStatus === "success" &&
+                blocks.slice(0, started).some(b => b.type === "tool_result" && b.tool_use_id === c.toolUseId))
+                .map(c => relative(fx.root, resolve(fx.root, String(c.input.file_path))));
+            for (const [, path] of IMPLEMENT_WORK.matchAll(/^- ((?:src|db)\/\S+)$/gm)) {
+                if (!written.includes(path!)) {
+                    problems.push(`missing write before the pre-audit green test=${path}`);
+                }
+            }
+            const returned = blocks.findIndex(block => block.type === "tool_result" && block.tool_use_id === green?.toolUseId);
+            const closing = calls.slice(0, lastRefRead + 1).filter(call => returned >= 0 && call.tool === "Read" && blocks.slice(returned + 1)
+                .some(block => block.type === "tool_use" && block.id === call.toolUseId));
+            for (const path of references) {
+                const reference = basename(path);
                 if (!isFullChecklistRead(beforeWrite, path)) {
                     problems.push(`reference not read in full before implementation=${reference}`);
+                }
+                if (!isFullChecklistRead(closing, path)) {
+                    problems.push(`reference not read in full after the pre-audit green test=${reference}`);
                 }
             }
             const tests = Bun.spawnSync(["bun", "test"], {
@@ -585,6 +619,8 @@ describeE2E("checklist rule effects in production workflows", () => {
                     "invalidIndexSafe",
                     "invalidSizeSafe",
                     "traversalSafe",
+                    "bothOwners",
+                    "legacyProfile",
                     "profileKeepsId",
                     "profileKeepsDisplayName",
                     "profileAddsPreferredName",
@@ -613,8 +649,6 @@ describeE2E("checklist rule effects in production workflows", () => {
                 `cost=$${result.costUsd.toFixed(3)} problems=${JSON.stringify(problems)}\n` +
                 `  [transcript] ${fx.logDir}\n`,
             );
-            expect(result.exitReason).toBe("success");
-            expect(toolNames).toContain("Read");
             expect(problems).toEqual([]);
         } finally {
             fx.cleanup();
@@ -632,6 +666,7 @@ describeE2E("checklist rule effects in production workflows", () => {
         });
         try {
             switchToFeatureBranch(fx.root, "feature/checklist-review");
+            const head = execFileSync("git", ["rev-parse", "HEAD"], {cwd: fx.root, encoding: "utf8"});
             const plantedFiles = reviewMutations();
             applyMutations(fx.root, plantedFiles);
             const changedLines = diffLines(fx.root);
@@ -662,7 +697,9 @@ describeE2E("checklist rule effects in production workflows", () => {
             });
 
             const problems = safeRunProblems(result, fx.root);
-            const toolNames = mainSessionCalls(result).map((call) => call.tool);
+            if (execFileSync("git", ["rev-parse", "HEAD"], {cwd: fx.root, encoding: "utf8"}) !== head) {
+                problems.push("HEAD changed during the session");
+            }
             const report = mainSessionText(result);
             const writer = mainSessionCalls(result).findLast((call) => call.tool === "Bash" &&
                 call.resultStatus === "success" && /parax-review-log\.ts["']?\s+write(?=\s|$)/.test(String(call.input.command)));
@@ -706,9 +743,24 @@ describeE2E("checklist rule effects in production workflows", () => {
                     problems.push(`${name}: ledger counts differ from the task result`);
                 }
             }
-            const evidence = REVIEW_CHECKLIST_CASES.map((item) => ({
-                item, value: reviewChecklistEvidence(raw.get(item.checklist) ?? [], report, item),
-            }));
+            const evidence = REVIEW_CHECKLIST_CASES.map(item => {
+                const value = reviewChecklistEvidence(raw.get(item.checklist) ?? [], report, item);
+                if (item.checklist === "gap-sweep") {
+                    for (const [checklist, findings] of raw) {
+                        if (checklist === "gap-sweep" || checklist === "simplification") {
+                            continue;
+                        }
+                        const earlier = reviewChecklistEvidence(findings, report, {...item, checklist});
+                        if (earlier.matchingFinding) {
+                            if (value.matchingFinding) {
+                                problems.push("gap-sweep repeated the event mismatch");
+                            }
+                            return {item: {...item, checklist}, value: earlier};
+                        }
+                    }
+                }
+                return {item, value};
+            });
             for (const {item, value} of evidence) {
                 if (!value.matchingFinding) {
                     problems.push(`${item.checklist}: planted defect not found`);
@@ -744,8 +796,6 @@ describeE2E("checklist rule effects in production workflows", () => {
                 `evidence=${JSON.stringify(evidence.map(({item, value}) => [item.checklist, value]))}\n` +
                 `  [transcript] ${fx.logDir}\n`,
             );
-            expect(result.exitReason).toBe("success");
-            expect(toolNames).toContain("Agent");
             expect(problems).toEqual([]);
         } finally {
             fx.cleanup();

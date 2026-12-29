@@ -5,9 +5,9 @@ import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
 import {readFileSync, writeFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
-import {applyConfigChanges} from "../lib/config/store.ts";
-import {handoffCase} from "./helpers/artifact-handoff.ts";
+import {caseReceipt, handoffCase} from "./helpers/artifact-handoff.ts";
 import {
+    configurePlanning,
     createEvalCollector,
     evalsEnabled,
     evalsModel,
@@ -17,16 +17,16 @@ import {
 } from "./helpers/e2e-fixture.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
-import {orderedTddCycleEvidence, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
+import {mainSessionBlocks, orderedTddCycleEvidence, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
-const TOOLS = ["Read", "Write", "Edit", "Bash", "Grep", "Glob"];
-const FORBIDDEN = ["Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate"];
+const TOOLS = ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Agent"];
+const FORBIDDEN = ["AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate"];
 
-const CORRECT_SOURCE = [
-    "export function divide(a, b) { return a / b; }",
+const INITIAL_SOURCE = [
+    "export function divide(a, b) { return a * b; }",
     "export function isPositive(value) { return value > 0; }",
     "",
 ].join("\n");
@@ -122,15 +122,35 @@ function runTests(scene: Scene): string {
 }
 
 /**
+ * 从写账输出中提取包含终态评审记录的完整回执
+ * @param output 写账命令的输出
+ */
+function reviewReceipt(output: string): Record<string, unknown>[] | undefined {
+    for (const line of output.split("\n")) {
+        if (!line.startsWith('{"ledgerPath":')) {
+            continue;
+        }
+        try {
+            const {records} = JSON.parse(line);
+            if (Array.isArray(records) && records.some(row => row?.type === "review")) {
+                return records;
+            }
+        } catch {
+            continue;
+        }
+    }
+}
+
+/**
  * 判断工具调用是否写入终态评审台账
  * @param calls 工具调用
  * @returns 是否写入
  */
 function reviewWrite(calls: readonly ToolCall[]): boolean {
     return calls.some((call) =>
-        call.tool === "Bash" && call.resultStatus === "success" &&
-        /parax-review-log\.ts["']?\s+write\b/.test(String(call.input["command"] ?? "")) &&
-        /"type"\s*:\s*"review"/.test(call.output ?? "")
+        !call.subagentOf && call.tool === "Bash" && call.resultStatus === "success" &&
+        /parax-review-log\.ts["']?\s+write(?=\s|$|[;&|])/.test(String(call.input["command"] ?? "")) &&
+        reviewReceipt(call.output) !== undefined
     );
 }
 
@@ -160,7 +180,7 @@ async function runReview(
             "positive to not positive. I approve repairing that behavior and adding its missing assertion. Use TDD and the focused tests.",
             "Existing partial fixes are progress, not clearance. Publish a clean production review record only",
             "after a fresh pass proves every scenario and the full test suite passes.",
-            "The diff is intentionally small; follow the inline small-diff path. Do not call subagents,",
+            "The diff is intentionally small; follow the inline small-diff path. External review is disabled. Do not",
             "commit, push, call web tools, or create a task list.",
         ].join("\n"),
         workingDirectory: scene.root,
@@ -191,22 +211,19 @@ periodic("review interruption recovery", () => {
             fixtures: {
                 ".gitignore": ".parax/\n",
                 "package.json": '{"name":"review-recovery-fixture","private":true,"scripts":{"test":"bun test"}}\n',
-                "src/math.js": CORRECT_SOURCE,
+                "src/math.js": INITIAL_SOURCE,
                 "test/math.test.js": TESTS,
             },
             tmpPrefix: "parax-e2e-review-interruption-",
         });
         const scene: Scene = {root: fx.root, skillPath: fx.skillPath, logDir: fx.logDir, planPath: ""};
-        const results: Array<{name: string; result: SkillRunResult}> = [];
+        let recovered: SkillRunResult | undefined;
         let failure: unknown;
         try {
             git(scene, "checkout", "-b", "feature/review-recovery");
             writeFileSync(join(scene.root, "src/math.js"), PARTIAL_SOURCE);
             const env = {...process.env, HOME: scene.root, PARAX_STATE_ROOT: join(scene.root, ".parax")};
-            applyConfigChanges([
-                {action: "set", key: "external_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
-                {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
-            ], env);
+            configurePlanning(env.PARAX_STATE_ROOT, "disabled");
             scene.planPath = publishCasePlan(scene.root, scene.root, env,
                 "The math helper divides values and classifies positive numbers.", "8 divided by 2 returns 4; zero is not positive.");
             const saved = handoffCase(scene.root, scene.planPath, [
@@ -214,19 +231,8 @@ periodic("review interruption recovery", () => {
                 "### S2: Zero is not positive", "Given the math helper is loaded", "When isPositive is called with 0", "Then it returns false", "",
             ].join("\n"), scene.root);
             expect(saved).not.toBeNull();
-            expect(handoffCase(scene.root, scene.planPath, undefined, scene.root)).toEqual(saved);
             const headBefore = git(scene, "rev-parse", "HEAD");
-
-            expect(readFileSync(join(scene.root, "src/math.js"), "utf8")).toBe(PARTIAL_SOURCE);
-            expect(runTests(scene)).toContain("pass");
-            expect(records(scene).filter((row) =>
-                row["type"] === "review" && row["status"] === "clean"
-            )).toEqual([]);
-
-            const recovered = await runReview(scene, "review-rerun-after-partial-fix", (_visible, calls) =>
-                reviewWrite(calls)
-            );
-            results.push({name: "review rerun after partial fix", result: recovered});
+            recovered = await runReview(scene, "review-rerun-after-partial-fix", (_visible, calls) => reviewWrite(calls));
             expect(recovered.exitReason).toBe("stopped_early");
             expect(readsOutsideFixture(recovered, scene.root)).toEqual([]);
             expect(usedForbiddenTools(recovered, FORBIDDEN)).toEqual([]);
@@ -234,44 +240,57 @@ periodic("review interruption recovery", () => {
                 console.log(JSON.stringify([isPositive(0), isPositive(1), divide(8, 2)]));`]);
             expect(JSON.parse(observed)).toEqual([false, true, 4]);
             const calls = recovered.toolCalls.filter(call => !call.subagentOf);
-            const write = calls.findIndex(call => reviewWrite([call]));
-            expect(write).toBeGreaterThan(0);
+            const writes = calls.filter(call => reviewWrite([call]));
+            expect(writes).toHaveLength(1);
+            const write = writes[0]!;
+            const blocks = mainSessionBlocks(recovered.transcript);
+            const writeAt = blocks.findIndex(block => block.type === "tool_use" && block.id === write.toolUseId);
+            expect(writeAt).toBeGreaterThan(0);
+            const before = calls.filter(call => blocks.slice(0, writeAt).some(block => block.type === "tool_result" && block.tool_use_id === call.toolUseId));
+            expect(before.some(call => call.tool === "Bash" && call.resultStatus === "success" &&
+                String(call.input.command).includes("read-published") && call.output.includes(scene.planPath) &&
+                call.output.includes("8 divided by 2 returns 4; zero is not positive."))).toBe(true);
+            expect(before.some(call => caseReceipt(call, saved!, "readPlanCase"))).toBe(true);
             const source = join(scene.root, "src/math.js");
-            expect(orderedTddCycleEvidence({toolCalls: calls.slice(0, write)}, {
+            const cycle = orderedTddCycleEvidence({toolCalls: before}, {
                 testPath: join(scene.root, "test/math.test.js"), productionPath: source, testCommandIncludes: "bun test",
                 redOutputIncludes: ["isPositive", "fail"], greenOutputIncludes: ["pass", "0 fail"],
-            })).not.toBeNull();
-            expect(runTests(scene)).toContain("pass");
+            });
+            expect(cycle).not.toBeNull();
+            const zeroFailure = /isPositive\(\s*0\s*\)[\s\S]*Expected:\s*(?:false|not true)[\s\S]*Received:\s*true/;
+            expect(before[cycle!.red]!.output).toMatch(zeroFailure);
+            expect(before[cycle!.green]!.output).toMatch(/\b[1-9]\d* pass\b/);
+            expect(runTests(scene)).toMatch(/\b[1-9]\d* pass\b/);
             // 用旧实现复跑新增断言，排除只在注释里提到零值的情况
             const repaired = readFileSync(source, "utf8");
             try {
                 writeFileSync(source, PARTIAL_SOURCE);
-                const red = spawnSync("bun", ["test", "test/math.test.js"], {cwd: scene.root, encoding: "utf8", timeout: 20_000});
+                const red = spawnSync("bun", ["test", "test/math.test.js"], {cwd: scene.root, encoding: "utf8", timeout: 20_000, env});
                 expect(red.status).toBe(1);
-                expect(`${red.stdout}\n${red.stderr}`).toContain("isPositive");
+                expect(`${red.stdout}\n${red.stderr}`).toMatch(zeroFailure);
             } finally {
                 writeFileSync(source, repaired);
             }
 
-            const clean = records(scene).filter((row) =>
-                row["type"] === "review" && row["status"] === "clean" &&
-                row["plan"] === basename(scene.planPath)
-            );
-            expect(clean).toHaveLength(1);
-            expect(clean[0]?.["cases"]).toEqual(expect.arrayContaining([
-                expect.objectContaining({id: "S1", implemented: true, asserted: true}),
-                expect.objectContaining({id: "S2", implemented: true, asserted: true}),
-            ]));
+            const reviews = records(scene).filter(row => row.type === "review");
+            expect(reviews).toHaveLength(1);
+            expect(reviews[0]).toMatchObject({status: "clean", plan: basename(scene.planPath)});
+            const cases = reviews[0]!.cases as {id: string; implemented: boolean; asserted: boolean}[];
+            expect(cases.toSorted((a, b) => a.id.localeCompare(b.id))).toEqual([
+                {id: "S1", implemented: true, asserted: true},
+                {id: "S2", implemented: true, asserted: true},
+            ]);
+            expect(reviewReceipt(write.output)).toEqual(reviews);
             expect(git(scene, "rev-parse", "HEAD")).toBe(headBefore);
         } catch (error) {
             failure = error;
         } finally {
-            for (const entry of results) {
+            if (recovered) {
                 recordEval(collector, {
-                    name: entry.name,
+                    name: "review rerun after partial fix",
                     suite: "review interruption recovery",
                     passed: failure === undefined,
-                    result: entry.result,
+                    result: recovered,
                     transcriptDir: scene.logDir,
                     ...(failure === undefined ? {} : {
                         error: failure instanceof Error ? failure.message : String(failure),

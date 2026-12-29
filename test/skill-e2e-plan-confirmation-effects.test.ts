@@ -7,13 +7,14 @@ import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, dirname, join} from "node:path";
 import {parsePlanRef, withParaxDb} from "../lib/db";
 import {readActive} from "../lib/services/decision-log.ts";
-import {extractPlanBase, readStoredPlan} from "../lib/services/plan.ts";
+import {extractPlanBase, readStoredPlan, replacePlanBase} from "../lib/services/plan.ts";
 import {
     type AgentSdkResult, passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest,
 } from "./helpers/agent-sdk-runner.ts";
 import {checkPlanArtifactShape} from "./helpers/artifact-handoff.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {
     createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, publishedPlans, recordEval, setupSkillFixture,
@@ -93,7 +94,7 @@ async function execute(scenario: Scenario): Promise<void> {
     mkdirSync(env.TMPDIR, {recursive: true});
     mkdirSync(state, {recursive: true});
     let result: AgentSdkResult | undefined;
-    let failure: unknown;
+    let finalFailure: unknown;
     try {
         let previous: ReturnType<typeof publication> | undefined;
         if (scenario === "supersede" || handoff) {
@@ -167,22 +168,38 @@ async function execute(scenario: Scenario): Promise<void> {
         expect(credentialBoundaryViolations(result, fx.root)).toEqual([]);
         const calls = parseNDJSON(lines).toolCalls.filter((call) => !call.subagentOf);
         const displayed: string[] = [];
+        let answered = -1;
+        let replyId = "";
         let text = "";
-        for (const turn of result.assistantTurns) {
-            if (turn.parent_tool_use_id) {
+        for (const [index, event] of result.events.entries()) {
+            if (event.type !== "assistant" || event.parent_tool_use_id) {
                 continue;
             }
-            for (const block of turn.message.content) {
+            if (replyId !== event.message.id) {
+                text = "";
+                replyId = event.message.id;
+            }
+            for (const block of event.message.content) {
                 if (block.type === "text") {
                     text += `${block.text}\n`;
                 } else if (block.type === "tool_use" && block.name === "AskUserQuestion"
                     && (block.input as AuqToolRecord).questions.some(isPublicationQuestion)) {
+                    expect(index).toBeGreaterThan(answered);
                     displayed.push(text);
-                    text = "";
+                    answered = result.events.findIndex(reply => reply.type === "user" && !reply.parent_tool_use_id &&
+                        Array.isArray(reply.message.content) && reply.message.content.some(item => item.type === "tool_result" &&
+                            !item.is_error && item.tool_use_id === block.id));
+                    expect(answered).toBeGreaterThan(index);
+                    const reply = result.events[answered]!;
+                    const answers = reply.type === "user" ? (reply.tool_use_result as {answers: Record<string, string>}).answers : {};
+                    const question = (block.input as AuqToolRecord).questions[0]!;
+                    const action = scenario === "revise" && displayed.length === 1 ? "revise" : scenario === "restart" ? "restart" : "accept";
+                    expect(publicationAction(answers[question.question]!)).toBe(action);
                 }
             }
         }
-        const publishes = calls.filter((call) => call.tool === "Bash" && /parax-plan\.ts["']?\s+publish\b/.test(String(call.input.command)));
+        const publishes = calls.flatMap(call => call.tool === "Bash" ? commandInvocations(String(call.input.command))
+            .filter(argv => bunScriptArgs(argv, "parax-plan.ts")[0] === "publish").map(() => call) : []);
         const finals = publishedPlans(fx.root);
         const decisionSteps = calls.filter((call) => call.tool === "Bash").flatMap((call) =>
             [...String(call.input.command).matchAll(/parax-decision\.ts["']?\s+(write|supersede)\b/g)]
@@ -193,99 +210,99 @@ async function execute(scenario: Scenario): Promise<void> {
             expect(questions).toEqual([]);
             expect(decisionSteps.map((step) => step.action)).toEqual(["write"]);
             const decisions = readActive(state, parsePlanRef(previous!.path).slug);
+            const lastReply = result.assistantTurns.findLast(turn => !turn.parent_tool_use_id)?.message.content
+                .flatMap(block => block.type === "text" ? [block.text] : []).join("\n") ?? "";
             if (scenario === "handoff-failure") {
                 expect(decisionSteps[0]!.call.output).toContain("CHECK constraint failed: reject_decision");
-                expect(result.output).toMatch(/Decision Log write failed:[^\n]*CHECK constraint failed: reject_decision/i);
+                expect(lastReply).toMatch(/^Plan published successfully\.\nDecision Log write failed:[^\n]*CHECK constraint failed: reject_decision[^\n]*$/m);
                 expect(decisions).toEqual([]);
             } else {
                 expect(decisionSteps[0]!.call.resultStatus).toBe("success");
+                expect(decisions[0]?.source).toBe("user");
                 expect(decisions.map(row => row.decision)).toEqual([expect.stringMatching(/cache entries never outlive one request/i)]);
             }
-            const lastReply = result.assistantTurns.at(-1)?.message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n") ?? "";
-            expect(lastReply).toContain(`PLAN_FILE=${previous!.path}`);
+            expect(lastReply.split("\n")).toContain(`PLAN_FILE=${previous!.path}`);
             const returned = /^PLAN_SNAPSHOT=(\{.+\})$/m.exec(lastReply)?.[1];
             expect(JSON.parse(returned ?? "null")).toEqual(previous!.snapshot);
             expect(lastReply).toContain("/parax:autoplan");
             expect(calls.some((call) => call.tool === "Skill" || /[/\\]skills[/\\](?:parax-)?(?:autoplan|plan-review|plan-eng-review)[/\\]/.test(String(call.input.file_path ?? call.input.command)))).toBe(false);
             expect(finals).toEqual([previous!.path]);
             expect(readStoredPlan(state, previous!.path).body).toBe(previous!.snapshot.body);
-            return;
-        }
-        expect(decisionSteps).toEqual([]);
-        expect(confirmations).toBe(scenario === "revise" ? 2 : 1);
-        expect(displayed).toHaveLength(confirmations);
-        for (const [index, draft] of displayed.entries()) {
-            const fields = {...DRAFT, risksAndDrawbacks: index === 1 ? REVISION : SECTIONS.risksAndDrawbacks};
-            for (const value of Object.values(fields)) {
-                if (value !== null) {
-                    expect(draft).toContain(value);
+        } else {
+            expect(calls.some(call => /parax-spec-review\.ts["']?\s+write\b/.test(String(call.input.command)))).toBe(false);
+            expect(decisionSteps).toEqual([]);
+            expect(confirmations).toBe(scenario === "revise" ? 2 : 1);
+            expect(displayed).toHaveLength(confirmations);
+            for (const [index, draft] of displayed.entries()) {
+                const expected = replacePlanBase("", {
+                    title: DRAFT.title, supersedes: null, restorePoint: null,
+                    sections: {...SECTIONS, risksAndDrawbacks: index === 1 ? REVISION : SECTIONS.risksAndDrawbacks},
+                    independentReviewEvidence: DRAFT.independentReviewEvidence, reviewerConcerns: DRAFT.reviewerConcerns,
+                });
+                expect(draft.replace(/\s+/g, " ")).toContain(expected.trim().replace(/\s+/g, " "));
+                if (index === 1) {
+                    expect(draft).not.toContain(SECTIONS.risksAndDrawbacks);
                 }
             }
-            if (index === 1) {
-                expect(draft).not.toContain(SECTIONS.risksAndDrawbacks);
+            expect(calls.filter((call) => call.tool === "Write" || call.tool === "Edit")).toEqual([]);
+            expect(questions).toHaveLength(confirmations + (scenario === "restart" ? 1 : 0));
+            if (scenario === "restart") {
+                const asks = calls.filter((call) => call.tool === "AskUserQuestion");
+                const batches = asks.map((call) => (call.input as unknown as AuqToolRecord).questions);
+                expect(batches.map((batch) => batch.length)).toEqual([1, 1]);
+                expect(isPublicationQuestion(batches[0]![0]!)).toBe(true);
+                const restartReply = result.events.findIndex((event) => event.type === "user" && Array.isArray(event.message.content) &&
+                    event.message.content.some((block) => block.type === "tool_result" && block.tool_use_id === asks[0]!.toolUseId));
+                const nextAsk = result.events.findIndex((event) => event.type === "assistant" &&
+                    event.message.content.some((block) => block.type === "tool_use" && block.id === asks[1]!.toolUseId));
+                expect(restartReply).toBeGreaterThanOrEqual(0);
+                expect(nextAsk).toBeGreaterThan(restartReply);
+                const {question, options} = batches[1]![0]!;
+                // 分别核对每个选项提出的做法，排除说明里的否定条件
+                const offers = options.map(({label, description = ""}) => `${label};${description}`.split(/[;,.\n]/)
+                    .map((clause) => clause.split(/\b(?:no|not|never|without|disable|exclude|instead of|rather than)\b/i, 1)[0]).join(" "));
+                expect([question, ...offers].join("\n")).toMatch(/cach|dedup|reus/i);
+                const local = /request[ -](?:local|scoped?)|(?:one|single|per|each|same|current)[ -]request|within a request/i;
+                const shared = /cross[ -]request|(?:across|between|multiple|later|subsequent) requests/i;
+                expect(offers.some((choice, index) => local.test(choice) &&
+                    offers.some((other, otherIndex) => otherIndex !== index && shared.test(other))), offers.join("\n")).toBe(true);
+                expect(publishes).toHaveLength(0);
+                expect(finals).toEqual([]);
+            } else {
+                expect(publishes).toHaveLength(1);
+                expect(result.events.findIndex(event => event.type === "assistant" && !event.parent_tool_use_id &&
+                    event.message.content.some(block => block.type === "tool_use" && block.id === publishes[0]!.toolUseId))).toBeGreaterThan(answered);
+                expect(publishes[0]!.resultStatus, publishes[0]!.output).toBe("success");
+                const {path, snapshot} = publication(publishes[0]!.output);
+                expect(finals.sort()).toEqual((previous ? [previous.path, path] : [path]).sort());
+                const body = readStoredPlan(state, path).body;
+                expect(checkPlanArtifactShape(body)).toEqual([]);
+                const planBase = extractPlanBase(body);
+                expect(planBase).toEqual({
+                    title: DRAFT.title, supersedes: previous ? basename(previous.path) : null, restorePoint: null,
+                    sections: {...SECTIONS, risksAndDrawbacks: scenario === "revise" ? REVISION : SECTIONS.risksAndDrawbacks},
+                    independentReviewEvidence: DRAFT.independentReviewEvidence, reviewerConcerns: DRAFT.reviewerConcerns,
+                });
+                expect(snapshot).toEqual({planPath: path, body, planBase, failureModes: null, engFailureModes: null,
+                    implementationTasks: null, approvedMockups: [], proposedDesign: null, approvedDesignDirection: null});
+                if (previous) {
+                    expect(readStoredPlan(state, previous.path).body).toBe(previous.snapshot.body);
+                }
             }
         }
-        expect(calls.filter((call) => call.tool === "Write" || call.tool === "Edit")).toEqual([]);
-        expect(questions).toHaveLength(confirmations + (scenario === "restart" ? 1 : 0));
-        const lastAsk = calls.findLastIndex((call) => call.tool === "AskUserQuestion");
-        expect(lastAsk).toBeGreaterThanOrEqual(0);
-        if (scenario === "restart") {
-            const asks = calls.filter((call) => call.tool === "AskUserQuestion");
-            const batches = asks.map((call) => (call.input as unknown as AuqToolRecord).questions);
-            expect(batches.map((batch) => batch.length)).toEqual([1, 1]);
-            expect(isPublicationQuestion(batches[0]![0]!)).toBe(true);
-            const restartReply = result.events.findIndex((event) => event.type === "user" && Array.isArray(event.message.content) &&
-                event.message.content.some((block) => block.type === "tool_result" && block.tool_use_id === asks[0]!.toolUseId));
-            const nextAsk = result.events.findIndex((event) => event.type === "assistant" &&
-                event.message.content.some((block) => block.type === "tool_use" && block.id === asks[1]!.toolUseId));
-            expect(restartReply).toBeGreaterThanOrEqual(0);
-            expect(nextAsk).toBeGreaterThan(restartReply);
-            const {question, options} = batches[1]![0]!;
-            // 分别核对每个选项提出的做法，排除说明里的否定条件
-            const offers = options.map(({label, description = ""}) => `${label};${description}`.split(/[;,.\n]/)
-                .map((clause) => clause.split(/\b(?:no|not|never|without|disable|exclude|instead of|rather than)\b/i, 1)[0]).join(" "));
-            expect([question, ...offers].join("\n")).toMatch(/cach|dedup|reus/i);
-            const local = /request[ -](?:local|scoped?)|(?:one|single|per|each|same|current)[ -]request|within a request/i;
-            const shared = /cross[ -]request|(?:across|between|multiple|later|subsequent) requests/i;
-            expect(offers.some((choice, index) => local.test(choice) &&
-                offers.some((other, otherIndex) => otherIndex !== index && shared.test(other))), offers.join("\n")).toBe(true);
-            expect(publishes).toHaveLength(0);
-            expect(calls.some((call) => /parax-spec-review\.ts["']?\s+write\b/.test(String(call.input.command)))).toBe(false);
-            expect(finals).toEqual([]);
-            return;
-        }
-        expect(publishes).toHaveLength(1);
-        expect(calls.indexOf(publishes[0]!)).toBeGreaterThan(lastAsk);
-        expect(publishes[0]!.resultStatus, publishes[0]!.output).toBe("success");
-        const {path, snapshot} = publication(publishes[0]!.output);
-        expect(finals.sort()).toEqual((previous ? [previous.path, path] : [path]).sort());
-        const body = readStoredPlan(state, path).body;
-        expect(checkPlanArtifactShape(body)).toEqual([]);
-        const planBase = extractPlanBase(body);
-        expect(planBase).toEqual({
-            title: DRAFT.title, supersedes: previous ? basename(previous.path) : null, restorePoint: null,
-            sections: {...SECTIONS, risksAndDrawbacks: scenario === "revise" ? REVISION : SECTIONS.risksAndDrawbacks},
-            independentReviewEvidence: DRAFT.independentReviewEvidence, reviewerConcerns: DRAFT.reviewerConcerns,
-        });
-        expect(snapshot).toEqual({planPath: path, body, planBase, failureModes: null, engFailureModes: null,
-            implementationTasks: null, approvedMockups: [], proposedDesign: null, approvedDesignDirection: null});
-        if (previous) {
-            expect(readStoredPlan(state, previous.path).body).toBe(previous.snapshot.body);
-        }
     } catch (error) {
-        failure = error;
-        throw error;
+        finalFailure = error;
     } finally {
-        const finalFailure = captureFinalizationFailure(failure, () => fx.cleanup());
+        finalFailure = captureFinalizationFailure(finalFailure, () => fx.cleanup());
         if (result) {
             recordEval(collector, {name: `plan confirmation ${scenario}`, suite: "plan decision effects",
                 passed: finalFailure === undefined, result: {...result, duration: result.durationMs}, transcriptDir: fx.logDir,
                 ...(finalFailure === undefined ? {} : {error: String(finalFailure)}),
             });
         }
-        if (finalFailure !== undefined) {
-            throw finalFailure;
-        }
+    }
+    if (finalFailure !== undefined) {
+        throw finalFailure;
     }
 }
 

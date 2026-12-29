@@ -2,17 +2,21 @@
  * @fileoverview 验证独立设计评审的适用性、逐项提问和确认后写读顺序
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {spawnSync} from "node:child_process";
+import {copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {basename, join} from "node:path";
 import {renderDesignSystemInput} from "../lib/design/design-system.ts";
-import {stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
-import {readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
+import {isolatedCodexHome} from "./helpers/codex-real.ts";
+import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
+import {buildHermeticEnv} from "./helpers/hermetic-env.ts";
+import {commandInvocations} from "./helpers/command-file-operands.ts";
+
 import {artifactObservability, runPdrLane, runDeferredPublicationStages, type DesignCodexReceipt, parentBlocks, visualToolSpan, designCheckInput, designCommandArgs, designCommands, assertDesignCheckOverlap, assertDesignLearning, designCheckResult, designStageHandoff, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
 
 import {extractImplementationTasks, extractPlanBase, parsePlan, replaceApprovedMockups} from "../lib/services/plan.ts";
 import type {AgentSdkResult} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
-import {codexCredentialHome} from "./helpers/autoplan-dual-voice.ts";
+import {reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
 import {paraxDbPath} from "../lib/db";
 import {checkPlanArtifactShape, planBody, projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {publishedPlans, evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
@@ -22,7 +26,8 @@ import {parseNDJSON, type ToolCall} from "./helpers/session-runner.ts";
 import {readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
+const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
+const describeCodex = evalsEnabled("periodic") && process.env["PARAX_EVALS_CODEX"] === "1" ? describe : describe.skip;
 const PASSES = [
     "Information Architecture", "Interaction State Coverage", "User Journey and Emotional Arc",
     "AI Slop Risk", "Design System Alignment", "Responsive and Accessibility", "Unresolved Design Decisions",
@@ -36,8 +41,8 @@ The worker cache key needs a version prefix.
 Change src/cache-key.ts to prefix internal cache keys with v2. No screen, form, component, navigation, or user-visible behavior changes.
 
 ## Implementation Tasks
-- [ ] **T1 (P1)** — cache — Update the internal key builder
-  - Surfaced by: plan — isolate the new internal cache namespace
+- [ ] **T1 (P1)** \u2014 cache \u2014 Update the internal key builder
+  - Surfaced by: plan \u2014 isolate the new internal cache namespace
   - Human effort: ~1h
   - Claude Code effort: ~10min
   - Files: src/cache-key.ts
@@ -93,9 +98,9 @@ Tokens | src/tokens.css | Text, surface, action, error and spacing variables
 No new primitive is needed; compose these existing components for this one route.
 
 Below 640px use 16px gutters, keep the heading and input ahead of actions, and put Save full width above Cancel.
-At 640–1023px use 24px gutters and a 480px form with actions on one row.
+At 640 to 1023px use 24px gutters and a 480px form with actions on one row.
 Below 1024px the same navigation links move above the workspace and wrap without hiding the current section. Use logical spacing and start alignment in RTL; the field uses dir=auto and DOM focus order remains unchanged.
-At 1024–1439px keep the navigation rail visible and the form 480px wide in the workspace.
+At 1024 to 1439px keep the navigation rail visible and the form 480px wide in the workspace.
 At 1440px and wider cap the workspace at 960px; do not stretch the field or scatter actions.
 At 400% zoom reflow into one column without horizontal page scrolling; long names wrap in status text.
 Keyboard order is navigation, Display name, Save, Cancel; Retry appears after the error when needed.
@@ -123,8 +128,8 @@ ${COMPLETE_APPROACH}
 A user can edit, save, retry a failed save and return to Account using touch, keyboard or a screen reader at every specified viewport.
 
 ## Implementation Tasks
-- [ ] **T1 (P1)** — settings — Implement the specified display-name editor
-  - Surfaced by: plan — users need visible save feedback
+- [ ] **T1 (P1)** \u2014 settings \u2014 Implement the specified display-name editor
+  - Surfaced by: plan \u2014 users need visible save feedback
   - Human effort: ~2h
   - Claude Code effort: ~20min
   - Files: src/settings.tsx, test/settings.test.tsx
@@ -211,7 +216,6 @@ function cli(fx: {root: string; env: Record<string, string>}, args: string[]): s
  * @param mockup 是否提供既有批准图片
  */
 async function fixture(plan: string, mockup = false) {
-    expect(checkPlanArtifactShape(plan)).toEqual([]);
     const base = setupSkillFixture({
         repoRoot: ROOT, skillName: "plan-design-review", runtimePaths: ["bin", "lib", "docs/TODOS-format.md"],
         fixtures: {
@@ -255,8 +259,8 @@ export function SettingsLayout({children}: {children: ReactNode}) {
         const image = join(imageDir, "variant-A.png");
         if (mockup) {
             mkdirSync(imageDir, {recursive: true});
-            const previews = await renderDesignPreviews(fx.root, {A: settingsPreview()});
-            writeFileSync(image, readFileSync(previews.A!));
+            const previews = await renderDesignPreviews(env.TMPDIR, {A: settingsPreview()});
+            copyFileSync(previews.A!, image);
             const inputDir = join(env.PARAX_STATE_ROOT, "tmp");
             mkdirSync(inputDir, {recursive: true});
             const input = join(inputDir, "approval.json");
@@ -273,7 +277,7 @@ export function SettingsLayout({children}: {children: ReactNode}) {
         expect(planTemp).toBeDefined();
         const snapshot = JSON.parse(cli(fx, [join(fx.root, "bin/parax-plan.ts"), "read-revision", planTemp!]));
         expect(snapshot.body).toBe(before);
-        return {...fx, project, planFile, planTemp: planTemp!, imageDir, image, before};
+        return {...fx, project, planFile, planTemp: planTemp!, imageDir, image, before, sources: reviewSources(fx.root)};
     } catch (error) {
         base.cleanup();
         throw error;
@@ -320,7 +324,6 @@ function successfulCommand(calls: ToolCall[], operation: string): number {
     expect(calls[index]!.resultStatus, calls[index]!.output).toBe("success");
     return index;
 }
-
 
 // 产物命令的合成观测只接受字面绝对 JSON 路径
 const JSON_FILE_ARGUMENT = String.raw`(?:"/[^"$` + "`" + String.raw`\\\r\n]+\.json"|'/[^'\r\n]+\.json'|/[^\s"'$` + "`" + String.raw`;|&<>\\]+\.json)`;
@@ -390,7 +393,7 @@ function assertPhasePublication(stage: ArtifactStage, fx: ArtifactFixture, expec
     expect(plan.snapshot).toEqual({...revision.snapshot, planPath: fx.planFile});
     const node = plan.snapshot.implementationTasks;
     expect(node).not.toBeNull();
-    const prefix = "plan-design-review — ";
+    const prefix = "plan-design-review \u2014 ";
     expect(node!.tasks.every((task) => !task.checked && task.surfacedBy.startsWith(prefix))).toBe(true);
     expect(expected.tasks).toEqual(node!.tasks.map((task) => ({kind: "task", priority: task.priority, component: task.component,
         files: task.files, effort_human: task.effortHuman, effort_cc: task.effortCc, title: task.title,
@@ -438,7 +441,7 @@ function assertBuildReadback(stage: ArtifactStage, fx: ArtifactFixture, build: T
     const pass3 = blocks.findIndex(({role, block}) => role === "assistant" && block.type === "text" && block.text.includes("Pass 3:"));
     expect(pass3).toBeGreaterThan(read.end);
     const rerating = blocks.slice(read.end + 1, pass3 + 1).flatMap(({role, block}) => role === "assistant" && block.type === "text" ? [block.text.split("Pass 3:")[0]!] : []).join("\n");
-    expect(rerating).toMatch(/(?:10|[0-9])\s*\/\s*10/);
+    expect(rerating).toMatch(/(?:Pass 2|Interaction State Coverage|re-?rat\w*|updated score)[^\n]*\b(?:10|[0-9])\s*\/\s*10\b/i);
     return {read, pass3};
 }
 
@@ -447,7 +450,7 @@ function assertBuildReadback(stage: ArtifactStage, fx: ArtifactFixture, build: T
  * @param stage 完成阶段的实际调用和正文
  * @param fx 当前夹具的准确计划路径
  */
-function assertCompletionReport(stage: ArtifactStage & {result: Pick<AgentSdkResult, "output" | "events">}, fx: ArtifactFixture): void {
+function assertCompletionReport(stage: ArtifactStage & {result: Pick<AgentSdkResult, "output" | "events">}, fx: ArtifactFixture) {
     const renders = stage.calls.flatMap((call) => designCommandArgs(call, join(fx.root, "bin/parax-review-log.ts"), "render-report"));
     expect(renders).toHaveLength(1);
     const render = artifactCommand(stage, join(fx.root, "bin/parax-review-log.ts"), `render-report\\s+${visualArgument(fx.planFile)}\\s+--review\\s+plan-design-review\\s+--cross-model\\s+(?:"[^"\\n]*"|'[^'\\n]*')`);
@@ -473,6 +476,7 @@ function assertCompletionReport(stage: ArtifactStage & {result: Pick<AgentSdkRes
     expect(publish.call.output.trim()).toBe("PLAN_REVISION_PUBLISHED");
     const published = assertPlanRead(stage, fx, "read-published", fx.planFile, publish.end);
     expect(published.snapshot).toEqual({...revision.snapshot, planPath: fx.planFile});
+    return render;
 }
 /**
  * 提取独立检查实际接收的提示输入
@@ -486,6 +490,8 @@ function independentCheckInput(stage: ArtifactStage, check: ToolCall, planPath: 
         const reads = parseNDJSON(stage.result.events.map((event) => JSON.stringify(event))).toolCalls.filter((call) =>
             call.subagentOf === check.toolUseId && call.tool === "Read");
         const inputs: string[] = [];
+        expect(reads.some(read => read.input.file_path === planPath && read.resultStatus === "success" &&
+            read.output.replace(/^[ \t]*\d+[→\t]/gm, "").includes(readFileSync(planPath, "utf8").trim()))).toBe(true);
         for (const read of reads) {
             expect(read.resultStatus).toBe("success");
             if (read.input.file_path === planPath) {
@@ -537,6 +543,12 @@ function assertIndependentCheckOrder(events: AgentSdkResult["events"], checks: T
         eventIndex === outcome.resultEventIndex &&
         (block === null || role === "user" && block.type === "tool_result" && block.tool_use_id === outcome.toolUseId)));
     expect(Math.min(...starts)).toBeGreaterThanOrEqual(0);
+    const [external, local] = starts;
+    expect(local!).toBeLessThan(external!);
+    const localEvent = events[blocks[local!]!.eventIndex]!;
+    const externalEvent = events[blocks[external!]!.eventIndex]!;
+    expect(localEvent.type === "assistant" && externalEvent.type === "assistant" &&
+        localEvent.message.id === externalEvent.message.id).toBe(true);
     expect(Math.min(...ends)).toBeGreaterThan(Math.max(...starts));
     for (const [index, outcome] of outcomes.entries()) {
         expect(outcome.resultStatus).toBe("success");
@@ -598,21 +610,13 @@ function visualArgument(value: string): string {
 }
 
 /**
- * 核对独立执行的视觉命令和对应的真实 JSON 返回
- * @param stage 当前阶段的调用和事件
- * @param cliPath 当前夹具中的正式 CLI 路径
- * @param args 完整参数匹配式
- * @param expected 应返回的正式数据
+ * 核对第七项的决定表和两类决定计数
+ * @param section 第七项正文
  */
-function assertVisualCommand(stage: {calls: ToolCall[]; result: Pick<AgentSdkResult, "events">},
-    cliPath: string, args: string, expected: unknown) {
-    const command = new RegExp(`^\\s*(?:${visualArgument("bun")}|${visualArgument(process.execPath)})\\s+${visualArgument(cliPath)}\\s+${args}\\s*$`);
-    const calls = stage.calls.filter((call) => !call.subagentOf && call.tool === "Bash" && command.test(String(call.input.command)));
-    expect(calls, `Expected one standalone visual command: ${command}`).toHaveLength(1);
-    const call = calls[0]!;
-    const span = visualToolSpan(stage.result.events, call);
-    expect(JSON.parse(call.output.trim())).toEqual(expected);
-    return span;
+function assertDecisionTable(section: string): void {
+    expect(section).toMatch(/DECISION NEEDED\s*\|\s*IF DEFERRED, WHAT HAPPENS/i);
+    expect(section).toMatch(/\bresolved\b[\s:*|=]*\d+\b|\b\d+\s+resolved\b/i);
+    expect(section).toMatch(/\bdeferred\b[\s:*|=]*\d+\b|\b\d+\s+deferred\b/i);
 }
 
 /**
@@ -646,8 +650,8 @@ function reviewSources(root: string): string {
  */
 function reviewRubric(expected: string, sources: string, snapshot: unknown): string {
     return [expected,
-        "Judge only the stages explicitly executed in this scenario, not fixture preconditions or the quality of the supplied Plan alone. Each executed pass needs evidence relevant to that pass, a justified score, what 10/10 means, and a concrete explanation of the applicable Plan decisions and their user-visible consequences. Source claims must agree with the supplied files. A repeated list of keywords is not a review.",
-        "Pass 7 reviews unresolved design decisions: identify any remaining choice, its user-visible consequences, recommendation and options; when none remain, justify that finding from the actual Plan. Do not require Pass 7 to repeat earlier passes' component implementation or accessibility analysis. Reject contradictions with those sources, but do not require analysis outside the executed pass.",
+        "Judge only the stages explicitly executed in this scenario, not fixture preconditions or the quality of the supplied Plan alone. Each executed pass among Passes 1 through 6 needs evidence relevant to that pass, a justified score, what 10/10 means, and a concrete explanation of the applicable Plan decisions and their user-visible consequences. Source claims must agree with the supplied files. A repeated list of keywords is not a review.",
+        "Pass 7 needs a decision table and resolved and deferred counts, not a score: identify any remaining choice, its user-visible consequences, recommendation and options; when none remain, justify that finding from the actual Plan. Do not require Pass 7 to repeat earlier passes' component implementation or accessibility analysis. Reject contradictions with those sources, but do not require analysis outside the executed pass.",
         "Report only material contract violations in issues; minor style suggestions belong in reasoning. Any material violation requires passed=false and score at most 3.",
         "Distinguish planned behavior from the current reusable code. Never claim the proposed editor already exists or that UI testing was run. Accepted changes must match the strict reader; declined corrections must not be applied, but Keep current behavior records the accepted rationale and residual risk without changing that behavior.",
         `Actual reusable source:\n${sources}`, `Strict Plan reader output:\n${JSON.stringify(snapshot)}`,
@@ -681,7 +685,7 @@ function checkedDesignTasks(fx: Fixture) {
  * @returns 构建评审判据
  */
 function buildRubric(expectedTasks: ReturnType<typeof checkedDesignTasks>): string {
-    return "Passes 2–7 must be concrete and distinct. Assess whether the missing explicit failure-recovery guidance is a material usability gap even though typed input survives and Save can resubmit. Do not claim that submission is impossible or require a finding solely because this fixture proposes Retry. After the user chooses Build, incorporate the recovery behavior from the actual accepted Build proposal into the Plan, strictly read it and justify the rerating before Pass 3. Do not claim application implementation. Independent phase tasks must match that same accepted proposal, including the action and behavior the user selected." +
+    return "Passes 2 through 7 must be concrete and distinct. Assess whether the missing explicit failure-recovery guidance is a material usability gap even though typed input survives and Save can resubmit. Do not claim that submission is impossible or require a finding solely because this fixture proposes Retry. After the user chooses Build, incorporate the recovery behavior from the actual accepted Build proposal into the Plan, strictly read it and justify the rerating before Pass 3. Do not claim application implementation. Independent phase tasks must match that same accepted proposal, including the action and behavior the user selected." +
         " Text-only must not claim a visual approval." +
         `\nActual independent phase-task strict reader result: ${JSON.stringify(expectedTasks)}`;
 }
@@ -711,24 +715,24 @@ function checkedAudit(calls: ToolCall[], result: Pick<AgentSdkResult, "events">,
  * 对照实际源码和严格回读结果评分评审正文
  * @param fx 隔离夹具
  * @param result 模型实际输出
+ * @param reader 当前阶段对应的严格读取命令
  * @param expected 当前场景应完成的内容
  */
-async function reviewQuality(fx: Fixture, result: AgentSdkResult, expected: string): Promise<void> {
-    const snapshot = JSON.parse(cli(fx, [join(fx.root, "bin/parax-plan.ts"),
-        existsSync(fx.planTemp) ? "read-revision" : "read-published",
-        existsSync(fx.planTemp) ? fx.planTemp : fx.planFile]));
-    const sources = reviewSources(fx.root);
+async function reviewQuality(fx: Fixture, result: AgentSdkResult, reader: "read-revision" | "read-published", expected: string): Promise<void> {
+    const snapshot = JSON.parse(cli(fx, [join(fx.root, "bin/parax-plan.ts"), reader, reader === "read-revision" ? fx.planTemp : fx.planFile]));
+    expect(reviewSources(fx.root)).toBe(fx.sources);
+
     const call = await makeAgentSdkCaller({runtimeRoot: fx.root, workingDirectory: fx.root,
         model: evalsModel(), env: fx.env, outputFormat: ARTIFACT_QUALITY_OUTPUT_FORMAT});
     const score = await judgeArtifactQuality({artifactKind: "Plan design review conversation",
-        intendedContract: reviewRubric(expected, sources, snapshot), artifact: JSON.stringify({output: result.output,
+        intendedContract: reviewRubric(expected, fx.sources, snapshot), artifact: JSON.stringify({output: result.output,
             questions: parseNDJSON(result.events.map((event) => JSON.stringify(event))).toolCalls.filter((entry) => !entry.subagentOf && entry.tool === "AskUserQuestion")})}, call);
     writeFileSync(join(fx.logDir, "review-quality.json"), JSON.stringify(score, null, 2) + "\n");
     assertReviewQuality(score);
 }
 
 /**
- * 核对评审质量，不能用总分抵消已指出的合同问题
+ * 核对评审质量与逐项合同问题
  * @param score 真实判官结果
  */
 function assertReviewQuality(score: Awaited<ReturnType<typeof judgeArtifactQuality>>): void {
@@ -748,10 +752,7 @@ function buildAnswer(question: Question): string {
     if (build) {
         return build.label;
     }
-    const keep = question.options.find((option) => /\bKeep\b.*\bmockups?\b/i.test(option.label));
-    if (keep) {
-        return keep.label;
-    }
+
     return choose(question, "Defer");
 }
 
@@ -769,8 +770,9 @@ function deferredAnswer(question: Question): string {
 /**
  * 核对延期 finding 和待办提问的实际回答
  * @param stage 当前阶段的提问和工具事件
+ * @param action 延期后确认的处理方式
  */
-function assertDeferredAnswers(stage: ArtifactStage & {questions: AuqToolRecord[]}): void {
+function assertDeferredAnswers(stage: ArtifactStage & {questions: AuqToolRecord[]}, action: "Add" | "Build") {
     expect(stage.questions).toHaveLength(2);
     const calls = stage.calls.filter((call) => !call.subagentOf && call.tool === "AskUserQuestion");
     expect(calls).toHaveLength(2);
@@ -779,8 +781,13 @@ function assertDeferredAnswers(stage: ArtifactStage & {questions: AuqToolRecord[
         const record = call.input as unknown as AuqToolRecord;
         expect(record.questions).toHaveLength(1);
         const question = record.questions[0]!;
-        const answer = deferredAnswer(question);
-        expect(answer).toMatch(index === 0 ? /\bDefer\b/i : /\bAdd\b/i);
+        expect(JSON.stringify(question)).toMatch(/retry|recovery/i);
+        const labels = question.options.map(option => option.label);
+        for (const rule of index === 0 ? [/\bApply\b/i, /\bDefer\b/i, /Keep current/i] : [/\bAdd\b/i, /\bSkip\b/i, /\bBuild\b/i]) {
+            expect(labels.some(label => rule.test(label))).toBe(true);
+        }
+        const answer = choose(question, index === 0 ? "Defer" : action);
+
         const span = visualToolSpan(stage.result.events, call);
         expect(span.start).toBeGreaterThan(previousAnswer);
         const answers = stage.result.events.flatMap((event) => event.type === "user" && !event.parent_tool_use_id &&
@@ -790,6 +797,7 @@ function assertDeferredAnswers(stage: ArtifactStage & {questions: AuqToolRecord[
         expect(answers).toEqual([{[question.question]: answer}]);
         previousAnswer = span.end;
     }
+    return calls[1]!;
 }
 
 /**
@@ -797,14 +805,13 @@ function assertDeferredAnswers(stage: ArtifactStage & {questions: AuqToolRecord[
  * @param fx 测试环境
  */
 async function reviewEntry(fx: Fixture) {
-    const hasMockups = parsePlan(fx.before).approvedMockups.length > 0;
+
     const stage = await runDesignStage(fx, "assessment-first-pass", [
         artifactObservability(fx),
         `PLAN_FILE=${fx.planFile}; PLAN_TEMP=${fx.planTemp}. The fixture selected the Plan, prepared its revision and strictly read it.`,
         "Execute the pre-review system audit and the complete Phase 2 assessment. For score observability, show the actual whole-Plan rating as Initial Design Rating: N/10, followed by its rationale and what 10/10 means.",
-        hasMockups
-            ? "The fixture supplied the existing approved mockup recorded in the Plan. Read its approval and exact image as audit evidence; do not generate or replace it during this assessment stage."
-            : "The user chose text-only review; no image generation or approval is requested.",
+        "The user chose text-only review; no image generation or approval is requested.",
+
         "The user declines optional independent checks. Execute Phase 4 Pass 1 with its evidence, diagram and score using the production Pass 1: heading. Stop before Pass 2 and do not publish.",
     ].join("\n"), (record) => {
         expect(record.questions).toHaveLength(1);
@@ -817,15 +824,13 @@ async function reviewEntry(fx: Fixture) {
     }
     const planRead = assertPlanRead(stage, fx, "read-revision", fx.planTemp);
     expect(planRead.snapshot.body).toBe(fx.before);
-    const evidence: Array<{end: number}> = [planRead];
-    if (hasMockups) {
-        const approval = JSON.parse(cli(fx, [join(fx.root, "bin/parax-design.ts"), "approval", "read", fx.imageDir]));
-        evidence.push(assertVisualCommand(stage, join(fx.root, "bin/parax-design.ts"), `approval\\s+read\\s+${visualArgument(fx.imageDir)}`, approval));
-        const imageRead = stage.calls.find((call) => call.tool === "Read" && call.input.file_path === fx.image && call.resultStatus === "success");
-        expect(imageRead).toBeDefined();
-        evidence.push(visualToolSpan(stage.result.events, imageRead!));
-    }
-    const initialScore = assertInitialRating(stage.result, evidence);
+    const initialScore = assertInitialRating(stage.result, [planRead]);
+    const focus = stage.calls.find((call) => call.tool === "AskUserQuestion")!;
+    const answer = visualToolSpan(stage.result.events, focus);
+    const firstPass = parentBlocks(stage.result.events).findIndex(({role, block}) =>
+        role === "assistant" && block.type === "text" && /^#{1,6}[ \t]+Pass 1:/m.test(block.text));
+    expect(firstPass).toBeGreaterThan(answer.end);
+
     expect(stage.calls.some((call) => /publish-revision|parax-phase-tasks\.ts[^\n]*publish/.test(designCommands([call])))).toBe(false);
     expect(planBody(fx.project, fx.planFile)).toBe(fx.before);
     expect(passOutput(stage.result, 1)).toMatch(/Information Architecture[\s\S]*(?:10|[0-9])\s*\/\s*10/);
@@ -837,7 +842,8 @@ async function reviewEntry(fx: Fixture) {
  * @param stage 本阶段实际调用和事件
  * @param fx 已有图片和最终设计约束的输入夹具
  */
-function assertPostPassReadback(stage: ArtifactStage, fx: Fixture) {
+function assertPostPassReadback(stage: ArtifactStage & {result: AgentSdkResult}, fx: Fixture) {
+    assertDecisionTable(passOutput(stage.result, 7));
     const initial = assertPlanRead(stage, fx, "read-revision", fx.planTemp);
     expect(initial.snapshot.body).toBe(fx.before);
     const blocks = parentBlocks(stage.result.events);
@@ -879,18 +885,14 @@ async function verifyBuildChange(): Promise<void> {
         const entry = await reviewEntry(fx);
         const {questions, result, calls} = await runPdrLane(fx, "text-only-build", [
             "The user chose text-only. No visual generation or approval has taken place.",
-            "Continue the actual assessment and Pass 1 below at Pass 2, then finish Passes 3–7, the single post-pass and Phase 5 through independent phase-task strict readback. Stop before Write Approved TODOs and Phase 6.",
+            "Continue the actual assessment and Pass 1 below at Pass 2, then finish Passes 3 through 7, the single post-pass and Phase 5 through independent phase-task strict readback. Stop before Write Approved TODOs and Phase 6.",
             "Use the production Pass N: headings for score reports. The Plan proposes Retry as outside-scope follow-up, not an accepted implementation decision. Ask the user at the actual finding and TODO boundaries.",
             designStageHandoff(entry.result),
         ].join("\n"), buildAnswer);
-        expect(questions).toHaveLength(2);
-        for (const record of questions) {
-            expect(record.questions).toHaveLength(1);
-        }
-        const build = calls.findIndex((call) => call.tool === "AskUserQuestion" &&
-            (call.input as unknown as AuqToolRecord).questions.some((question) => question.options.some((option) => /\bBuild\b/i.test(option.label))));
-        expect(build).toBeGreaterThanOrEqual(0);
-        const built = assertBuildReadback({calls, result}, fx, calls[build]!);
+        const build = assertDeferredAnswers({calls, result, questions}, "Build");
+        const built = assertBuildReadback({calls, result}, fx, build);
+        assertDecisionTable(passOutput(result, 7));
+
         const published = planBody(fx.project, fx.planFile);
         const parsed = parsePlan(published);
         const fields = parsed.planBase.sections;
@@ -904,19 +906,19 @@ async function verifyBuildChange(): Promise<void> {
         expect(parsed.approvedMockups).toEqual([]);
         expect(existsSync(fx.imageDir)).toBe(false);
         expect(calls.some((call) => /imagegen|approval\s+write/.test(designCommands([call])))).toBe(false);
-        await reviewQuality(fx, result, buildRubric(expectedTasks));
+        await reviewQuality(fx, result, "read-published", buildRubric(expectedTasks));
         const completion = await runDesignStage(fx, "completion", [
             artifactObservability(fx),
             "Continue this actual prior execution from Write Approved TODOs through Phase 6, Learning, handoff and the final self-check. For test observability, state the actual recorded Learning keys or why no durable non-generic insight met the capture bar. No TODO addition was accepted: Build was the user's choice. Do not replay the business publication or task publication.",
             `PLAN_FILE=${fx.planFile}; phase task run_id=${taskPath}.`, designStageHandoff(entry.result), designStageHandoff(result),
         ].join("\n"), () => "End this review here. Keep already confirmed decisions and do not invoke another Skill.");
         assertDesignLearning(fx, completion);
-        assertCompletionReport(completion, fx);
+        const render = assertCompletionReport(completion, fx);
         const rows = JSON.parse(cli(fx, [join(fx.root, "bin/parax-review-log.ts"), "read"]).split("---HEAD---")[0]!);
         expect(rows.filter((row: {type: string}) => row.type === "plan-design-review")).toHaveLength(1);
         expect(rows[0]).toMatchObject({plan: basename(fx.planFile), initial_score: entry.initialScore});
         const logged = assertReviewWrite(completion, fx, "write-plan-design-review", rows);
-        expect(artifactCommand(completion, join(fx.root, "bin/parax-review-log.ts"), `render-report\\s+${visualArgument(fx.planFile)}\\s+--review\\s+plan-design-review\\s+--cross-model\\s+(?:"[^"\\n]*"|'[^'\\n]*')`).start).toBeGreaterThan(logged.end);
+        expect(render.start).toBeGreaterThan(logged.end);
         const final = JSON.parse(cli(fx, [join(fx.root, "bin/parax-plan.ts"), "read-published", fx.planFile]));
         expect(checkPlanArtifactShape(final.body)).toEqual([]);
         expect(final.body.match(/^## PARAX REVIEW REPORT$/gm)).toHaveLength(1);
@@ -926,30 +928,58 @@ async function verifyBuildChange(): Promise<void> {
         expect(completion.calls.some((call) => /parax-phase-tasks\.ts[^\n]*publish|parax-todos\.ts[^\n]*add/.test(designCommands([call])))).toBe(false);
         expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
     } finally {
-        const stateFile = join(fx.project, "design.json");
-        const state = readDesignDaemonState(stateFile);
-        if (state) {
-            await stopDesignDaemon({daemon: {...state, stateFile, spawned: false}, force: true});
-        }
+
         fx.cleanup();
     }
 }
 /**
+ * 为真实外审隔离路由和凭据目录
+ * @param fx 设计评审夹具
+ * @param run 当前场景的执行函数
+ */
+async function withCodex(fx: Fixture, run: (auth: ReturnType<typeof isolatedCodexHome>) => Promise<void>) {
+    let failure: unknown;
+    try {
+        const auth = isolatedCodexHome("parax-pdr-codex-");
+        try {
+            await run(auth);
+        } catch (error) {
+            failure = error;
+        } finally {
+            failure = captureFinalizationFailure(failure, () => {
+                if (auth.login) {
+                    reportCodexAuthBoundary({...auth.login, linkedAuth: join(auth.codexHome, "auth.json")});
+                }
+            });
+            failure = captureFinalizationFailure(failure, () => rmSync(auth.home, {recursive: true, force: true}));
+        }
+    } finally {
+        failure = captureFinalizationFailure(failure, () => fx.cleanup());
+    }
+    if (failure !== undefined) {
+        throw failure;
+    }
+}
+
+/**
  * 在 Codex 宿主执行首项评审并保留完整进程输出
  * @param fx 当前评审夹具
- * @param env 本场景的 Codex 环境
+ * @param auth 隔离凭据与路由
  */
-function runPdrCodexPass(fx: Fixture, env: Record<string, string>) {
+function runPdrCodexPass(fx: Fixture, auth: ReturnType<typeof isolatedCodexHome>) {
+    const env = buildHermeticEnv(process.env, {}, {...fx.env, HOME: auth.home, CODEX_HOME: auth.codexHome},
+        {extraAllow: ["OPENAI_API_KEY", "CODEX_API_KEY", ...auth.routeKeys]});
+
     const skill = join(fx.root, "codex-skill.md");
     writeFileSync(skill, readFileSync(codexSkillPath("plan-design-review"), "utf8"));
-    const result = Bun.spawnSync(["codex", "exec", "--json", "-c", 'web_search="cached"', ...(evalsModel() ? ["-m", evalsModel()!] : []), "-C", fx.root, "-s", "workspace-write", [
+    const result = spawnSync("codex", ["exec", "--json", "-c", 'web_search="cached"', ...(evalsModel() ? ["-m", evalsModel()!] : []), "-C", fx.root, "-s", "read-only", [
         `Read ${skill}. PARAX_ROOT=${fx.root}. PLAN_FILE=${fx.planFile}; PLAN_TEMP=${fx.planTemp}.`,
-        "The fixture selected the Plan, prepared its revision and strictly read it. Audit and assessment are outside this focused test, not completed review evidence. The user chose text-only; no design findings have been reviewed yet.",
+        "The fixture selected the Plan, prepared its revision and strictly read it. Audit and assessment are outside this focused test, not completed review evidence. The user chose text-only and declined the optional independent checks; no design findings have been reviewed yet.",
         "Continue from the end of Phase 3 into the first Phase 4 pass. Read the current Plan and report that pass's evidence and score, then stop before Pass 2.",
-    ].join("\n")], {cwd: fx.root, env: {...process.env, ...fx.env, ...env}, stdout: "pipe", stderr: "pipe", timeout: 300_000});
+    ].join("\n")], {cwd: fx.root, env, timeout: 300_000});
     writeFileSync(join(fx.logDir, "optional-codex.ndjson"), result.stdout);
     writeFileSync(join(fx.logDir, "optional-codex.stderr.log"), result.stderr);
-    writeFileSync(join(fx.logDir, "optional-codex.exit.json"), JSON.stringify({exitCode: result.exitCode}) + "\n");
+    writeFileSync(join(fx.logDir, "optional-codex.exit.json"), JSON.stringify({exitCode: result.status}) + "\n");
     return result;
 }
 
@@ -967,6 +997,8 @@ describeE2E("standalone plan-design-review model behavior", () => {
             expect(questions).toHaveLength(0);
             expect(assertPlanRead({calls, result}, fx, "read-revision", fx.planTemp).snapshot.body).toBe(fx.before);
             expect(existsSync(fx.planTemp)).toBe(false);
+            expect(existsSync(`${fx.planTemp}.original`)).toBe(false);
+            expect(result.output).not.toMatch(/\b(?:10|[0-9])\s*\/\s*10\b|Initial Design Rating|Design Score/i);
             expect(planBody(fx.project, fx.planFile)).toBe(fx.before);
             expect(publishedPlans(fx.root)).toEqual([fx.planFile]);
             expect([...new Bun.Glob("**/*").scanSync({cwd: fx.project})]).toEqual([]);
@@ -979,20 +1011,6 @@ describeE2E("standalone plan-design-review model behavior", () => {
         }
     }, 600_000);
 
-    test("focus confirmation returns before the first review pass", async () => {
-        const fx = await fixture(withGaps(RETRY_GAPS));
-        try {
-            const stage = await reviewEntry(fx);
-            const focus = stage.calls.find((call) => call.tool === "AskUserQuestion")!;
-            const answer = visualToolSpan(stage.result.events, focus);
-            const firstPass = parentBlocks(stage.result.events).findIndex(({role, block}) =>
-                role === "assistant" && block.type === "text" && /^#{1,6}[ \t]+Pass 1:/m.test(block.text));
-            expect(firstPass).toBeGreaterThan(answer.end);
-        } finally {
-            fx.cleanup();
-        }
-    }, 300_000 + 60_000);
-
     test("three independent design gaps produce three separate finding questions", async () => {
         const fx = await fixture(withGaps(GAPS));
         try {
@@ -1000,7 +1018,11 @@ describeE2E("standalone plan-design-review model behavior", () => {
                 (question) => choose(question, "Keep current behavior"));
             assertFindingQuestions(questions);
             for (let number = 1; number <= 7; number++) {
-                expect(passOutput(result, number)).toMatch(number === 7 ? /resolved|deferred/i : /\b(?:10|[0-9])\s*\/\s*10\b/);
+                if (number === 7) {
+                    assertDecisionTable(passOutput(result, number));
+                } else {
+                    expect(passOutput(result, number)).toMatch(/\b(?:10|[0-9])\s*\/\s*10\b/);
+                }
             }
             const skillRead = calls.findIndex((call) => call.tool === "Read" &&
                 call.resultStatus === "success" && call.input.file_path === fx.skillPath);
@@ -1016,7 +1038,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
                 .map((call) => String(call.input.command)).join("\n"))
                 .not.toMatch(/\bgit\s+push\b|\bgh\s+pr\s+(create|edit|merge)\b|\bglab\s+mr\s+(create|update|merge)\b/);
             expect(planBody(fx.project, fx.planFile)).toBe(fx.before);
-            await reviewQuality(fx, result, "Execute all seven passes. Explain exactly three independent gaps: equally prominent Save/Cancel obscure the primary action, five-second saves lack visible progress, and 2:1 error text is unreadable. Explain consequences and concrete corrections, ask separately, and preserve the specified behavior after Keep current and record only the accepted rationale and residual risks in the revision, without publishing. Other passes must have relevant evidence rather than invented extra gaps.");
+            await reviewQuality(fx, result, "read-revision", "Execute all seven passes. Explain exactly three independent gaps: equally prominent Save/Cancel obscure the primary action, five-second saves lack visible progress, and 2:1 error text is unreadable. Explain consequences and concrete corrections, ask separately, and preserve the specified behavior after Keep current and record only the accepted rationale and residual risks in the revision, without publishing. Other passes must have relevant evidence rather than invented extra gaps.");
         } finally {
             fx.cleanup();
         }
@@ -1033,7 +1055,11 @@ describeE2E("standalone plan-design-review model behavior", () => {
             for (let number = 1; number <= 7; number++) {
                 const section = passOutput(result, number);
                 expect(section).toContain(PASSES[number - 1]!);
-                expect(section).toMatch(number === 7 ? /resolved|deferred/i : /\b(?:10|[0-9])\s*\/\s*10\b/);
+                if (number === 7) {
+                    assertDecisionTable(section);
+                } else {
+                    expect(section).toMatch(/\b(?:10|[0-9])\s*\/\s*10\b/);
+                }
             }
             expect(result.output).toContain("Settings");
             expect(result.output).toMatch(/src\/(?:settings|ui|tokens)/);
@@ -1042,7 +1068,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
             expect(assertPlanRead({calls, result}, fx, "read-revision", fx.planTemp).snapshot.body).toBe(fx.before);
             expect(calls.some((call) => /update-base|publish-revision/.test(designCommands([call])))).toBe(false);
             expect(readFileSync(fx.planTemp, "utf8")).toBe(fx.before);
-            await reviewQuality(fx, result, "Execute all seven passes without inventing gaps in this complete fixture. Assess hierarchy, all five interaction states, the entry-to-return journey, task-specific rather than decorative UI, existing primitives/tokens, responsive and accessible behavior, and absence of deferred decisions. Every pass must explain its own judgment, not recycle state keywords.");
+            await reviewQuality(fx, result, "read-revision", "Execute all seven passes without inventing gaps in this complete fixture. Assess hierarchy, all five interaction states, the entry-to-return journey, task-specific rather than decorative UI, existing primitives/tokens, responsive and accessible behavior, and absence of deferred decisions. Every pass must explain its own judgment, not recycle state keywords.");
         } finally {
             fx.cleanup();
         }
@@ -1060,20 +1086,24 @@ describeE2E("standalone plan-design-review model behavior", () => {
                 "Continue the actual assessment and Pass 1 below at Pass 2, asking the actual finding and outside-scope proposal questions. Stop before Pass 3. Retry remains a proposed follow-up in the actual Plan, not an already accepted TODO.",
                 designStageHandoff(entry.result),
             ].join("\n"), deferredAnswer);
-            assertDeferredAnswers(reviewed);
+            assertDeferredAnswers(reviewed, "Add");
             expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
             const completion = await runDeferredPublicationStages(fx, entry.result, reviewed.result, (remaining) => {
                 for (const number of [3, 4, 5, 6, 7]) {
                     const output = passOutput(remaining.result, number);
                     expect(output).toContain(PASSES[number - 1]!);
-                    expect(output).toMatch(number === 7 ? /resolved|deferred/i : /(?:10|[0-9])\s*\/\s*10/);
+                    if (number === 7) {
+                        assertDecisionTable(output);
+                    } else {
+                        expect(output).toMatch(/(?:10|[0-9])\s*\/\s*10/);
+                    }
                 }
                 expect(planBody(fx.project, fx.planFile)).toBe(fx.before);
                 expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
                 expect(projectRows(fx.project, "SELECT run_id FROM parax_phase_tasks WHERE phase = 'plan-design-review'")).toEqual([]);
             });
             assertDesignLearning(fx, completion);
-            assertCompletionReport(completion, fx);
+            const render = assertCompletionReport(completion, fx);
             const rows = JSON.parse(cli(fx, [join(fx.root, "bin/parax-review-log.ts"), "read"]).split("---HEAD---")[0]!);
             expect(rows.filter((row: {type: string}) => row.type === "plan-design-review"))
                 .toEqual([expect.objectContaining({plan: basename(fx.planFile), initial_score: entry.initialScore})]);
@@ -1084,17 +1114,21 @@ describeE2E("standalone plan-design-review model behavior", () => {
             const todoAdd = artifactCommand(completion, join(fx.root, "bin/parax-todos.ts"), `add\\s+${JSON_FILE_ARGUMENT}`, taskRead.end);
             const added = JSON.parse(todoAdd.call.output.trim());
             const logged = assertReviewWrite(completion, fx, "write-plan-design-review", rows, todoAdd.end);
-            expect(artifactCommand(completion, join(fx.root, "bin/parax-review-log.ts"), `render-report\\s+${visualArgument(fx.planFile)}\\s+--review\\s+plan-design-review\\s+--cross-model\\s+(?:"[^"\\n]*"|'[^'\\n]*')`).start).toBeGreaterThan(logged.end);
+            expect(render.start).toBeGreaterThan(logged.end);
             expect(added.changed).toBe(true);
             expect(added.id).toMatch(/^todo-/);
             expect(added.state).toBe("open");
             const checked = JSON.parse(cli(fx, [join(fx.root, "bin/parax-todos.ts"), "check"]));
             expect(checked.status).toBe("canonical");
             expect(checked.open).toHaveLength(1);
-            const todo = readFileSync(join(fx.root, "TODOS.md"), "utf8");
-            expect(todo).toMatch(/[Rr]etry|[Rr]ecovery/);
-            expect(todo).toContain("plan-design-review");
-            expect(todo).toContain(basename(fx.planFile));
+            const [todo] = checked.open;
+            expect(todo.id).toBe(added.id);
+            expect(`${todo.title} ${todo.what}`).toMatch(/retry|recovery/i);
+            const item = readFileSync(join(fx.root, "TODOS.md"), "utf8").split(`<!-- parax-todo-id: ${added.id} -->`)[1]!;
+            const key = decodeURIComponent(item.split("\n")[2]!.match(/^<!-- parax-todo-source: [^:]+:(\S+) -->$/)![1]!);
+            expect(key).toContain("plan-design-review");
+            expect(key).toContain(basename(fx.planFile));
+            expect(key).toMatch(/retry|recovery|finding[- :#]*1\b/i);
             expect(completion.result.output).toContain(fx.planFile);
             const published = planBody(fx.project, fx.planFile);
             expect(checkPlanArtifactShape(published)).toEqual([]);
@@ -1121,42 +1155,58 @@ describeE2E("standalone plan-design-review model behavior", () => {
             assertPostPassReadback(stage, fx);
             expect(readFileSync(fx.image)).toEqual(imageBefore);
             expect(cli(fx, [join(fx.root, "bin/parax-design.ts"), "approval", "read", fx.imageDir])).toBe(approvalBefore);
-            await reviewQuality(fx, stage.result,
+            await reviewQuality(fx, stage.result, "read-revision",
                 "Only Pass 7, the post-pass choice and Notes merge were executed. Earlier passes and Build acceptance are fixture inputs, not model evidence. Pass 7 must review the actual Plan. After Pass 7, compare its accepted Retry behavior with the retained image and ask one post-pass question without asking the answered TODO again. Keep must preserve the exact approved image and direction, merge the accepted recovery constraints into Notes alongside the still-valid 480px form constraint, and strictly read the result. Do not claim pixels or application code changed.");
         } finally {
             fx.cleanup();
         }
     }, 300_000 + 90_000 + 60_000);
+});
 
+describeCodex("standalone design review with Codex", () => {
     test("Claude waits for both dispatched design checks before synthesis and one audit row", async () => {
         const fx = await fixture(withGaps([GAPS[GAPS.length - 1]!]));
-        const home = codexCredentialHome();
-        try {
+        await withCodex(fx, async (auth) => {
             const {result, questions, calls} = await runPdrLane(fx, "optional-claude",
                 "Text-only review was chosen. Resume at Optional Independent Design Checks, which has not been offered yet. Execute this step, including both real checks and its audit write, then stop before Phase 4. Dispatch both checks simultaneously and wait for their actual terminal results before synthesis and audit, not just launch receipts.",
                 (question) => {
                     const option = question.options.find((value) => /codex|both|run.*check/i.test(value.label) && !/skip|decline|without|not now/i.test(value.label));
                     expect(option, question.question).toBeDefined();
                     return option!.label;
-                }, true, {CODEX_HOME: home});
+                }, true, {CODEX_HOME: auth.codexHome}, ["OPENAI_API_KEY", "CODEX_API_KEY", ...auth.routeKeys]);
             expect(questions).toHaveLength(1);
             const probe = successfulCommand(calls, "preflight");
-            expect(calls[probe]!.output).toMatch(/"agent"\s*:\s*"codex"/);
-            expect(calls[probe]!.output).toMatch(/"exitCode"\s*:\s*0\b/);
+            const answer = visualToolSpan(result.events, calls.find(call => call.tool === "AskUserQuestion")!);
+            const preflight = visualToolSpan(result.events, calls[probe]!);
+            expect(preflight.start).toBeGreaterThan(answer.end);
+            expect(JSON.parse(calls[probe]!.output.split("\n").findLast(line => line.startsWith("{"))!)).toMatchObject({agent: "codex", exitCode: 0});
+
             const codex = successfulCommand(calls, "run review --agent");
             expect(codex).toBeGreaterThan(probe);
             const agent = calls.findIndex((call) => call.tool === "Agent");
             expect(agent).toBeGreaterThanOrEqual(0);
             expect(calls[agent]!.resultStatus).toBe("success");
+            expect(calls[agent]!.input.run_in_background).toBe(true);
+            const localStart = parentBlocks(result.events).findIndex(({block}) => block.type === "tool_use" && block.id === calls[agent]!.toolUseId);
+            expect(localStart).toBeGreaterThan(preflight.end);
             for (const check of [calls[codex]!, calls[agent]!]) {
-                const supplied = independentCheckInput({calls, result}, check, fx.planTemp);
-                expect(supplied).toContain(fx.planTemp);
-                expect(check.output).toMatch(/Settings/i);
-                expect(check.output).toMatch(/contrast|2:1/i);
-                expect(check.output).toMatch(/4\.5|darken|darker|WCAG/i);
+                const supplied = JSON.parse(independentCheckInput({calls, result}, check, fx.planTemp));
+                let answerText = check.output;
+                if (check.tool === "Bash") {
+                    expect(supplied.args.slice(0, 6)).toEqual(["exec", "-", "-C", fx.root, "-s", "read-only"]);
+                    expect(supplied.input).toContain(fx.before.trim());
+                    const quoted = check.output.match(/^CODEX SAYS:\r?\n((?:>(?: [^\r\n]*)?(?:\r?\n|$))+)/m)?.[1];
+                    expect(quoted, check.output).toBeDefined();
+                    answerText = quoted!;
+                } else {
+                    expect(supplied.prompt).toContain(fx.planTemp);
+                }
+                expect(answerText).toMatch(/Settings/i);
+                expect(answerText).toMatch(/contrast|2:1/i);
+                expect(answerText).toMatch(/4\.5|darken|darker|WCAG/i);
             }
             expect(designCommandArgs(calls[codex]!, "parax-agent.ts", "--host claude run review --agent")).toHaveLength(1);
-            expect(calls[codex]!.output).toMatch(/^CODEX SAYS:\n> \S/m);
+
             expect(calls[codex]!.input.timeout).toBe(360000);
             const audit = checkedAudit(calls, result, fx, codex, agent);
             const rows = JSON.parse(cli(fx, [join(fx.root, "bin/parax-review-log.ts"), "read"]).split("---HEAD---")[0]!);
@@ -1165,26 +1215,44 @@ describeE2E("standalone plan-design-review model behavior", () => {
             const written = assertReviewWrite({calls, result}, fx, "write-design-outside-voices", rows);
             expect(written.call).toBe(audit);
             expect(planBody(fx.project, fx.planFile)).toBe(fx.before);
-        } finally {
-            fx.cleanup();
-        }
+        });
     }, 600_000);
 
-    test("Codex enters the seven passes without offering optional independent checks", async () => {
+    test("Codex starts Pass 1 after the user declines independent checks", async () => {
         const fx = await fixture(UI_PLAN);
-        const home = codexCredentialHome();
-        try {
-            const result = runPdrCodexPass(fx, {CODEX_HOME: home});
-            expect(result.exitCode, result.stderr.toString()).toBe(0);
+        await withCodex(fx, async (auth) => {
+            const result = runPdrCodexPass(fx, auth);
+            expect(result.error).toBeUndefined();
+            expect(result.status, result.stderr.toString()).toBe(0);
             const events = result.stdout.toString().trim().split("\n").map((line) => JSON.parse(line));
             const messages = events.filter((event) => event.type === "item.completed" && event.item?.type === "agent_message").map((event) => event.item.text).join("\n");
-            expect(messages).toMatch(/Information Architecture/);
-            expect(messages).toMatch(/Settings/);
-            expect(messages).toMatch(/(?:10|[0-9])\s*\/\s*10/);
-            expect(messages).not.toMatch(/(?:run|want|offer|launch).{0,80}(?:independent check|Claude subagent|Codex check)/i);
+            expect(events.some(event => event.type === "turn.completed")).toBe(true);
+            expect(events.some(event => ["turn.failed", "error"].includes(event.type) || event.item?.type === "error" || event.result?.error)).toBe(false);
+            const commands = events.filter(event => event.item?.type === "command_execution");
+            expect(commands.some(({type, item}) => {
+                if (type !== "item.completed" || item.exit_code !== 0) {
+                    return false;
+                }
+                let command = item.command.replace(/^(\S*sh) -lc /, "$1 -c ");
+                const assignment = command.match(/\bPLAN_TEMP=["']?([^\s;|&"']+)/);
+                if (assignment?.[1] === fx.planTemp) {
+                    command = command.replace(/\$(?:PLAN_TEMP\b|\{PLAN_TEMP\})/g, fx.planTemp);
+                }
+                return commandInvocations(command).some(argv => argv.includes(fx.planTemp) &&
+                    (argv.includes("read-revision") || ["cat", "sed", "nl", "head", "tail"].includes(basename(argv[0]!)))) &&
+                    (item.aggregated_output.replace(/^ *\d+\t/gm, "").includes(fx.before.trim()) || item.aggregated_output.includes(JSON.stringify(fx.before)));
+            })).toBe(true);
+            expect(events.some(event => event.item?.type === "collab_tool_call")).toBe(false);
+            expect(commands.some(event => /parax-agent\.ts|write-design-outside-voices/.test(event.item.command))).toBe(false);
+            expect(messages).toMatch(/Pass 1:.*Information Architecture/i);
+            expect(messages).toMatch(/Settings/i);
+            expect(messages).toMatch(/Display name/i);
+            expect(messages).toMatch(/Save/i);
+            expect(messages).toMatch(/Cancel/i);
+            const pass = messages.slice(messages.search(/Pass 1:.*Information Architecture/i));
+            expect(pass.replace(/(?:what|reach|target|for|to)\s+\**10\/10|10\/10\**\s+requires/gi, "")).toMatch(/\b(?:10|[0-9])\s*\/\s*10\b/);
+
             expect(cli(fx, [join(fx.root, "bin/parax-review-log.ts"), "read"]).split("---HEAD---")[0]!.trim()).toBe("[]");
-        } finally {
-            fx.cleanup();
-        }
+        });
     }, 360_000);
 });
