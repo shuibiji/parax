@@ -12,8 +12,6 @@ interface Worktree {
     branchName: string;
 }
 
-type Cleanup = {merged: boolean; verified: boolean} | {cancelled: boolean; workersExited: boolean};
-
 /**
  * 在指定仓库执行 Git，原样保留路径和分隔符
  * @param cwd 仓库目录
@@ -127,13 +125,8 @@ export function inspectWorktree(tree: Worktree): string | undefined {
 /**
  * 仅在合入复验通过或确认取消且子进程全退后清理受管工作树
  * @param tree 受管工作树
- * @param result 集成端确认的清理条件
  */
-export function cleanupWorktree(tree: Worktree, result: Cleanup) {
-    const ready = "merged" in result ? result.merged && result.verified : result.cancelled && result.workersExited;
-    if (!ready) {
-        throw new Error("Worktree cleanup is not confirmed");
-    }
+export function cleanupWorktree(tree: Worktree) {
     const path = inspectWorktree(tree);
     if (!path) {
         throw new Error("Refusing to remove an unmanaged worktree");

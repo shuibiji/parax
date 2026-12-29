@@ -30,7 +30,7 @@ interface PlannedWave {
 }
 
 // 最终关口按建批顺序展示分工，列出本轮阶段批次
-export interface DispatchPreview {
+interface DispatchPreview {
     workflowMode: Extract<WorkflowMode, "guided">;
     baseSha: string;
     phaseRuns: readonly string[];
@@ -40,7 +40,6 @@ export interface DispatchPreview {
 // 主控按任务键关联本批的运行记录
 interface ConfirmedDispatchBatch {
     batchId: string;
-    baseSha: string;
     jobs: readonly {taskKey: string; jobId: string; jobNo: number; status: JobStatus}[];
 }
 
@@ -129,21 +128,17 @@ export function buildGuidedDispatchPreview(selectedTasks: readonly WaveTaskInput
 /**
  * 在同一写事务内核对获批方案的发布结果并锁定整批分工
  * @param db 写连接
- * @param input 项目、关口预览、明确批准标记和本轮发布读回核对函数
+ * @param input 项目、关口预览和本轮发布读回核对函数
  */
 export function confirmAndPersistDispatch(db: Database, input: {
     projectId: string;
     preview: DispatchPreview;
-    approved: boolean;
-    readBackApproved: (db: Database, preview: DispatchPreview) => boolean;
+    readBackApproved: (db: Database) => boolean;
 }): ConfirmedDispatchBatch | null {
-    const {preview, approved, projectId, readBackApproved} = input;
+    const {preview, projectId, readBackApproved} = input;
     const {tasks, baseSha} = preview;
-    if (approved !== true || !tasks.length) {
-        return null;
-    }
     return withTransaction(db, () => {
-        if (readBackApproved(db, preview) !== true) {
+        if (readBackApproved(db) !== true) {
             return null;
         }
         const jobs = createJobBatch(db, {
@@ -162,7 +157,6 @@ export function confirmAndPersistDispatch(db: Database, input: {
         });
         return {
             batchId: jobs[0]!.batch_id,
-            baseSha,
             jobs: jobs.map(job => ({taskKey: tasks[job.job_no - 1]!.taskKey, jobId: job.id, jobNo: job.job_no, status: job.status})),
         };
     });

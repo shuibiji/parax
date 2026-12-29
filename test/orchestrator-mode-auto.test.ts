@@ -1,11 +1,11 @@
 /**
  * @fileoverview 用隔离作业验证自动档的交棒、分工、决策审计和停手条件
  */
-import {Database} from "bun:sqlite";
-import {afterEach, beforeEach, expect, spyOn, test} from "bun:test";
+import {afterEach, beforeEach, expect, test} from "bun:test";
 import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {ensureProject, withParaxDb} from "../lib/db";
 import {applyJobGuard} from "../lib/orchestrator/mode-guard";
 import {runAuto} from "../lib/orchestrator/mode-auto";
 import {createJobBatch, findJob} from "../lib/orchestrator/runtime-store";
@@ -15,11 +15,9 @@ const anchor = {
     acceptanceCriteria: ["Return exact matches first"], gateVersion: 1,
 };
 const accepted = {gate: "plan_accept", source: "human_signed", gateVersion: 1} as const;
-const assignments = [
-    {agent_code: "claude", assignment: "Fix search"}, {agent_code: "codex", assignment: "Cover exact matches"},
-] as const;
+const assignments = ["Fix search", "Cover exact matches"];
 const decision = {type: "decision", stage: "implement", reason: "Keep the public API"} as const;
-const delivery = {type: "delivery", verified: true, prUrl: "https://example.org/app/pull/7"} as const;
+const delivery = {type: "delivery", prUrl: "https://example.org/app/pull/7"} as const;
 const failure = {
     type: "repair_failed", caseKey: "CASE-1", failureKind: "wrong order", title: "Exact matches last",
     patch: "first.patch", failureLog: "first.log",
@@ -29,19 +27,14 @@ let jobId: string;
 
 beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "auto-"));
-    // 由熔断器建好空库，再用运行表登记首个作业
-    expect(() => applyJobGuard(root, "empty", {type: "resume"})).toThrow("Job not found: empty");
-    using db = new Database(join(root, "parax.db"));
-    db.run(`INSERT INTO parax_projects (id, created_by, created_at, updated_by, updated_at, slug, name)
-        VALUES ('app', 'local', 'now', 'local', 'now', 'app', 'App')`);
-    jobId = createJobBatch(db, {
-        project_id: "app", workflow_mode: "auto",
-        jobs: [{skill_name: "implement", execution_mode: "current", ...assignments[0]}],
-    })[0]!.id;
+    jobId = withParaxDb(root, db => createJobBatch(db, {
+        project_id: ensureProject(db, {slug: "app"}).id, workflow_mode: "auto",
+        jobs: [{skill_name: "implement", execution_mode: "current", agent_code: "claude", assignment: anchor.rawPrompt}],
+    })[0]!.id);
 });
 
 afterEach(() => {
-    rmSync(root, {recursive: true});
+    rmSync(root, {recursive: true, force: true});
 });
 
 /**
@@ -70,14 +63,14 @@ test("an Autoplan approval on a revised plan leaves the old Accept behind", () =
     expect(runAuto(root, jobId, {events: [delivery]})).toEqual({status: "gate_pending"});
 });
 
-test("single lane reaches the verified PR with no dispatch prompt or follow-up action", () => {
+test("single lane stops after the verified PR and reports the preceding decision", () => {
     acceptPlan();
     expect(runAuto(root, jobId, {events: [delivery]}).status).toBe("gate_pending");
     applyJobGuard(root, jobId, {type: "approve", decision: {...accepted, gate: "autoplan_final_approve"}});
-    using prompt = spyOn(globalThis, "prompt").mockReturnValue(null);
     const result = runAuto(root, jobId, {events: [decision, delivery, failure]});
-    expect(prompt).toHaveBeenCalledTimes(0);
-    expect(result).toEqual({status: "completed", lane: "single", prUrl: delivery.prUrl, audit: [expect.anything()]});
+    expect(result).toEqual({status: "completed", lane: "single", prUrl: delivery.prUrl, audit: [
+        {source: "auto_policy", stage: "implement", reason: "Keep the public API", timestamp: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/)},
+    ]});
     expect(applyJobGuard(root, jobId, {type: "resume"}).failures).toEqual({});
 });
 
@@ -162,7 +155,7 @@ test("a new revision needs fresh acceptance and the third revision trips the gua
 test("delivery waits for a verified PR URL", () => {
     acceptPlan();
     applyJobGuard(root, jobId, {type: "approve", decision: {...accepted, gate: "autoplan_final_approve"}});
-    for (const event of [{...delivery, verified: false}, {...delivery, prUrl: ""}]) {
-        expect(runAuto(root, jobId, {events: [event]})).toEqual({status: "gate_pending", lane: "single", audit: []});
+    for (const prUrl of ["", "invalid"]) {
+        expect(runAuto(root, jobId, {events: [{...delivery, prUrl}]})).toEqual({status: "gate_pending", lane: "single", audit: []});
     }
 });

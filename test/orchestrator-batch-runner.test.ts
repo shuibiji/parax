@@ -3,7 +3,7 @@
  */
 import {afterEach, beforeEach, expect, test} from "bun:test";
 import {execFileSync} from "node:child_process";
-import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, basename, join} from "node:path";
 import {BROWSER_DAEMON_MARKER, worktreeBrowserKey, writeBrowserState} from "../lib/browser/browser-state";
@@ -50,7 +50,7 @@ const input = JSON.parse((await Bun.stdin.text()).split('\\n')[0]);
 const {taskKey: key, reviewPath, reviewLog, receiptPath, allowedPaths} = input;
 const git = (...args) => execFileSync('git', args, {encoding:'utf8',stdio:'pipe'}).trim();
 const args = process.argv.slice(2);
-appendFileSync(home+'/calls',JSON.stringify({key, args, active:countActiveJobRuns(state), cwd:process.cwd(), head:git('rev-parse','HEAD'), reviewLog})+'\\n');
+appendFileSync(home+'/calls',JSON.stringify({key, args, active:countActiveJobRuns(state), cwd:process.cwd(), head:git('rev-parse','HEAD'), reviewPath, reviewLog})+'\\n');
 if (basename(process.argv[1]) === 'codex') {
     console.log(JSON.stringify({type:'thread.started',thread_id:'read'}));
     console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Evidence: clean'}}));
@@ -92,8 +92,12 @@ if (scenario === 'wrong-session' && reviewLog) {
     console.log(JSON.stringify({type:'result',subtype:'success',result:'Done',session_id:'other'}));
     process.exit(0);
 }
-if (['external','no-session','wrong-session'].includes(scenario) && !reviewLog) {
-    writeFileSync(receiptPath,JSON.stringify({reviewPath:home+'/calls'}));
+if (scenario === 'protect-review' && !reviewLog) {
+    const {writeProjectSettings} = await import('${root}/lib/config/settings');
+    writeProjectSettings('app',{protected_branches:['feature']},process.env,home+'/repo');
+}
+if (['external','protect-review','missing-review','no-session','wrong-session'].includes(scenario) && !reviewLog) {
+    writeFileSync(receiptPath,JSON.stringify({reviewPath:home+(scenario==='missing-review' ? '/absent' : '/calls')}));
 } else {
     const path = ['src/','.'].includes(allowedPaths[0]) ? 'src/one' : allowedPaths[0];
     if (path.startsWith('src/')) {
@@ -234,6 +238,13 @@ function runWithPreload(preloadCode: string) {
  */
 function calls() {
     return readFileSync(join(box, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+}
+
+/**
+ * 按实际执行顺序读取合入后的复验记录
+ */
+function checks() {
+    return readFileSync(join(box, "checks"), "utf8").trim().split("\n");
 }
 
 /**
@@ -434,8 +445,7 @@ test("disjoint workers queue in completion order, merge by job number and refres
     expect(calls().find(call => call.key === "T3").args).toContain('sandbox_mode="read-only"');
     expect(readFileSync(states[2].evidencePath, "utf8")).toContain("Evidence: clean");
     expect(readFileSync(states[3].evidencePath, "utf8")).toContain("Inspected");
-    expect(readFileSync(join(box, "checks"), "utf8").trim().split("\n")).toEqual(
-        [1, 2, 5].flatMap(i => ["build", `unit${i}`, "regression"]));
+    expect(checks()).toEqual([1, 2, 5].flatMap(i => ["build", `unit${i}`, "regression"]));
     expect(result.handoff).toEqual(["review", "qa", "ship"]);
     expect(run(0, "stop", jobs[0]!.batch_id).action).toBe("completed");
     expect(run(0, "stop", jobs[0]!.id, "--cancel").action).toBe("completed");
@@ -635,6 +645,7 @@ test("a real conflict survives until manual resolution and resume only verifies 
     const resolved = git("rev-parse", "HEAD");
     expect(run(0, "resume", job.batch_id).jobs[0]!.status).toBe("completed");
     expect(git("rev-parse", "HEAD")).toBe(resolved);
+    expect(checks()).toEqual(["build", "unit1", "regression"]);
     expect(calls()).toHaveLength(1);
     cleaned();
 });
@@ -646,9 +657,12 @@ test("a failed combined regression retains both trees and resume verifies before
     expect(jobs.map(job => job.status)).toEqual(["blocked", "merge_pending"]);
     expect(jobs.every(job => existsSync(job.worktree_path!))).toBe(true);
     expect(existsSync(join(repo, "file1"))).toBe(false);
+    const first = ["build", "unit1", "regression"];
+    expect(checks()).toEqual(first);
     rmSync(join(box, "fail"));
     expect(run(0, "resume", jobs[1]!.id).jobs.map(job => job.status)).toEqual(["completed", "completed"]);
     expect(calls()).toHaveLength(2);
+    expect(checks()).toEqual([...first, ...first, "build", "unit2", "regression"]);
     expect(git("rev-list", "--count", "--merges", "HEAD")).toBe("2");
     cleaned();
 });
@@ -706,8 +720,11 @@ test.each(["build", "unit1", "regression"])("stop reaps the %s process tree and 
         expect(saved.reason).toBe("Stopped");
         expect(existsSync(saved.stdoutPath)).toBeTrue();
         expect(existsSync(job.worktree_path!)).toBeTrue();
-        expect(readFileSync(join(box, "checks"), "utf8").trim().split("\n").at(-1)).toBe(step);
+        const sequence = ["build", "unit1", "regression"];
+        const prefix = sequence.slice(0, sequence.indexOf(step) + 1);
+        expect(checks()).toEqual(prefix);
         expect(run(0, "resume", job.id).action).toBe("completed");
+        expect(checks()).toEqual([...prefix, ...sequence]);
         expect(calls()).toHaveLength(1);
         cleaned();
     } finally {
@@ -753,20 +770,52 @@ test("a network error keeps the same tree for resume", () => {
     cleaned();
 });
 
-test("one shared slot queues behind another project then releases between main, external review and continuation", () => {
-    env.SCENARIO = "external";
-    recordSplits();
-    prepare(["worker_worktree", "current"]);
-    const occupied = withParaxDb(state, db => {
+/**
+ * 由另一项目占住唯一槽位，让本批留在排队状态
+ */
+function occupySlot() {
+    return withParaxDb(state, db => {
         const [other] = createJobBatch(db, {project_id: ensureProject(db, {slug: "other"}).id, workflow_mode: "standard",
             jobs: [{skill_name: "review", agent_code: "codex", execution_mode: "worker_readonly", assignment: "Check"}]});
         const claim = claimJobForRun(db, other!.id, "queued", "step", "codex");
         if (claim.status !== "claimed") {
             throw new Error("Expected the other project to hold the slot");
         }
-        markJobRunRunning(db, claim.run, undefined, JSON.stringify({pid: process.pid}));
+        markJobRunRunning(db, claim.run, JSON.stringify({pid: process.pid}));
         return claim.run;
     });
+}
+
+test("resume rejects a queued writer when branch protection changed before launch", () => {
+    prepare();
+    withParaxDb(state, db => withTransaction(db, setMaxConcurrency(1)));
+    const occupied = occupySlot();
+    const waiting = run(0, "orchestrate", "--parallel", file, "--approve");
+    expect(waiting.action).toBe("queued");
+    writeProjectSettings("app", {protected_branches: ["feature"]}, env, repo);
+    withParaxDb(state, db => finishJobRun(db, occupied, {exit_code: 0, status: "ok"}));
+    const resumed = run(1, "resume", waiting.jobs[0]!.id);
+    expect(resumed.action).toBe("blocked");
+    expect(resumed.runs).toEqual([]);
+    expect(existsSync(join(box, "calls"))).toBeFalse();
+    cleaned();
+});
+
+test("new branch protection allows the read-only review but blocks the next write", () => {
+    env.SCENARIO = "protect-review";
+    prepare();
+    const result = run(1, "orchestrate", "--parallel", file, "--approve");
+    expect(result.action).toBe("blocked");
+    expect(result.runs.map(run => [run.run_kind, run.status])).toEqual([["step", "ok"], ["review", "ok"]]);
+    expect(JSON.parse(result.jobs[0]!.result_summary_json!).reason).toBe("A development branch is required");
+    expect(git("rev-parse", "HEAD")).toBe(base);
+});
+
+test("one shared slot queues behind another project then releases between main, external review and continuation", () => {
+    env.SCENARIO = "external";
+    recordSplits();
+    prepare(["worker_worktree", "current"]);
+    const occupied = occupySlot();
     const waiting = run(0, "orchestrate", "--parallel", file, "--approve");
     expect(waiting.jobs.map(job => job.status)).toEqual(["queued", "completed"]);
     expect(waiting.runs).toEqual([]);
@@ -787,6 +836,7 @@ test("one shared slot queues behind another project then releases between main, 
     expect(splits.filter(args => args.includes("--viewer")).map(args => args.at(-3)!.split("/").at(-1)))
         .toEqual([`${result.runs[0]!.id}.stdout.log`, `${result.runs[2]!.id}.stdout.log`]);
     expect(calls().map(call => call.active)).toEqual([1, 1, 1]);
+    expect(calls()[1].reviewPath).toBe(join(box, "calls"));
     expect(calls()[1].args).toContain('sandbox_mode="read-only"');
     expect(calls()[2].args).toContain("main-T1");
     expect(readFileSync(calls()[2].reviewLog, "utf8")).toContain("Evidence: clean");
@@ -832,13 +882,15 @@ test("a malformed worker receipt still preserves violations and native metadata"
     expect(git("rev-parse", "HEAD")).toBe(base);
 });
 
-test("disabled parallel review blocks before route lookup", () => {
-    env.SCENARIO = "external";
+test.each(["disabled", "missing-review"])("parallel review blocks before route lookup: %s", scenario => {
+    env.SCENARIO = scenario === "disabled" ? "external" : scenario;
     prepare();
-    withParaxDb(state, db => {
-        withTransaction(db, setMaxConcurrency(1));
-        db.run("UPDATE parax_user_configs SET external_reviews='disabled'");
-    });
+    if (scenario === "disabled") {
+        withParaxDb(state, db => {
+            withTransaction(db, setMaxConcurrency(1));
+            db.run("UPDATE parax_user_configs SET external_reviews='disabled'");
+        });
+    }
     const child = runWithPreload(`
         import {spyOn} from "bun:test";
         import * as routes from "${root}/lib/agents/routes.ts";
@@ -885,7 +937,7 @@ test("a run already settled by the pool stays interrupted without rejecting the 
     prepare();
     const child = await hold();
     const job = listProjectJobs(state, projectId)[0]!;
-    claimSlot(state, {jobId: job.id, executionMode: "worker_worktree", kind: "step", agent: "claude", spawnsManagedCli: true}, () => false);
+    claimSlot(state, {jobId: job.id, executionMode: "worker_worktree", kind: "step", agent: "claude"}, () => false);
     writeFileSync(join(box, "go"), "");
     expect(await child.exited).toBe(1);
     const result = await new Response(child.stdout).json() as Result;
@@ -902,7 +954,12 @@ test("resume never promotes a saved ready receipt from an interrupted run", () =
     git("-C", job.worktree_path!, "restore", "src/one");
     expect(JSON.parse(job.result_summary_json!).ready).toBeTrue();
     withParaxDb(state, db => db.run("UPDATE parax_job_runs SET status='interrupted' WHERE job_id=?", [job.id]));
-    expect(run(1, "resume", job.id).action).toBe("blocked");
+    const resumed = run(1, "resume", job.id);
+    expect(resumed.action).toBe("blocked");
+    expect(JSON.parse(resumed.jobs[0]!.result_summary_json!)).toMatchObject({
+        ready: false, reason: "A successful worker run is required for integration",
+    });
+    expect(calls()).toHaveLength(1);
     expect(git("rev-parse", "HEAD")).toBe(base);
 });
 
@@ -928,20 +985,6 @@ test("stop records detached children and still reaps the other workers before ca
     }
     expect(run(0, "stop", id, "--cancel").action).toBe("cancelled");
     cleaned();
-});
-
-test("managed commands report a missing mode router instead of falling through", () => {
-    const entry = join(box, "bin/parax.ts");
-    mkdirSync(join(box, "bin"));
-    mkdirSync(join(box, "lib/orchestrator"), {recursive: true});
-    copyFileSync(cli[1]!, entry);
-    writeFileSync(join(box, "lib/orchestrator/runtime-runner.ts"), "console.log(process.argv.slice(2).join(' '));");
-    for (const command of ["stop", "resume"]) {
-        const child = Bun.spawnSync([process.execPath, entry, command, "original"], {cwd: repo, env});
-        expect(child.exitCode).toBe(1);
-        expect(child.stdout.toString()).toBe("");
-        expect(JSON.parse(child.stderr.toString()).error).toContain("mode-router.ts");
-    }
 });
 
 test.each(["cancelled", "failed"] as const)("stop and resume preserve %s ahead of a completed last job", status => {

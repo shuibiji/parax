@@ -9,7 +9,7 @@ import {join} from "node:path";
 import {ensureProject, withParaxDb, withProjectWrite, type JobRow} from "../lib/db";
 import {decideShipQaReuse} from "../lib/orchestrator/runtime-qa-reuse";
 import {reconcileJob} from "../lib/orchestrator/runtime-recovery";
-import {claimJobForRun, createJobBatch, findJob, listJobRuns, markJobRunRunning} from "../lib/orchestrator/runtime-store";
+import {claimJobForRun, createJobBatch, findJob, finishJobRun, listJobRuns, markJobRunRunning} from "../lib/orchestrator/runtime-store";
 import {readPlanRow} from "../lib/services/plan";
 import {type QaExecutionRecord, annotateQaRun, createQaRun, finalizeQaRun, readQaRun, recordQaExecution} from "../lib/services/qa";
 import {seedCase, seedPlan} from "./helpers/artifact-handoff";
@@ -21,7 +21,7 @@ const draft = "# Plan: Search\n";
 const scenario = "### S1: Search\nGiven a book exists\nWhen I search by title\nThen the book is listed\n";
 const unit = {kind: "implement", label: "unit", command: "bun test search"} as const;
 const authorized = {
-    kind: "step" as const, approvedDecisions: ["Use title search"], remainingScope: "Verify search",
+    canPush: () => false, approvedDecisions: ["Use title search"], remainingScope: "Verify search",
     sameMachine: true, resumeNative: async () => null,
 };
 let root: string;
@@ -58,7 +58,7 @@ afterEach(() => {
  * 保存任务的原目标和工作树，返回对账定位参数
  * @param overrides 本例的任务约定
  */
-function job(overrides: Partial<Pick<JobRow, "worktree_path" | "worktree_branch" | "skill_name" | "agent_code" | "result_summary_json">>
+function job(overrides: Partial<Pick<JobRow, "worktree_path" | "worktree_branch" | "skill_name" | "result_summary_json">>
     & {status?: "gate_pending"} = {}) {
     const row = withParaxDb(stateRoot, db => createJobBatch(db, {
         project_id: ensureProject(db, {slug}).id, workflow_mode: "guided",
@@ -69,27 +69,27 @@ function job(overrides: Partial<Pick<JobRow, "worktree_path" | "worktree_branch"
 }
 
 /**
- * 认领调用并按需登记进程归属
+ * 认领主步，按需登记进程或结算原生会话
  * @param jobId 任务标识
- * @param sessionId 原生会话标识
- * @param kind 调用类型
+ * @param state 启动状态或已结算的会话标识
  */
-function start(jobId: string, sessionId?: string, kind: "step" | "review" = "step") {
-    const agent = findJob(stateRoot, jobId)!.agent_code;
+function start(jobId: string, state?: "running" | {sessionId: string}) {
     withParaxDb(stateRoot, db => {
-        const claim = claimJobForRun(db, jobId, "queued", kind, agent);
+        const claim = claimJobForRun(db, jobId, "queued", "step", "codex");
         if (claim.status !== "claimed") {
             throw new Error(claim.status);
         }
-        if (sessionId) {
-            markJobRunRunning(db, claim.run, sessionId, '{"pid":42,"processGroupId":41}');
+        if (state === "running") {
+            markJobRunRunning(db, claim.run, '{"pid":42,"processGroupId":41}');
+        } else if (state) {
+            finishJobRun(db, claim.run, {status: "interrupted", exit_code: null, cli_session_id: state.sessionId});
         }
     });
 }
 
 test("a live process is observed without dispatch and only confirmed death releases its slot", async () => {
     const ctx = job();
-    start(ctx.jobId, "session");
+    start(ctx.jobId, "running");
     const isAlive = mock(() => true);
     const resumeNative = mock(async () => null);
     const input = {...ctx, checkpoint: {kind: "commit" as const, commit}, authorized: {...authorized, resumeNative}};
@@ -99,6 +99,21 @@ test("a live process is observed without dispatch and only confirmed death relea
     expect(await reconcileJob(input)).toEqual({action: "backfill_only", evidence: {commit}});
     expect(listJobRuns(stateRoot, ctx.jobId)).toMatchObject([{status: "interrupted", exit_code: null, finished_at: expect.any(String)}]);
     expect(resumeNative).not.toHaveBeenCalled();
+});
+
+test("a completed run keeps its receipt when a review starts during the liveness check", async () => {
+    const ctx = job();
+    start(ctx.jobId, "running");
+    const first = listJobRuns(stateRoot, ctx.jobId)[0]!;
+    const result = await reconcileJob({...ctx, checkpoint: unit, isAlive: () => {
+        withParaxDb(stateRoot, db => {
+            finishJobRun(db, first, {status: "ok", exit_code: 0});
+            claimJobForRun(db, ctx.jobId, "running", "review", "codex");
+        });
+        return false;
+    }});
+    expect(result).toEqual({action: "blocked", reason: "Job no longer owns the interrupted run"});
+    expect(listJobRuns(stateRoot, ctx.jobId)).toMatchObject([{status: "ok", exit_code: 0}, {status: "starting"}]);
 });
 
 test("a starting slot without process ownership stays reserved", async () => {
@@ -114,14 +129,14 @@ test("an unanswered gate stays pending and a changed draft rejects the previous 
     writeFileSync(draftPath, draft);
     const gate = {kind: "gate" as const, draftPath, draft, version: 2};
     expect(await reconcileJob({...ctx, checkpoint: {...gate, approvedVersion: null}, authorized}))
-        .toEqual({action: "gate_pending", version: 2, draft, rejected: false});
-    expect(await reconcileJob({...ctx, checkpoint: {...gate, approvedVersion: 1}})).toMatchObject({action: "gate_pending", rejected: true});
+        .toEqual({action: "gate_pending", version: 2, draft});
+    expect(await reconcileJob({...ctx, checkpoint: {...gate, approvedVersion: 1}})).toEqual({action: "gate_pending", version: 2, draft});
     expect(await reconcileJob({...ctx, checkpoint: {...gate, approvedVersion: 2}}))
         .toEqual({action: "backfill_only", evidence: {approvedVersion: 2}});
     const revised = "# Plan: Search by title\n";
     writeFileSync(draftPath, revised);
     expect(await reconcileJob({...ctx, checkpoint: {...gate, approvedVersion: 2}}))
-        .toEqual({action: "gate_pending", version: 3, draft: revised, rejected: true});
+        .toEqual({action: "gate_pending", version: 3, draft: revised});
     expect(findJob(stateRoot, ctx.jobId)?.status).toBe("gate_pending");
     expect((await reconcileJob({...ctx, checkpoint: unit, authorized})).action).toBe("blocked");
 });
@@ -181,7 +196,6 @@ test("a verified local commit and an exact remote tip are recorded without repla
     const push = {kind: "push", remote, commit} as const;
     expect(await reconcileJob({...ctx, checkpoint: {kind: "commit", commit}})).toEqual({action: "backfill_only", evidence: {commit}});
     const first = {...ctx, checkpoint: {...push, remote: empty}};
-    expect(await reconcileJob({...first, authorized})).toMatchObject({action: "new_session", handoff: {firstStep: "push"}});
     expect((await reconcileJob({...first, authorized: {...authorized, canPush: () => false}})).action).toBe("blocked");
     expect(await reconcileJob({...first, authorized: {...authorized, canPush: () => true}}))
         .toMatchObject({action: "new_session", handoff: {firstStep: "push", evidence: {commit, remote: empty}}});
@@ -205,11 +219,12 @@ test("PR lookup distinguishes existing, absent and failed results; ledger recove
     const remote = join(root, "bare.git");
     git("clone", "--bare", "-q", repoRoot, remote);
     const url = "https://example.test/repo/pull/12";
-    const queryOpenPr = mock(async () => url);
     for (const kind of ["pr", "ledger"] as const) {
+        const queryOpenPr = mock(async () => url);
         const checkpoint = {kind, commit, remote, queryOpenPr};
         expect(await reconcileJob({...ctx, checkpoint, authorized})).toEqual({action: "backfill_only",
             evidence: {commit, remote, ref: `refs/heads/${branch}`, url}});
+        expect(queryOpenPr).toHaveBeenCalledTimes(1);
         expect(queryOpenPr).toHaveBeenCalledWith(branch);
         const missing = await reconcileJob({...ctx, authorized, checkpoint: {...checkpoint, queryOpenPr: async () => null}});
         if (kind === "pr") {
@@ -225,12 +240,12 @@ test("PR lookup distinguishes existing, absent and failed results; ledger recove
     expect(failed).toEqual({action: "blocked", reason: "Platform offline"});
 });
 
-test.each(["claude", "codex", "agy"] as const)("%s resumes only the exact native session and verifies the returned ID", async agent => {
-    const ctx = job({agent_code: agent, skill_name: "implement"});
-    start(ctx.jobId, "abc");
+test("recovery resumes only the exact native session and verifies the returned ID", async () => {
+    const ctx = job({skill_name: "implement"});
+    start(ctx.jobId, {sessionId: "abc"});
     const resumeNative = mock(async () => ({session_id: "abc"}));
     expect(await reconcileJob({...ctx, checkpoint: unit, authorized: {...authorized, resumeNative}}))
-        .toMatchObject({action: "resume_native", session_id: "abc"});
+        .toEqual({action: "resume_native"});
     expect(resumeNative).toHaveBeenCalledWith("abc");
     const mismatch = await reconcileJob({...ctx, checkpoint: unit, authorized: {...authorized, resumeNative: async () => ({session_id: "other"})}});
     expect(mismatch).toEqual({action: "new_session", handoff: {goal: "Add search", approvedDecisions: ["Use title search"],
@@ -240,7 +255,7 @@ test.each(["claude", "codex", "agy"] as const)("%s resumes only the exact native
 
 test("a native launch exception blocks recovery with the original reason", async () => {
     const ctx = job({skill_name: "implement"});
-    start(ctx.jobId, "abc");
+    start(ctx.jobId, {sessionId: "abc"});
     const result = await reconcileJob({...ctx, checkpoint: unit, authorized: {...authorized, resumeNative: async () => {
         throw new Error("Failed to open the run log");
     }}});
@@ -251,7 +266,7 @@ test("ambiguous flags and sessions from another machine never reach the native a
     const resumeNative = mock(async () => null);
     for (const id of ["--continue", "--last", "other-machine"]) {
         const ctx = job();
-        start(ctx.jobId, id);
+        start(ctx.jobId, {sessionId: id});
         expect((await reconcileJob({...ctx, checkpoint: unit, authorized: {...authorized, sameMachine: id !== "other-machine", resumeNative}}))
             .action).toBe("new_session");
     }
@@ -260,10 +275,10 @@ test("ambiguous flags and sessions from another machine never reach the native a
 
 test("an unavailable native session falls back to a new session", async () => {
     const ctx = job();
-    start(ctx.jobId, "review-1", "review");
+    start(ctx.jobId, {sessionId: "step-1"});
     const resumeNative = mock(async () => null);
-    const review = {...authorized, kind: "review" as const, resumeNative};
-    expect((await reconcileJob({...ctx, checkpoint: unit, authorized: review})).action).toBe("new_session");
+    expect((await reconcileJob({...ctx, checkpoint: unit, authorized: {...authorized, resumeNative}})).action).toBe("new_session");
+    expect(resumeNative).toHaveBeenCalledWith("step-1");
     expect(resumeNative).toHaveBeenCalledTimes(1);
 });
 
@@ -294,7 +309,7 @@ function seal(qa: Pick<ReturnType<typeof openQa>, "runDir" | "run">, issue = fal
     const status = issue ? "FAIL" : "PASS";
     recordQaExecution(runDir, {id: "search", kind: "command", scope: "search", required: true, terminal: true, status,
         startedAt: run.createdAt, finishedAt: run.createdAt, exitCode: Number(issue), unverifiedReason: null, evidence: [],
-        assertions: [{name: "match", passed: !issue, expected: "1", actual: issue ? "0" : "1"}]});
+        assertions: [{name: "match", passed: !issue, expected: "1", actual: issue ? "0" : "1"}]}, false);
     if (issue) {
         annotateQaRun(runDir, {kind: "issue", value: {id: "missing-book", executionId: "search", summary: "Book missing", disposition: "open"}});
     }
@@ -438,7 +453,7 @@ test("open QA resumes only its approved pending diff and recorded repair commits
     const input = {...ctx, checkpoint: {kind: "qa" as const, runId: run.runId}, authorized};
     recordQaExecution(runDir, {id: "red", kind: "command", scope: "search", required: true, terminal: true, status: "FAIL",
         startedAt: run.createdAt, finishedAt: run.createdAt, exitCode: 1, unverifiedReason: null, evidence: [],
-        assertions: [{name: "match", passed: false, expected: "1", actual: "0"}]});
+        assertions: [{name: "match", passed: false, expected: "1", actual: "0"}]}, false);
     annotateQaRun(runDir, {kind: "supersede", value: {executionId: "red"}});
     writeFileSync(join(repoRoot, "search.txt"), "fixed\n");
     const created = {runId: run.runId, state: "pending" as const, executionId: "red", staged: "", unstaged: "", newFiles: {"search.txt": "fixed\n"}};
@@ -485,15 +500,32 @@ test("a changed checkout blocks an open Ship run", async () => {
     expect((await reconcileJob(input)).action).toBe("blocked");
 });
 
-test("a confirmed withdrawal resumes ordinary QA without clearing the historical dirty flag", async () => {
+test.each(["initial", "after commit"] as const)("a confirmed QA withdrawal resumes the original run (%s)", async stage => {
     const ctx = job({skill_name: "qa"});
     const {runDir, run} = openQa(true, "qa");
     const input = {...ctx, checkpoint: {kind: "qa" as const, runId: run.runId}, authorized};
     const failure: QaExecutionRecord = {id: "red", kind: "command", scope: "search", required: true, terminal: true, status: "FAIL",
         startedAt: run.createdAt, finishedAt: run.createdAt, exitCode: 1, unverifiedReason: null, evidence: [],
         assertions: [{name: "match", passed: false, expected: "1", actual: "0"}]};
-    recordQaExecution(runDir, failure);
+    if (stage === "after commit") {
+        recordQaExecution(runDir, {...failure, id: "first"}, false);
+        annotateQaRun(runDir, {kind: "supersede", value: {executionId: "first"}});
+        annotateQaRun(runDir, {kind: "issue", value: {id: "title", executionId: "first", summary: "Title", disposition: "fixed"}});
+        recordQaExecution(runDir, {...failure, id: "first-red"}, false);
+        annotateQaRun(runDir, {kind: "supersede", value: {executionId: "first-red"}});
+        annotateQaRun(runDir, {kind: "regression", value: {issueId: "title", command: "search", status: "RED", executionId: "first-red"}});
+        writeFileSync(join(repoRoot, "title"), "fixed");
+        recordQaExecution(runDir, {...failure, id: "first-green", status: "PASS", exitCode: 0,
+            assertions: [{name: "match", passed: true, expected: "1", actual: "1"}]}, true);
+        git("add", "title");
+        git("commit", "-qm", "Fix title");
+        annotateQaRun(runDir, {kind: "commit", value: {issueId: "title", commit: git("rev-parse", "HEAD")}});
+        expect((await reconcileJob(input)).action).toBe("new_session");
+    }
+    recordQaExecution(runDir, failure, false);
     annotateQaRun(runDir, {kind: "supersede", value: {executionId: "red"}});
+    recordQaExecution(runDir, {...failure, id: "unrelated", required: false}, false);
+    expect((await reconcileJob(input)).action).toBe("new_session");
     writeFileSync(join(repoRoot, "trial"), "regression");
     recordQaExecution(runDir, {...failure, id: "regression"}, true);
     const confirmedRepair = {runId: run.runId, executionId: "red", state: "withdrawn" as const};
@@ -501,6 +533,10 @@ test("a confirmed withdrawal resumes ordinary QA without clearing the historical
     expect((await reconcileJob(withdrawn)).action).toBe("blocked");
     rmSync(join(repoRoot, "trial"));
     expect((await reconcileJob(input)).action).toBe("blocked");
+    if (stage === "after commit") {
+        const stale = {...confirmedRepair, executionId: "first"};
+        expect((await reconcileJob({...input, authorized: {...authorized, confirmedRepair: stale}})).action).toBe("blocked");
+    }
     expect(await reconcileJob(withdrawn)).toMatchObject({action: "new_session", handoff: {evidence: {runId: run.runId}}});
     expect(readQaRun(runDir).source.dirty).toBe(true);
 });

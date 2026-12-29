@@ -6,9 +6,8 @@ import {expect, test} from "bun:test";
 import {ensureProject} from "../lib/db";
 import {PARAX_DDL} from "../lib/db/schema";
 import {
-    buildGuidedDispatchPreview, confirmAndPersistDispatch, planExecutionWaves, type DispatchPreview, type WaveTaskInput,
+    buildGuidedDispatchPreview, confirmAndPersistDispatch, planExecutionWaves, type WaveTaskInput,
 } from "../lib/orchestrator/batch-planner";
-import {createJobBatch} from "../lib/orchestrator/runtime-store";
 
 /**
  * 构造指定写路径和前置任务的分工
@@ -81,24 +80,18 @@ function gate(db: Database) {
     db.run("INSERT INTO parax_cases VALUES ('case','u','t','u','t',?,'plan','Scenario')", [projectId]);
     db.run("INSERT INTO parax_test_plans VALUES ('tests','u','t','u','t',?,'eng-review','main','org/app','2026-01-01','Checklist')", [projectId]);
     return {
-        projectId, preview, approved: true,
-        readBackApproved: (connection: Database, shown: DispatchPreview) => {
+        projectId, preview,
+        readBackApproved: (connection: Database) => {
             expect(connection).toBe(db);
             expect(connection.inTransaction).toBe(true);
-            expect(shown.phaseRuns).toEqual(["eng-run"]);
             const plan = connection.query<{implementation_tasks_json: string}, [string]>(
                 "SELECT implementation_tasks_json FROM parax_plans WHERE project_id = ? AND id = 'plan'").get(projectId);
-            return plan?.implementation_tasks_json === JSON.stringify(shown.tasks.map(t => t.assignment));
+            return plan?.implementation_tasks_json === JSON.stringify(preview.tasks.map(t => t.assignment));
         },
     };
 }
 
-test("guided preview uses only the selected tasks, phase runs and baseline despite a prior batch", () => {
-    using db = new Database(":memory:");
-    const {projectId} = gate(db);
-    createJobBatch(db, {project_id: projectId, workflow_mode: "guided", jobs: [
-        {skill_name: "ship", assignment: "Old task", execution_mode: "current", agent_code: "agy"},
-    ]});
+test("guided preview uses only the selected tasks, phase runs and baseline", () => {
     const current = {...task("now", []), executionMode: "current", agentCode: "agy", effortOverride: ""} as const;
     expect(buildGuidedDispatchPreview([current], ["current-run"], "base-2")).toEqual({
         workflowMode: "guided", baseSha: "base-2", phaseRuns: ["current-run"],
@@ -106,8 +99,6 @@ test("guided preview uses only the selected tasks, phase runs and baseline despi
     });
     const empty = buildGuidedDispatchPreview([], ["empty-run"], "base-2");
     expect(empty.tasks).toEqual([]);
-    expect(confirmAndPersistDispatch(db, {projectId, preview: empty, approved: true, readBackApproved: () => true})).toBeNull();
-    expect(db.query("SELECT assignment FROM parax_jobs").values()).toEqual([["Old task"]]);
 });
 
 test("approval and matching read-back persist the displayed order, overrides and wave metadata together", () => {
@@ -115,7 +106,6 @@ test("approval and matching read-back persist the displayed order, overrides and
     const input = gate(db);
     expect(input.preview.tasks[1]).toMatchObject({jobNo: 2, wave: 2, modelLabel: "review-model", effortLabel: "high"});
     const batch = confirmAndPersistDispatch(db, input)!;
-    expect(batch.baseSha).toBe("base-1");
     expect(batch.jobs.map(j => [j.taskKey, j.jobNo, j.status])).toEqual([["db", 1, "queued"], ["check", 2, "queued"]]);
     const common = {project_id: input.projectId, batch_id: batch.batchId, workflow_mode: "guided", status: "queued"};
     expect(db.query(`SELECT id, project_id, batch_id, job_no, workflow_mode, skill_name, assignment, execution_mode, agent_code,
@@ -133,15 +123,13 @@ test("approval and matching read-back persist the displayed order, overrides and
     ]);
 });
 
-test.each(["cancel", "mismatch"])("%s keeps all saved business rows and writes no jobs", reason => {
+test("a read-back mismatch keeps all saved business rows and writes no jobs", () => {
     using db = new Database(":memory:");
     const input = gate(db);
-    if (reason === "mismatch") {
-        db.run("UPDATE parax_plans SET implementation_tasks_json = '[]'");
-    }
+    db.run("UPDATE parax_plans SET implementation_tasks_json = '[]'");
     const business = ["parax_plans", "parax_cases", "parax_test_plans"].map(table => db.query(`SELECT * FROM ${table}`));
     const before = business.map(query => query.all());
-    expect(confirmAndPersistDispatch(db, {...input, approved: reason !== "cancel"})).toBeNull();
+    expect(confirmAndPersistDispatch(db, input)).toBeNull();
     expect(db.query("SELECT * FROM parax_jobs").all()).toEqual([]);
     expect(business.map(query => query.all())).toEqual(before);
 });

@@ -5,7 +5,7 @@ import type {Database} from "bun:sqlite";
 import {withParaxDb, withTransaction, type JobRunRow} from "../db";
 import {isProcessAlive, type ProcessOwner} from "./runtime-process";
 import {
-    claimJobForRun, clearProcessOwner, findJob, finishJobRun, listActiveJobRuns, transitionJobStatus, type RunClaim, type RunReceipt,
+    claimJobForRun, clearProcessOwner, findJob, finishJobRun, isRunOpen, listActiveJobRuns, transitionJobStatus, type RunClaim, type RunReceipt,
 } from "./runtime-store";
 import {JOB_STATUS, RUN_STATUS, type ExecutionMode, type ProcessLivenessProbe, type RunKind} from "./runtime-types";
 
@@ -13,7 +13,6 @@ type SlotResult = {status: "bypass_current"} | RunClaim;
 interface SlotRequest {
     jobId: string;
     executionMode: ExecutionMode;
-    spawnsManagedCli: boolean;
     kind: RunKind;
     agent: JobRunRow["agent_code"];
 }
@@ -22,12 +21,11 @@ interface SlotRequest {
  * 在认领事务内回收全机已确认退出的调用
  * @param db 当前写连接
  * @param probe 判断进程或进程组是否存活
- * @param skipJobId 留给单路恢复流程对账的任务
  */
-export function reclaimDeadSlots(db: Database, probe: ProcessLivenessProbe = isProcessAlive, skipJobId?: string) {
+export function reclaimDeadSlots(db: Database, probe: ProcessLivenessProbe = isProcessAlive) {
     for (const run of listActiveJobRuns(db)) {
         // 启动占位尚未登记本次进程，任务回执可能来自上一轮
-        if (run.status === RUN_STATUS.STARTING || run.job_id === skipJobId) {
+        if (run.status === RUN_STATUS.STARTING) {
             continue;
         }
         const {pid, processGroupId, supervisorPid, wave}: ProcessOwner & {supervisorPid?: number; wave?: number} =
@@ -52,7 +50,7 @@ export function reclaimDeadSlots(db: Database, probe: ProcessLivenessProbe = isP
  * @param probe 判断进程或进程组是否存活
  */
 export function claimSlot(stateRoot: string, request: SlotRequest, probe?: ProcessLivenessProbe): SlotResult {
-    if (request.executionMode === "current" && request.spawnsManagedCli === false) {
+    if (request.executionMode === "current") {
         return {status: "bypass_current"};
     }
     // 持有写锁核对进程归属，避免两个派发方同时结清同一槽位
@@ -74,7 +72,7 @@ export function claimSlot(stateRoot: string, request: SlotRequest, probe?: Proce
  */
 export function releaseSlotForNextStage(stateRoot: string, run: JobRunRow, receipt: RunReceipt) {
     return withParaxDb(stateRoot, db => withTransaction(db, () => {
-        if (!finishJobRun(db, run, {...receipt, status: RUN_STATUS.OK})) {
+        if (!isRunOpen(db, run.id) || !finishJobRun(db, run, {...receipt, status: RUN_STATUS.OK})) {
             return false;
         }
         // 执行态经阻塞态重新入队，事务外只看到已释放的排队任务

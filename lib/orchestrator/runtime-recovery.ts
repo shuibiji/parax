@@ -4,13 +4,13 @@
 import {execFileSync} from "node:child_process";
 import {readFileSync, realpathSync} from "node:fs";
 import {join} from "node:path";
-import {projectStateDir, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow, type PhaseTaskRow} from "../db";
+import {projectStateDir, withParaxDb, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type PhaseTaskRow} from "../db";
 import {parsePlan} from "../services/plan";
 import {QA_RUNS_DIR, qaSourceDirty, readQaRun, type QaRun} from "../services/qa";
 import {latestTest, planPhaseRun, qaProject} from "./runtime-evidence";
 import type {ProcessOwner} from "./runtime-process";
-import {finishJobRun, readBatchSnapshot} from "./runtime-store";
-import {JOB_STATUS, RUN_STATUS, type ProcessLivenessProbe, type RunKind} from "./runtime-types";
+import {finishJobRun, isRunOpen, readBatchSnapshot} from "./runtime-store";
+import {JOB_STATUS, RUN_STATUS, type ProcessLivenessProbe} from "./runtime-types";
 
 export type Checkpoint =
     | {kind: "gate"; draftPath: string; draft: string; version: number; approvedVersion: number | null}
@@ -30,7 +30,6 @@ export type Checkpoint =
     };
 
 export type Continuation = {
-    kind: RunKind;
     sameMachine: boolean;
     approvedDecisions: string[];
     confirmedRepair?: {
@@ -46,7 +45,7 @@ export type Continuation = {
         | {state: "withdrawn"}
     );
     remainingScope: string;
-    canPush?: () => boolean;
+    canPush: () => boolean;
     sessionId?: string;
     resumeNative: (sessionId: string) => Promise<{session_id: string | null} | null>;
 };
@@ -59,9 +58,9 @@ type BackfillEvidence = {approvedVersion: number} | {phaseRunId: string} | QaEvi
 type RecoveryResult =
     | {action: "observe_live"; pid: number}
     | {action: "blocked"; reason: string; firstStep?: string; evidence?: object}
-    | {action: "gate_pending"; version: number; draft: string; rejected: boolean}
+    | {action: "gate_pending"; version: number; draft: string}
     | {action: "backfill_only"; evidence: BackfillEvidence}
-    | {action: "resume_native"; session_id: string; firstStep: string; evidence: object}
+    | {action: "resume_native"}
     | {
         action: "new_session";
         handoff: {
@@ -104,20 +103,6 @@ function checkout(job: JobRow, run?: QaRun, repair?: Continuation["confirmedRepa
     if (run?.owner === "qa") {
         // supersede 只对已获准修复的必需失败生效
         const failures = new Set(run.executions.filter(item => !item.terminal).map(item => item.id));
-        const confirmed = repair?.runId === run.runId && failures.has(repair.executionId);
-        // 执行期间的脏树标记会一直保留，撤回后按原运行的确认回执续接
-        if (!dirty && !checkHistory && run.source.dirty && (!confirmed || repair.state !== "withdrawn")) {
-            throw new Error("Unconfirmed QA withdrawal");
-        }
-        if (dirty || repair?.state === "pending") {
-            const files = git(path, "ls-files", "--others", "--exclude-standard", "-z").split("\0").filter(Boolean);
-            if (!confirmed || repair.state !== "pending" || files.length !== Object.keys(repair.newFiles).length
-                || files.some(file => !Object.hasOwn(repair.newFiles, file)
-                    || readFileSync(join(path, file), "utf8") !== repair.newFiles[file])
-                || git(path, "diff", "--binary", "--cached") !== repair.staged || git(path, "diff", "--binary") !== repair.unstaged) {
-                throw new Error("Unconfirmed QA worktree changes");
-            }
-        }
         if (checkHistory) {
             const issues = run.issues.filter(issue => failures.has(issue.executionId));
             const repairs = new Set(run.commits.map(item => item.commit));
@@ -126,6 +111,38 @@ function checkout(job: JobRow, run?: QaRun, repair?: Continuation["confirmedRepa
                 || git(path, "merge-base", run.source.commit, commit) !== run.source.commit
                 || actual.length !== repairs.size || actual.some(id => !repairs.has(id))) {
                 throw new Error("Unconfirmed QA commits");
+            }
+            // 已提交问题的原始失败和单独登记的 RED 都归这次提交
+            const committed = new Set(run.commits.map(item => item.issueId));
+            for (const issue of issues) {
+                if (committed.has(issue.id)) {
+                    failures.delete(issue.executionId);
+                }
+            }
+            for (const item of run.regressions) {
+                if (item.status === "RED" && committed.has(item.issueId)) {
+                    failures.delete(item.executionId);
+                }
+            }
+        }
+        const confirmed = repair?.runId === run.runId && failures.has(repair.executionId);
+        if (!dirty && run.source.dirty) {
+            // 旧提交会留下整轮脏树标记，后续修复按同类同范围的必需复测核对撤回归属
+            const retested = run.executions.filter((failure, i) => failures.has(failure.id)
+                && run.executions.slice(i + 1).some(item => item.required && item.terminal && item.startedAt >= failure.finishedAt
+                    && item.kind === failure.kind && item.scope === failure.scope));
+            if ((!checkHistory || retested.length) && (!confirmed || repair.state !== "withdrawn"
+                || (retested.length && !retested.some(item => item.id === repair.executionId)))) {
+                throw new Error("Unconfirmed QA withdrawal");
+            }
+        }
+        if (dirty || repair?.state === "pending") {
+            const files = git(path, "ls-files", "--others", "--exclude-standard", "-z").split("\0").filter(Boolean);
+            if (!confirmed || repair.state !== "pending" || files.length !== Object.keys(repair.newFiles).length
+                || files.some(file => !Object.hasOwn(repair.newFiles, file)
+                    || readFileSync(join(path, file), "utf8") !== repair.newFiles[file])
+                || git(path, "diff", "--binary", "--cached") !== repair.staged || git(path, "diff", "--binary") !== repair.unstaged) {
+                throw new Error("Unconfirmed QA worktree changes");
             }
         }
     } else if (dirty || run?.source.dirty || checkHistory) {
@@ -148,11 +165,11 @@ async function continueStep(job: JobRow, runs: JobRunRow[], next: Continuation |
     if (!next || job.status === JOB_STATUS.COMPLETED) {
         return {action: "blocked", reason: "Continuation not authorized", firstStep, evidence};
     }
-    const id = next.sessionId ?? runs.findLast(item => item.run_kind === next.kind)?.cli_session_id;
+    const id = next.sessionId ?? runs.findLast(item => item.run_kind === "step")?.cli_session_id;
     if (next.sameMachine && id && !/^-|\s/.test(id)) {
         const result = await next.resumeNative(id);
         if (result?.session_id === id) {
-            return {action: "resume_native", session_id: id, firstStep, evidence};
+            return {action: "resume_native"};
         }
     }
     return {action: "new_session", handoff: {goal: job.assignment, approvedDecisions: next.approvedDecisions,
@@ -178,7 +195,9 @@ function reconcileProcess(stateRoot: string, job: JobRow, last: JobRunRow | unde
     if (isAlive(pid, processGroupId)) {
         return {action: "observe_live", pid};
     }
-    if (!withParaxDb(stateRoot, db => finishJobRun(db, last, {status: RUN_STATUS.INTERRUPTED, exit_code: null}))) {
+    const interrupted = withParaxDb(stateRoot, db => withTransaction(db, () =>
+        isRunOpen(db, last.id) && finishJobRun(db, last, {status: RUN_STATUS.INTERRUPTED, exit_code: null})));
+    if (!interrupted) {
         return {action: "blocked", reason: "Job no longer owns the interrupted run"};
     }
 }
@@ -209,7 +228,7 @@ async function reconcileDelivery(job: JobRow, runs: JobRunRow[], authorized: Con
         if (point.kind === "push") {
             const tip = point.pendingTip;
             const pending = tip ? remote === `${tip}\t${ref}` && git(path, "merge-base", "--", tip, commit) === tip : !remote;
-            if (pending && (authorized?.canPush?.() ?? !tip)) {
+            if (pending && authorized?.canPush()) {
                 return continueStep(job, runs, authorized, tree, "push", {commit, remote: point.remote});
             }
         }
@@ -282,8 +301,7 @@ export async function reconcileJob(input: {
             parsePlan(draft);
             const changed = draft !== point.draft;
             if (changed || point.approvedVersion !== point.version) {
-                return {action: "gate_pending", version: point.version + Number(changed), draft,
-                    rejected: point.approvedVersion !== null};
+                return {action: "gate_pending", version: point.version + Number(changed), draft};
             }
             return {action: "backfill_only", evidence: {approvedVersion: point.approvedVersion}};
         }

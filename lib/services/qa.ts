@@ -872,7 +872,7 @@ export function writeQaEvidence(
  * @param dirty 执行时工作树是否有改动
  * @returns 更新后的运行状态
  */
-export function recordQaExecution(runDir: string, record: QaExecutionRecord, dirty = false): QaRun {
+export function recordQaExecution(runDir: string, record: QaExecutionRecord, dirty: boolean): QaRun {
     return withQaRunTransaction(runDir, (run, save, visual) => {
         const recordId = record.id;
         if (!validExecution(record, runDir, run.scopeLabels, visual)) {

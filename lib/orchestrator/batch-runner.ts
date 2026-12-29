@@ -175,7 +175,7 @@ export function dispatch(file: string, approved: boolean, parent?: {db: Database
         const batches = Object.fromEntries(phases.map(p => [p.phase, p.runId]));
         const needsDesign = plan.proposedDesign || plan.approvedDesignDirection || plan.approvedMockups.length;
         const required = PLAN_REVIEW_PHASES.filter(phase => phase !== "plan-design-review" || needsDesign);
-        const batch = confirmAndPersistDispatch(db, {projectId, preview, approved, readBackApproved: connection => {
+        const batch = confirmAndPersistDispatch(db, {projectId, preview, readBackApproved: connection => {
             const engineering = planReviews(connection, projectId, row.id).find(r => r.branch === branch && r.kind === "plan-eng-review");
             return row.branch === branch && required.every(phase => batches[phase])
                 && engineering?.status === "clean" && Date.now() - Date.parse(engineering.created_at) <= ENG_REVIEW_MAX_AGE_MS
@@ -334,13 +334,13 @@ function startWorker(ctx: RuntimeContext, job: JobRow, state: State, run: JobRun
         + "Stop for changed goals, missing permission, unknown dirty tree, risk acceptance or weaker assertions. "
         + "For external review include reviewPath:absolutePath and exit. Consume reviewLog on continuation and report only new events.";
     const stop = new AbortController();
-    const call = runSupervised({stateRoot, slug, repoRoot: job.worktree_path ?? repoRoot, jobId: job.id, agent,
+    const call = runSupervised({stateRoot, slug, repoRoot: job.worktree_path ?? repoRoot, jobId: job.id, runId: run.id, agent,
         command: readonly ? readonlyCommand(agent) : undefined, prompt: `${JSON.stringify(context)}\n${instruction}`,
         modelOverride: external ? external.model : job.model_override, effortOverride: external ? external.effort : job.effort_override,
         resumeSessionId: external ? undefined : state.stepSessionId, signal: stop.signal,
         onStart: owner => {
             Object.assign(state, owner);
-            withParaxDb(stateRoot, db => markJobRunRunning(db, run, undefined, JSON.stringify(state)));
+            withParaxDb(stateRoot, db => markJobRunRunning(db, run, JSON.stringify(state)));
             if (findJob(stateRoot, job.id)!.status === JOB_STATUS.BLOCKED) {
                 stop.abort();
             }
@@ -406,6 +406,14 @@ function readWorkerResult(state: State, call: SupervisedResult, external: boolea
 }
 
 /**
+ * 取出尚未收到外审答复的材料路径
+ * @param state 当前任务的交接记录
+ */
+function pendingReview(state: State) {
+    return state.reviewLog ? undefined : state.reviewPath;
+}
+
+/**
  * 认领一个阶段，主步和外声交接时先结清本次调用
  * @param ctx 本批次的项目和状态目录
  * @param job 当前排队任务
@@ -414,10 +422,11 @@ function readWorkerResult(state: State, call: SupervisedResult, external: boolea
 async function execute(ctx: RuntimeContext, job: JobRow, handoff: WorkerHandoff) {
     const {stateRoot, directory} = ctx;
     const state = summary(job);
-    const {baseSha, repoRoot, reviewPath, reviewLog} = state;
+    const {baseSha, repoRoot} = state;
+    const reviewPath = pendingReview(state);
     const mode = job.execution_mode;
     let external = null;
-    if (reviewPath && !reviewLog) {
+    if (reviewPath) {
         if (readUserConfig()?.external_reviews === "disabled" || !state.stepSessionId || !existsSync(reviewPath)) {
             block(job, new Error("External review unavailable"));
             return true;
@@ -425,7 +434,7 @@ async function execute(ctx: RuntimeContext, job: JobRow, handoff: WorkerHandoff)
         external = resolveExternalRoute(stateRoot, job.agent_code);
     }
     const agent = external?.target ?? job.agent_code;
-    const claim = claimSlot(stateRoot, {jobId: job.id, executionMode: mode, spawnsManagedCli: mode !== "current",
+    const claim = claimSlot(stateRoot, {jobId: job.id, executionMode: mode,
         kind: external ? "review" : "step", agent});
     if (claim.status === "bypass_current") {
         completeCurrent(job, state);
@@ -460,7 +469,7 @@ async function execute(ctx: RuntimeContext, job: JobRow, handoff: WorkerHandoff)
             receipt.result_summary_json = JSON.stringify(state);
             const stopped = findJob(stateRoot, job.id)!.status === JOB_STATUS.BLOCKED;
             const escaped = call.escapedDescendants.length;
-            const next = !stopped && call.status === RUN_STATUS.OK && !escaped && (external || state.reviewPath);
+            const next = !stopped && call.status === RUN_STATUS.OK && !escaped && state.reviewPath;
             const status = stopped ? RUN_STATUS.INTERRUPTED : call.status;
             const owned = next ? releaseSlotForNextStage(stateRoot, run, receipt) : finishActive(run, {...receipt, status});
             settled = true;
@@ -564,7 +573,7 @@ async function integrate(ctx: RuntimeContext, job: JobRow) {
     }
     return write(db => {
         transitionJobStatus(db, job.id, JOB_STATUS.MERGE_PENDING, JOB_STATUS.COMPLETED);
-        return cleanupWorktree(tree, {merged: true, verified: true});
+        return cleanupWorktree(tree);
     });
 }
 
@@ -623,8 +632,17 @@ function interruptedWorker(ctx: RuntimeContext, job: JobRow, last: JobRunRow | u
  */
 function collectWorkerReceipts(ctx: RuntimeContext, batchId: string, handoff: WorkerHandoff) {
     const {jobs, runs} = readBatchSnapshot(ctx.stateRoot, batchId)!;
+    let failure: unknown;
     for (const job of jobs) {
-        interruptedWorker(ctx, job, runs.findLast(call => call.job_id === job.id), handoff);
+        try {
+            interruptedWorker(ctx, job, runs.findLast(call => call.job_id === job.id), handoff);
+        } catch (error) {
+            // 先收齐同波硬停事件，再上报首个回执错误
+            failure ??= error;
+        }
+    }
+    if (failure) {
+        throw failure;
     }
 }
 
@@ -647,7 +665,7 @@ export function reconcilePendingWorkers(batchId: string, handoff: WorkerHandoff)
 /**
  * 恢复前先查进程和实盘成果，已交付的写路只回合入队列
  * @param ctx 本批次的项目和状态目录
- * @param job 当前波次未完任务
+ * @param job 本批需要恢复的未完成任务
  * @param runs 本批按任务和调用序号排列的执行记录
  * @param handoff 将中断写工已保存的事件交回父控
  */
@@ -730,6 +748,15 @@ async function drive(ctx: RuntimeContext, batchId: string, handoff: WorkerHandof
         }
         const queued = wave.filter(job => job.status === JOB_STATUS.QUEUED);
         if (queued.length) {
+            const writer = queued.find(job => job.execution_mode === "worker_worktree" && !pendingReview(summary(job)));
+            if (writer) {
+                try {
+                    requireDevelopmentBranch(state.repoRoot, state.branch, ctx.slug);
+                } catch (error) {
+                    block(writer, error);
+                    return "blocked";
+                }
+            }
             const progress = await Promise.all(queued.map(job => execute(ctx, job, handoff)));
             if (!progress.some(Boolean)) {
                 return "queued";
@@ -832,7 +859,7 @@ async function stopBatch(ctx: RuntimeContext, batchId: string, cancel: boolean) 
         for (const job of pending) {
             transitionJobStatus(db, job.id, JOB_STATUS.BLOCKED, JOB_STATUS.CANCELLED);
             if (job.worktree_path) {
-                browserKeys.push(cleanupWorktree(treeOf(job), {cancelled: true, workersExited: true}));
+                browserKeys.push(cleanupWorktree(treeOf(job)));
             }
         }
         return "cancelled";

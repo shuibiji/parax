@@ -15,7 +15,6 @@ import {listLiveViewerJobs, MONITOR_AUTO_ENV} from "./monitor-tmux";
 interface MonitorJobRow {
     jobNo: number;
     jobId: string;
-    batchId: string;
     skill: string;
     agent: string;
     branch: string | null;
@@ -35,8 +34,6 @@ interface MonitorRecoveryRow {
     host: "claude" | "codex";
     sessionId: string;
     status: string;
-    failures: number;
-    lastError: string | null;
     note: string;
 }
 
@@ -45,7 +42,6 @@ interface MonitorSnapshot {
     maxConcurrency: number;
     jobs: MonitorJobRow[];
     recovery: MonitorRecoveryRow[];
-    emptyNotice?: string;
 }
 
 export interface MonitorViewState {
@@ -61,7 +57,7 @@ interface MonitorRequest {
     selectedJobId?: string | null;
 }
 
-type JobData = Pick<MonitorJobRow, "jobNo" | "jobId" | "batchId" | "skill" | "agent" | "branch" | "status"
+type JobData = Pick<MonitorJobRow, "jobNo" | "jobId" | "skill" | "agent" | "branch" | "status"
     | "detail" | "runId" | "reviewStatus" | "reviewHost"> & {
     created: string;
     finished: string | null;
@@ -111,7 +107,7 @@ function recoveryRows(env: Readonly<NodeJS.ProcessEnv>, root: string): MonitorRe
     for (const [host, records] of [["claude", claudeCache.records], ["codex", inspectCodexRecovery(env).records]] as const) {
         for (const {sessionId, status, failures, lastError} of records) {
             const note = `failures: ${failures}  lastError: ${lastError ?? "-"}`;
-            rows.push({host, sessionId, status, failures, lastError, note: Bun.stripANSI(note)});
+            rows.push({host, sessionId, status, note: Bun.stripANSI(note)});
         }
     }
     return rows;
@@ -142,7 +138,7 @@ export async function buildMonitorSnapshot(
                 parallelBatch = parent?.batch ?? null;
             }
             const jobs = db.query<JobData, [string, string | null, string | null]>(`SELECT j.id AS jobId, j.job_no AS jobNo,
-                j.batch_id AS batchId, j.skill_name AS skill, j.agent_code AS agent, j.worktree_branch AS branch,
+                j.skill_name AS skill, j.agent_code AS agent, j.worktree_branch AS branch,
                 j.status, j.assignment AS detail, j.created_at AS created,
                 CASE WHEN j.status IN ('completed','failed','cancelled') THEN j.updated_at END AS finished,
                 (SELECT id FROM parax_job_runs WHERE job_id = j.id ORDER BY run_no DESC LIMIT 1) AS runId,
@@ -158,7 +154,7 @@ export async function buildMonitorSnapshot(
             return {...slots, jobs, parallelBatch};
         }).deferred();
     }, "snapshot") ?? {activeSlots: 0, maxConcurrency: DEFAULT_MAX_CONCURRENCY, jobs: [], parallelBatch: null};
-    const live = await listLiveViewerJobs(linkedBatch ? undefined : request.batchId);
+    const live = await listLiveViewerJobs(env, linkedBatch ? undefined : request.batchId);
     const now = Date.now();
     const jobs = data.jobs.map(({created, finished, reviewStart, reviewEnd, ...row}) => ({
         ...row, hasPane: live.has(row.jobId), detail: Bun.stripANSI(row.detail), elapsed: elapsed(created, finished, now),
@@ -170,7 +166,7 @@ export async function buildMonitorSnapshot(
         selected.stdoutTail = await logTail(runLogPath(logs, selected.runId, "stdout"));
         selected.stderrTail = await logTail(runLogPath(logs, selected.runId, "stderr"));
     }
-    return {...data, jobs, recovery: recoveryRows(env, root), emptyNotice: "No jobs found."};
+    return {...data, jobs, recovery: recoveryRows(env, root)};
 }
 
 if (!Bun.isMainThread && Bun.main === import.meta.path) {
@@ -204,6 +200,7 @@ const ANSI = {
 };
 
 const DOCK_ROWS = 6;
+const EMPTY_NOTICE = "No jobs found.";
 const graphemes = new Intl.Segmenter(undefined, {granularity: "grapheme"});
 
 /**
@@ -283,8 +280,8 @@ function agentColor(agent: string): string {
  * @param max 并发上限
  */
 function slotMeter(active: number, max: number): string {
-    const cells = Math.min(Math.max(max, 1), 8);
-    const filled = Math.min(cells, Math.round((active / Math.max(max, 1)) * cells));
+    const cells = Math.min(max, 8);
+    const filled = Math.min(cells, Math.round((active / max) * cells));
     const on = `${ANSI.blue}${"▪".repeat(filled)}${ANSI.reset}`;
     const off = `${ANSI.line}${"▪".repeat(cells - filled)}${ANSI.reset}`;
     return `${on}${off} ${ANSI.white}${ANSI.bold}${active}/${max}${ANSI.reset}`;
@@ -441,7 +438,7 @@ function renderDetailLines(job: MonitorJobRow | undefined, width: number, height
     } else {
         lines.push(`${ANSI.blue}${clip(`#${job.jobNo} · ${job.skill} · ${job.agent} · ${job.status}`, width)}${ANSI.reset}`);
         const revText = job.reviewStatus
-            ? `${job.reviewStatus} (${job.reviewHost ?? "review"} silent, ${job.reviewElapsed ?? "-"})`
+            ? `${job.reviewStatus} (${job.reviewHost} silent, ${job.reviewElapsed})`
             : "-";
         lines.push(`${ANSI.text}${clip(`${job.branch ?? "-"} · ${job.detail}`, width)}${ANSI.reset}`);
         const stderr = logLines(job.stderrTail);
@@ -494,12 +491,21 @@ function renderRecoveryLines(recs: MonitorRecoveryRow[], width: number, height: 
 }
 
 /**
+ * 根据终端行数分配放大视图的列表和底部空间
+ * @param rows 终端行数
+ */
+function zoomHeights(rows: number) {
+    const botHeight = Math.max(5, Math.min(8, Math.floor((rows - 3) * 0.3)));
+    return {botHeight, listHeight: Math.max(3, rows - 3 - botHeight)};
+}
+
+/**
  * 根据终端视图渲染一帧只读监控画面
  * @param snap 当前监控快照
  * @param state 视图模式、选中任务、滚动位置和终端尺寸
  */
 export function renderMonitorFrame(snap: MonitorSnapshot, state: MonitorViewState): string {
-    const {cols} = state;
+    const {cols, scroll} = state;
     const total = snap.jobs.length;
     const selected = snap.jobs.find(j => j.jobId === state.selectedJobId) ?? snap.jobs[0];
 
@@ -508,27 +514,25 @@ export function renderMonitorFrame(snap: MonitorSnapshot, state: MonitorViewStat
     }
 
     if (state.mode === "zoom") {
-        const botHeight = Math.max(5, Math.min(8, Math.floor((state.rows - 3) * 0.3)));
-        const listHeight = Math.max(3, state.rows - 3 - botHeight);
+        const {botHeight, listHeight} = zoomHeights(state.rows);
         const widths = computeWidths(cols - 2);
-        const visStart = Math.min(Math.max(0, state.scroll), Math.max(0, total - 1));
         const bodyRows: string[] = [];
-        let end = visStart;
+        let end = scroll;
         while (end < total && bodyRows.length < listHeight) {
             const j = snap.jobs[end++]!;
             bodyRows.push(padRight(renderJobRow(j, selected?.jobId === j.jobId, widths), cols));
             if (j.reviewStatus && bodyRows.length < listHeight) {
-                const child = `   ${ANSI.dim}└ run review  ${j.reviewHost ?? "-"}  silent  ${j.reviewElapsed ?? "-"}  ${ANSI.reset}${statusColor(j.reviewStatus)}${j.reviewStatus}${ANSI.reset}${ANSI.dim}  0 panes${ANSI.reset}`;
+                const child = `   ${ANSI.dim}└ run review  ${j.reviewHost}  silent  ${j.reviewElapsed}  ${ANSI.reset}${statusColor(j.reviewStatus)}${j.reviewStatus}${ANSI.reset}${ANSI.dim}  0 panes${ANSI.reset}`;
                 bodyRows.push(padRight(child, cols));
             }
         }
-        if (!total && snap.emptyNotice) {
-            bodyRows.push(padRight(` ${ANSI.dim}${clip(snap.emptyNotice, cols - 2)}${ANSI.reset}`, cols));
+        if (!total) {
+            bodyRows.push(padRight(` ${ANSI.dim}${clip(EMPTY_NOTICE, cols - 2)}${ANSI.reset}`, cols));
         }
         while (bodyRows.length < listHeight) {
             bodyRows.push("");
         }
-        const range = total ? `${visStart + 1}-${end}/${total}` : "";
+        const range = total ? `${scroll + 1}-${end}/${total}` : "";
         const rule = `${ANSI.line}${"─".repeat(cols)}${ANSI.reset}`;
         const out = [renderHeader(snap, state, range), padRight(renderJobRow(null, false, widths), cols), rule, ...bodyRows, rule];
         if (snap.recovery.length > 0) {
@@ -545,11 +549,9 @@ export function renderMonitorFrame(snap: MonitorSnapshot, state: MonitorViewStat
         return out.join("\n");
     }
 
-    // 默认 dock：固定 1 行标题 + 6 行 Jobs + 右侧详情尾日志
+    // 默认 dock：标题和列头各占 1 行，任务区占 6 行，右侧显示详情和日志尾部
     const leftW = Math.floor(cols * 0.66);
     const rightW = Math.max(0, cols - leftW - 3);
-    const maxScroll = Math.max(0, total - DOCK_ROWS);
-    const scroll = Math.min(Math.max(0, state.scroll), maxScroll);
     const vis = snap.jobs.slice(scroll, scroll + DOCK_ROWS);
     const rangeLabel = total > DOCK_ROWS ? `${scroll + 1}-${Math.min(scroll + DOCK_ROWS, total)}/${total}` : "";
     const out: string[] = [renderHeader(snap, state, rangeLabel)];
@@ -559,8 +561,8 @@ export function renderMonitorFrame(snap: MonitorSnapshot, state: MonitorViewStat
         renderJobRow(null, false, widths),
         ...vis.map(j => renderJobRow(j, selected?.jobId === j.jobId, widths)),
     ];
-    if (!total && snap.emptyNotice) {
-        leftLines.push(` ${ANSI.dim}${clip(snap.emptyNotice, leftW - 2)}${ANSI.reset}`);
+    if (!total) {
+        leftLines.push(` ${ANSI.dim}${clip(EMPTY_NOTICE, leftW - 2)}${ANSI.reset}`);
     }
     while (leftLines.length < 1 + DOCK_ROWS) {
         leftLines.push("");
@@ -601,8 +603,7 @@ function visibleStart(jobs: MonitorJobRow[], state: MonitorViewState, index: num
     if (state.mode !== "zoom") {
         return Math.max(0, index - DOCK_ROWS + 1, Math.min(start, jobs.length - DOCK_ROWS));
     }
-    const bottom = Math.max(5, Math.min(8, Math.floor((state.rows - 3) * 0.3)));
-    let remaining = Math.max(3, state.rows - 3 - bottom) - 1;
+    let remaining = zoomHeights(state.rows).listHeight - 1;
     for (let i = index - 1; i >= start; i--) {
         remaining -= jobs[i]!.reviewStatus ? 2 : 1;
         if (remaining < 0) {

@@ -159,13 +159,12 @@ function insertJob(db: Database, batch: Batch, jobNo: number, job: JobSpec, stat
  * @param input 批次归属和初始任务
  */
 export function createJobBatch(db: Database, input: Omit<Batch, "batch_id"> & {
-    batch_id?: string;
     jobs: readonly (JobSpec & {
-        status?: typeof JOB_STATUS.QUEUED | typeof JOB_STATUS.GATE_PENDING | typeof JOB_STATUS.BLOCKED;
+        status?: typeof JOB_STATUS.QUEUED | typeof JOB_STATUS.GATE_PENDING;
     })[];
 }) {
     return withTransaction(db, () => {
-        const batch = {...input, batch_id: input.batch_id ?? newId()};
+        const batch = {...input, batch_id: newId()};
         const {userId} = ensureLocalIdentity(db);
         input.jobs.forEach((job, index) => insertJob(db, batch, index + 1, job, job.status ?? JOB_STATUS.QUEUED, userId));
         return batchJobs(db, batch.batch_id);
@@ -255,19 +254,18 @@ export function saveSummary(db: Database, jobId: string, summary: string, userId
 }
 
 /**
- * 将启动占位置为运行中并登记已知的会话和进程信息
+ * 将启动占位置为运行中并登记进程归属
  * @param db 写连接
  * @param run 调用定位键
- * @param sessionId 工具原生会话标识
  * @param summary 含进程归属的回执
  */
-export function markJobRunRunning(db: Database, run: RunKey, sessionId?: string, summary?: string) {
+export function markJobRunRunning(db: Database, run: RunKey, summary: string) {
     withTransaction(db, () => {
         const {userId} = ensureLocalIdentity(db);
-        checkWrite(db.run(`UPDATE parax_job_runs SET status = 'running', cli_session_id = ?, updated_by = ?, updated_at = ?
+        checkWrite(db.run(`UPDATE parax_job_runs SET status = 'running', updated_by = ?, updated_at = ?
             WHERE job_id = ? AND run_no = ? AND status = 'starting'`,
-        [sessionId ?? null, userId, utcNow(), run.job_id, run.run_no]).changes);
-        if (summary !== undefined && currentJob(db, run)) {
+        [userId, utcNow(), run.job_id, run.run_no]).changes);
+        if (currentJob(db, run)) {
             saveSummary(db, run.job_id, summary, userId);
         }
     });
@@ -454,9 +452,9 @@ export function enqueueManagedStage(db: Database, job: JobRow, step: string, ski
     assignment: string, summary: string) {
     const added = db.run(`INSERT INTO parax_jobs (id,created_by,created_at,updated_by,updated_at,project_id,batch_id,job_no,skill_name,
         workflow_mode,assignment,execution_mode,agent_code,worktree_branch,worktree_path,status,result_summary_json)
-        SELECT ?1,created_by,?2,updated_by,?2,project_id,batch_id,(SELECT max(job_no)+1 FROM parax_jobs WHERE batch_id=?3),
-            ?4,workflow_mode,?5,'current',agent_code,worktree_branch,worktree_path,'queued',?6 FROM parax_jobs WHERE id=?7`,
-    [step, utcNow(), job.batch_id, skill, assignment, summary, job.id]);
+        SELECT ?1,?2,?3,?2,?3,project_id,batch_id,(SELECT max(job_no)+1 FROM parax_jobs WHERE batch_id=?4),
+            ?5,workflow_mode,?6,'current',agent_code,worktree_branch,worktree_path,'queued',?7 FROM parax_jobs WHERE id=?8`,
+    [step, ensureLocalIdentity(db).userId, utcNow(), job.batch_id, skill, assignment, summary, job.id]);
     if (added.changes !== 1) {
         throw new Error("Failed to enqueue managed stage");
     }

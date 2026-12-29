@@ -37,7 +37,7 @@ const cli = join(import.meta.dir, "../../bin/parax.ts");
 type AdvanceResult = JobStatus | "observe_live";
 type Selection = Extract<AutopilotEvent, {type: "prepare_pr"}>;
 type PlanScope = {goals: string[]; exclusions: string[]; acceptanceCriteria: string[]};
-type ManagedDispatch = Pick<Dispatch, "planKey" | "phases" | "tasks">;
+type ManagedDispatch = Pick<Dispatch, "phases" | "tasks">;
 type StepResult = {
     eventRun?: string;
     evidence?: object;
@@ -228,8 +228,7 @@ function acceptPlan(ctx: RuntimeContext, job: JobRow, state: State, accept?: str
         applyJobGuardTx(db, job.id, {type: "lock", anchor});
         applyJobGuardTx(db, job.id, {type: "approve",
             decision: {gate: APPROVAL_GATE.PLAN_ACCEPT, gateVersion: 1, source: APPROVAL_SOURCE.HUMAN_SIGNED}});
-        const route = runAuto(db, job.id, {explicitParallelDispatch: !!tasks,
-            assignments: tasks?.map(t => ({agent_code: t.agentCode, assignment: t.taskKey}))});
+        const route = runAuto(db, job.id, {explicitParallelDispatch: !!state.parallel, assignments: tasks});
         if (route.status !== JOB_STATUS.RUNNING || (state.parallel && route.lane !== "parallel")) {
             throw new Error("Missing approved assignments");
         }
@@ -541,7 +540,7 @@ function finishStage(db: Database, job: JobRow, state: State, skill: JobSkill, r
             throw new Error("Missing verified PR or disclosure");
         }
         const end = pilot ? applyAutopilot(db, job.id, {type: "verified_pr", url})
-            : runAuto(db, job.id, {events: [{type: "delivery", verified: true, prUrl: url}]});
+            : runAuto(db, job.id, {events: [{type: "delivery", prUrl: url}]});
         if (!("verifiedPrUrl" in end || "prUrl" in end)) {
             return JOB_STATUS.BLOCKED;
         }
@@ -785,7 +784,7 @@ function start(ctx: RuntimeContext, args: string[]) {
             }],
         })[0]!;
         if (mode === "autopilot") {
-            applyAutopilot(db, parent.id, {type: "start", mode, rawPrompt: assignment});
+            applyAutopilot(db, parent.id, {type: "start", rawPrompt: assignment});
         }
         return parent;
     }));

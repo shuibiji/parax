@@ -97,27 +97,32 @@ function calls(command?: string): string[][] {
 }
 
 test("missing config, default off, nested monitor, Windows and missing TMUX make no calls", async () => {
-    expect(await openMonitorIfEnabled("batch")).toBeFalse();
+    await openMonitorIfEnabled("batch");
     expect(existsSync(state)).toBeFalse();
     withParaxDb(state, db => withTransaction(db, setMaxConcurrency(4)));
-    expect(await openMonitorIfEnabled("batch")).toBeFalse();
-    expect(await openLogViewer(job, owner)).toBeFalse();
+    await openMonitorIfEnabled("batch");
+    await openLogViewer(job, owner);
     await closeBatchPanesIfSettled("batch", "completed");
     enable();
-    expect(await openMonitorIfEnabled("batch", {...process.env, PARAX_MONITOR_NESTED: "1"})).toBeFalse();
+    process.env.PARAX_MONITOR_NESTED = "1";
+    try {
+        await openMonitorIfEnabled("batch");
+    } finally {
+        delete process.env.PARAX_MONITOR_NESTED;
+    }
     const original = process.platform;
     try {
         Object.defineProperty(process, "platform", {value: "win32"});
-        expect(await openMonitorIfEnabled("batch")).toBeFalse();
-        expect(await openLogViewer(job, owner)).toBeFalse();
-        expect(await listLiveViewerJobs()).toEqual(new Set());
+        await openMonitorIfEnabled("batch");
+        await openLogViewer(job, owner);
+        expect(await listLiveViewerJobs(process.env)).toEqual(new Set());
     } finally {
         Object.defineProperty(process, "platform", {value: original});
     }
     delete process.env.TMUX;
-    expect(await openMonitorIfEnabled("batch")).toBeFalse();
-    expect(await openLogViewer(job, owner)).toBeFalse();
-    expect(await listLiveViewerJobs()).toEqual(new Set());
+    await openMonitorIfEnabled("batch");
+    await openLogViewer(job, owner);
+    expect(await listLiveViewerJobs(process.env)).toEqual(new Set());
     expect(calls()).toEqual([]);
 });
 
@@ -125,8 +130,8 @@ test("zoom and either small dimension leave the active pane alone", async () => 
     enable();
     for (const size of ["1 160 40", "0 79 20", "0 80 19"]) {
         process.env.SIZE = size;
-        expect(await openMonitorIfEnabled("batch")).toBeFalse();
-        expect(await openLogViewer(job, owner)).toBeFalse();
+        await openMonitorIfEnabled("batch");
+        await openLogViewer(job, owner);
     }
     expect(calls("display-message")).toHaveLength(6);
     expect(calls("split-window")).toEqual([]);
@@ -135,33 +140,35 @@ test("zoom and either small dimension leave the active pane alone", async () => 
 test("only live viewers mark jobs and each batch keeps its own monitor until settlement", async () => {
     enable();
     const jobs = withParaxDb(state, db => createJobBatch(db, {project_id: ensureProject(db, {slug: "app"}).id,
-        batch_id: "batch", workflow_mode: "standard", jobs: ["One", "Two"].map(assignment => ({assignment,
+        workflow_mode: "standard", jobs: ["One", "Two"].map(assignment => ({assignment,
             skill_name: "plan", execution_mode: "current", agent_code: "claude"}))}));
-    const other = {"%51": {"@parax_batch": "batch", "@parax_role": "user"},
+    const batchId = jobs[0]!.batch_id;
+    const other = {"%51": {"@parax_batch": batchId, "@parax_role": "user"},
         "%52": {"@parax_batch": "other", "@parax_role": "viewer", "@parax_job": "other"}};
     writeFileSync(panes, JSON.stringify({...other,
-        "%53": {"@parax_batch": "batch", "@parax_role": "viewer", "@parax_job": jobs[1]!.id, dead: true}}));
+        "%53": {"@parax_batch": batchId, "@parax_role": "viewer", "@parax_job": jobs[1]!.id, dead: true}}));
     process.env.SIZE = "0 80 20";
-    await openMonitorIfEnabled("batch");
-    await openMonitorIfEnabled("batch");
+    await openMonitorIfEnabled(batchId);
+    await openMonitorIfEnabled(batchId);
     await openLogViewer(jobs[0]!, owner);
     await openLogViewer(jobs[0]!, {stdoutPath: "next out", stderrPath: "next err"});
     expect(calls("respawn-pane")).toEqual([["respawn-pane", "-k", "-t", "%104", process.execPath,
         join(root, "bin/parax-monitor.ts"), "--viewer", "next out", "next err", jobs[0]!.id]]);
     const splits = calls("split-window");
     expect(splits).toHaveLength(2);
+    expect(calls("display-message")).toHaveLength(2);
     expect(splits[0]!.slice(0, 5)).toEqual(["split-window", "-d", "-P", "-F", "#{pane_id}"]);
-    expect(splits[0]!.slice(-4)).toEqual([process.execPath, join(root, "bin/parax-monitor.ts"), "--batch", "batch"]);
+    expect(splits[0]!.slice(-4)).toEqual([process.execPath, join(root, "bin/parax-monitor.ts"), "--batch", batchId]);
     expect(splits[1]!.slice(-4, -1)).toEqual(["--viewer", owner.stdoutPath, owner.stderrPath]);
     expect(calls("set-option").every(args => args.includes("-p"))).toBeTrue();
-    expect(await listLiveViewerJobs()).toEqual(new Set([jobs[0]!.id, "other"]));
-    expect(await listLiveViewerJobs("batch")).toEqual(new Set([jobs[0]!.id]));
-    expect((await buildMonitorSnapshot("app", {batchId: "batch"})).jobs.map(row => row.hasPane)).toEqual([true, false]);
+    expect(await listLiveViewerJobs(process.env)).toEqual(new Set([jobs[0]!.id, "other"]));
+    expect(await listLiveViewerJobs(process.env, batchId)).toEqual(new Set([jobs[0]!.id]));
+    expect((await buildMonitorSnapshot("app", {batchId})).jobs.map(row => row.hasPane)).toEqual([true, false]);
     for (const action of ["blocked", "failed", "gate_pending", "merge_pending", "observe_live", "queued"]) {
-        await closeBatchPanesIfSettled("batch", action);
+        await closeBatchPanesIfSettled(batchId, action);
     }
     expect(calls("kill-pane")).toEqual([]);
-    await closeBatchPanesIfSettled("batch", "completed");
+    await closeBatchPanesIfSettled(batchId, "completed");
     expect(calls("kill-pane")).toHaveLength(3);
     expect(JSON.parse(readFileSync(panes, "utf8"))).toEqual(other);
     await openMonitorIfEnabled("other");
@@ -172,30 +179,55 @@ test("only live viewers mark jobs and each batch keeps its own monitor until set
 
 test("only the automatic parent monitor follows its linked parallel batch and live viewers", async () => {
     enable();
-    const worker = withParaxDb(state, db => {
+    const {parent, worker} = withParaxDb(state, db => {
         const project_id = ensureProject(db, {slug: "app"}).id;
         const task = {skill_name: "implement", agent_code: "claude", execution_mode: "current", assignment: "Task"} as const;
-        createJobBatch(db, {project_id, workflow_mode: "auto", batch_id: "parent",
-            jobs: [{...task, result_summary_json: JSON.stringify({parallelBatch: "workers"})}]});
-        createJobBatch(db, {project_id, workflow_mode: "guided", batch_id: "unrelated", jobs: [task]});
-        return createJobBatch(db, {project_id, workflow_mode: "guided", batch_id: "workers", jobs: [task]})[0]!;
+        const worker = createJobBatch(db, {project_id, workflow_mode: "guided", jobs: [task]})[0]!;
+        createJobBatch(db, {project_id, workflow_mode: "guided", jobs: [task]});
+        const parent = createJobBatch(db, {project_id, workflow_mode: "auto", jobs: [{...task,
+            status: "gate_pending", result_summary_json: JSON.stringify({parallelBatch: worker.batch_id})}]})[0]!;
+        return {parent, worker};
     });
-    await openMonitorIfEnabled("parent");
+    await openMonitorIfEnabled(parent.batch_id);
     await openLogViewer(worker, owner);
-    const request = {batchId: "parent"};
-    expect((await buildMonitorSnapshot("app", request)).jobs.map(row => row.batchId)).toEqual(["parent"]);
+    const request = {batchId: parent.batch_id};
+    expect((await buildMonitorSnapshot("app", request)).jobs.map(row => row.jobId)).toEqual([parent.id]);
     const auto = {...process.env, PARAX_MONITOR_AUTO: "1"};
-    const expected = [["parent", false], ["workers", true]];
-    expect((await buildMonitorSnapshot("app", request, auto)).jobs.map(row => [row.batchId, row.hasPane])).toEqual(expected);
+    const expected = [[parent.id, false], [worker.id, true]];
+    expect((await buildMonitorSnapshot("app", request, auto)).jobs.map(row => [row.jobId, row.hasPane])).toEqual(expected);
     expect(calls("split-window")[0]).toContain("PARAX_MONITOR_AUTO=1");
+});
+
+test("a failed pane tag removes only the new split", async () => {
+    enable();
+    const user = {"%51": {"@parax_role": "user"}};
+    writeFileSync(panes, JSON.stringify(user));
+    process.env.FAIL = "set-option";
+    await openMonitorIfEnabled("batch");
+    expect(calls("split-window")).toHaveLength(1);
+    expect(JSON.parse(readFileSync(panes, "utf8"))).toEqual(user);
+});
+
+test("a snapshot outside tmux does not query the host session", async () => {
+    await buildMonitorSnapshot("app", {}, {PARAX_STATE_ROOT: state});
+    expect(calls()).toEqual([]);
 });
 
 test("a failed lookup or missing executable skips the split", async () => {
     enable();
     process.env.FAIL = "list-panes";
-    expect(await openMonitorIfEnabled("batch")).toBeFalse();
-    expect(calls("split-window")).toEqual([]);
-    expect(await openLogViewer(job, owner, {...process.env, PATH: state})).toBeFalse();
+    await openMonitorIfEnabled("batch");
+    expect(calls().map(args => args[0])).toEqual(["list-panes"]);
+    delete process.env.FAIL;
+    const path = process.env.PATH;
+    process.env.PATH = state;
+    try {
+        await openLogViewer(job, owner);
+    } finally {
+        process.env.PATH = path;
+    }
+    expect(calls().map(args => args[0])).toEqual(["list-panes"]);
+    expect(JSON.parse(readFileSync(panes, "utf8"))).toEqual({});
 });
 
 /**
@@ -217,7 +249,7 @@ while (process.env.HOLD && !existsSync(process.env.HOME+'/go')) {
 }
 if (input.skill === 'plan') {
     const planPath = seedPlan(process.env.PARAX_STATE_ROOT+'/projects/app','app--feature-plan-20261010-123000.md','# Plan: Search\\n','feature');
-    writeFileSync(input.receiptPath,JSON.stringify({planPath, change: {files: 1, changedLines: 2, ui: false}}));
+    writeFileSync(input.receiptPath,JSON.stringify({planPath, change: {ui: false}}));
     if (process.env.INTERRUPT) {
         process.exit(7);
     }

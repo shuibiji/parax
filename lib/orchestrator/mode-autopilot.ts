@@ -8,18 +8,13 @@ import {
     applyGate, applyJobGuard, APPROVAL_SOURCE, GUARD_EVENT, hasFinalApproval, type GoalGate, type GuardEvent, type GuardResult,
 } from "./mode-guard";
 import {findJob, readBatchSnapshot} from "./runtime-store";
-import {JOB_STATUS, type JobSkill, type WorkflowMode} from "./runtime-types";
+import {JOB_STATUS, type JobSkill} from "./runtime-types";
 
 type Change = {ui?: boolean | null};
 type PolicyNote = {source: typeof APPROVAL_SOURCE.AUTO_POLICY; text: string};
 type PrunedReview = {source: typeof APPROVAL_SOURCE.AUTO_POLICY; review: JobSkill; reason: string};
 type AutopilotResult =
     | GuardResult
-    | (GuardResult & {
-        source: typeof APPROVAL_SOURCE.AUTO_POLICY;
-        lane: "single";
-        promptForDispatch: false;
-    })
     | (GuardResult & {
         source: typeof APPROVAL_SOURCE.AUTO_POLICY;
         reviews: JobSkill[];
@@ -42,8 +37,7 @@ type PreparePrEvent = {
 };
 export type AutopilotEvent =
     | Exclude<GuardEvent, {type: "lock" | "approve"}>
-    | ({type: "start"; mode?: WorkflowMode}
-        & Partial<Omit<GoalGate["anchor"], "gateVersion">>)
+    | {type: "start"; rawPrompt: string}
     | {
         type: "approve";
         gate: GoalGate["approvals"][number]["gate"];
@@ -75,8 +69,8 @@ function selectReviews(change: Change) {
  * @param prBody 原始正文
  * @param approvals 本批关口的实际批准记录
  */
-export function formatAutopilotPrHeader(assumptions: readonly PolicyNote[], autoDecisions: readonly PolicyNote[],
-    prunedReviews: readonly PrunedReview[], prBody: string, approvals: GoalGate["approvals"] = []) {
+function formatAutopilotPrHeader(assumptions: readonly PolicyNote[], autoDecisions: readonly PolicyNote[],
+    prunedReviews: readonly PrunedReview[], prBody: string, approvals: GoalGate["approvals"]) {
     const signed = approvals.filter(a => a.source === APPROVAL_SOURCE.HUMAN_SIGNED).map(a => `${a.gate} v${a.gateVersion}`);
     return [
         signed.length ? `## Autopilot (auto_policy, human_signed: ${signed.join(", ")})` : "## Autopilot (auto_policy, no human sign-off)",
@@ -106,14 +100,9 @@ export function applyAutopilot(stateRoot: string | Database, jobId: string, even
         throw new Error("Autopilot requires an autopilot job");
     }
     if (event.type === "start") {
-        const {rawPrompt, goals, exclusions = [], acceptanceCriteria = []} = event;
-        if (event.mode !== "autopilot" || !rawPrompt?.trim()) {
-            throw new Error("Explicit autopilot mode and a non-empty prompt are required");
-        }
-        const initialGuard = applyJobGuard(stateRoot, jobId, {type: "lock", anchor: {
-            rawPrompt, goals: goals ?? [rawPrompt], exclusions, acceptanceCriteria, gateVersion: 1,
+        return applyJobGuard(stateRoot, jobId, {type: "lock", anchor: {
+            rawPrompt: event.rawPrompt, goals: [event.rawPrompt], exclusions: [], acceptanceCriteria: [], gateVersion: 1,
         }});
-        return {...initialGuard, source: APPROVAL_SOURCE.AUTO_POLICY, lane: "single", promptForDispatch: false};
     }
     if (event.type === "approve") {
         const {gate, gateVersion, reason} = event;

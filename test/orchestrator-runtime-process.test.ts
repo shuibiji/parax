@@ -3,10 +3,11 @@
  */
 import {Database} from "bun:sqlite";
 import {afterEach, beforeEach, expect, spyOn, test} from "bun:test";
-import {closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
+import * as fs from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
-import {processCommand} from "../lib/platform/process.ts";
+import {processCommand} from "../lib/platform/process";
 import {withSqliteBusyRetry} from "../lib/db";
 import {checkWatchdog, drainStreamWithTimeout, isProcessAlive, readLogTail, readonlyCommand, runSupervised} from "../lib/orchestrator/runtime-process";
 
@@ -26,7 +27,7 @@ afterEach(() => {
 function run(source: string, options: Partial<Parameters<typeof runSupervised>[0]> = {}) {
     const file = join(root, "cli.ts");
     writeFileSync(file, `const emit = (data) => console.log(JSON.stringify(data));\n${source}`);
-    return runSupervised({jobId: "job-7", agent: "codex", stateRoot: root, slug: "project", repoRoot: root,
+    return runSupervised({jobId: "job-7", runId: crypto.randomUUID(), agent: "codex", stateRoot: root, slug: "project", repoRoot: root,
         command: [process.execPath, file], prompt: "Read to EOF", timeoutMs: 3000, graceMs: 100, ...options});
 }
 
@@ -56,16 +57,19 @@ test("a failed stderr open closes the already open stdout log", async () => {
     const id = crypto.randomUUID();
     const dir = join(root, "projects/project/logs");
     mkdirSync(dir, {recursive: true});
-    // 预留错误日志路径，释放的描述符会交给紧接着打开的输出日志
-    const out = openSync(join(dir, `${id}.stderr.log`), "wx");
-    closeSync(out);
-    const uuid = spyOn(crypto, "randomUUID").mockReturnValue(id);
+    writeFileSync(join(dir, `${id}.stderr.log`), "");
+    const open = spyOn(fs, "openSync");
+    const close = spyOn(fs, "closeSync");
     try {
-        await expect(run(success)).rejects.toThrow("EEXIST");
-        expect(existsSync(join(dir, `${id}.stdout.log`))).toBeTrue();
-        expect(() => fstatSync(out)).toThrow("EBADF");
+        await expect(run(success, {runId: id})).rejects.toThrow("EEXIST");
+        const stdout = join(dir, `${id}.stdout.log`);
+        expect(existsSync(stdout)).toBeTrue();
+        const index = open.mock.calls.findIndex(([path]) => path === stdout);
+        expect(index).toBeGreaterThanOrEqual(0);
+        expect(close).toHaveBeenCalledWith(open.mock.results[index]!.value);
     } finally {
-        uuid.mockRestore();
+        open.mockRestore();
+        close.mockRestore();
     }
 });
 
@@ -80,32 +84,21 @@ test("resumes Codex by exact ID without attributing requested settings to the CL
 });
 
 test("Claude reviews keep the read-only arguments and strip only parent session markers", async () => {
-    const original = {CLAUDECODE: process.env.CLAUDECODE, CLAUDE_CODE_ENTRYPOINT: process.env.CLAUDE_CODE_ENTRYPOINT};
-    try {
-        process.env.CLAUDECODE = "1";
-        process.env.CLAUDE_CODE_ENTRYPOINT = "cli";
-        const [agent, ...args] = readonlyCommand("claude");
-        expect(agent).toBe("claude");
-        const result = await run(`console.error(JSON.stringify({args: process.argv.slice(2), code: process.env.CLAUDECODE,
-            entry: process.env.CLAUDE_CODE_ENTRYPOINT, job: process.env.PARAX_SUPERVISED_JOB_ID}));
-            emit({type:"result", subtype:"success", result:"ok"});`,
-        {agent: "claude", command: [process.execPath, join(root, "cli.ts"), ...args]});
-        expect(result.status).toBe("ok");
-        expect(JSON.parse(readFileSync(result.stderrPath, "utf8"))).toEqual({job: "job-7", args: [
-            "--permission-mode", "dontAsk", "--tools", "Read,Glob,Grep", "--allowedTools", "Read,Glob,Grep",
-            "--strict-mcp-config", "--disable-slash-commands", "-p", "--output-format", "stream-json", "--verbose",
-        ]});
-        expect(process.env.CLAUDECODE).toBe("1");
-        expect(process.env.CLAUDE_CODE_ENTRYPOINT).toBe("cli");
-    } finally {
-        for (const [key, value] of Object.entries(original)) {
-            if (value === undefined) {
-                delete process.env[key];
-            } else {
-                process.env[key] = value;
-            }
-        }
-    }
+    process.env.CLAUDECODE = "1";
+    process.env.CLAUDE_CODE_ENTRYPOINT = "cli";
+    const [agent, ...args] = readonlyCommand("claude");
+    expect(agent).toBe("claude");
+    const result = await run(`console.error(JSON.stringify({args: process.argv.slice(2), code: process.env.CLAUDECODE,
+        entry: process.env.CLAUDE_CODE_ENTRYPOINT, job: process.env.PARAX_SUPERVISED_JOB_ID}));
+        emit({type:"result", subtype:"success", result:"ok"});`,
+    {agent: "claude", command: [process.execPath, join(root, "cli.ts"), ...args]});
+    expect(result.status).toBe("ok");
+    expect(JSON.parse(readFileSync(result.stderrPath, "utf8"))).toEqual({job: "job-7", args: [
+        "--permission-mode", "dontAsk", "--tools", "Read,Glob,Grep", "--allowedTools", "Read,Glob,Grep",
+        "--strict-mcp-config", "--disable-slash-commands", "-p", "--output-format", "stream-json", "--verbose",
+    ]});
+    expect(process.env.CLAUDECODE).toBe("1");
+    expect(process.env.CLAUDE_CODE_ENTRYPOINT).toBe("cli");
 });
 
 test("reads Claude stream events and the AGY JSON receipt with native prompt and resume flags", async () => {
@@ -155,6 +148,19 @@ test("a silent stalled CLI and a noisy CLI both time out", async () => {
     expect(noisy.status).toBe("timeout");
     expect(readFileSync(noisy.stderrPath, "utf8")).toContain("busy");
     expect(isProcessAlive(noisy.pid!, noisy.processGroupId)).toBe(false);
+});
+
+test("normal EOF clears the drain timer before the process exits", () => {
+    const child = Bun.spawnSync([process.execPath, "-e", `
+        import {drainStreamWithTimeout} from "./lib/orchestrator/runtime-process";
+        const stream = new ReadableStream({start(controller) {
+            setTimeout(() => controller.close(), 10);
+        }});
+        await drainStreamWithTimeout(stream, () => {}, 5000);
+        console.log("drained");
+    `], {cwd: dirname(import.meta.dir), timeout: 2000});
+    expect(child.stdout.toString().trim()).toBe("drained");
+    expect(child.exitCode).toBe(0);
 });
 
 test("cancels a reader that never reaches EOF after exit", async () => {
@@ -231,6 +237,7 @@ test("an approval gate releases the CLI and reports a detached survivor", async 
     }});
     const pid = Number(readFileSync(result.stderrPath, "utf8"));
     try {
+        expect(pid).toBeGreaterThan(0);
         const escaped = process.platform !== "win32";
         expect(result).toMatchObject({status: "interrupted", jobStatus: "gate_pending", escapedDescendants: escaped ? [pid] : []});
         expect(isProcessAlive(result.pid!)).toBe(false);
@@ -256,7 +263,7 @@ test("maps native failures, empty content, missing executables and incomplete tu
     expect(await run("", {command: [join(root, "absent")]})).toMatchObject({status: "unavailable", exitCode: null});
 });
 
-test("returns the log path after a busy write and reads only the requested tail", async () => {
+test("returns the log path after a busy write and reads only the last 1024 bytes", async () => {
     const file = join(root, "runs.db");
     using owner = new Database(file);
     using writer = new Database(file);
@@ -272,7 +279,6 @@ test("returns the log path after a busy write and reads only the requested tail"
     const tail = "x".repeat(1020) + "done";
     writeFileSync(path, "prefix" + tail);
     expect(await readLogTail(path)).toBe(tail);
-    expect(await readLogTail(path, 4)).toBe("done");
 });
 
 test("real SQLITE_BUSY retries yield until both logs have advanced", async () => {
@@ -377,6 +383,8 @@ test("stop and gate signals still apply while a grandchild holds the exited CLI'
             },
         });
         expect(result).toMatchObject({status: "interrupted", jobStatus: gate ? "gate_pending" : null, exitCode: 0});
-        expect(isProcessAlive(Number(readFileSync(result.stderrPath, "utf8")))).toBe(false);
+        const pid = Number(readFileSync(result.stderrPath, "utf8"));
+        expect(pid).toBeGreaterThan(0);
+        expect(isProcessAlive(pid)).toBe(false);
     }
 });

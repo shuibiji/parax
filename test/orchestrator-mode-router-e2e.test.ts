@@ -12,7 +12,7 @@ import {appendEvent, createDecision} from "../lib/services/decision-log";
 import {
     claimJobForRun, createJobBatch, finishJobRun, markJobRunRunning, readBatchSnapshot, replaceJobSummary, transitionJobStatus,
 } from "../lib/orchestrator/runtime-store";
-import {readStoredPlan, replaceApprovedDesignDirection, replaceApprovedMockups, replaceImplementationTasks} from "../lib/services/plan";
+import {readPlanRow, readStoredPlan, replaceApprovedDesignDirection, replaceApprovedMockups, replaceImplementationTasks} from "../lib/services/plan";
 import {seedCase, seedPlan} from "./helpers/artifact-handoff";
 
 const root = join(import.meta.dir, "..");
@@ -66,7 +66,7 @@ if (input.taskKey==='T2') {
     while (!withParaxDbReadOnly(stateRoot,db=>db.query("SELECT 1 FROM parax_jobs WHERE workflow_mode='auto' AND status='gate_pending'").get())) {
         await Bun.sleep(10);
     }
-    if (scenario==='lost-worker') {
+    if (scenario==='lost-worker' || scenario==='damaged-receipt') {
         process.exit(1);
     }
     save({events:[scenario==='late-failure' ? failure : {type:'hard_stop',reason:'missing_permission'}]});
@@ -342,7 +342,7 @@ if (skill===process.env.UNPUBLISHED) {
         caseEvidence:{status:'VALID',path:'parax-case://app/${key}'},designEvidence:{paths:[]},source:{commit,dirty:false,targetRevision:'v1'},
         requestedTarget:'Search',scopeLabels:['search'],baselineRunId:null});
     recordQaExecution(runDir,{id:'test',kind:'command',scope:'search',required:true,terminal:true,status:'PASS',startedAt:run.createdAt,
-        finishedAt:run.createdAt,exitCode:0,unverifiedReason:null,evidence:[],assertions:[{name:'match',passed:true,expected:'1',actual:'1'}]});
+        finishedAt:run.createdAt,exitCode:0,unverifiedReason:null,evidence:[],assertions:[{name:'match',passed:true,expected:'1',actual:'1'}]},false);
     const stagedReportPath=h+'/qa.md';
     writeFileSync(stagedReportPath,['# QA Report','## Run Identity',run.runId,'## Requested Behavior and Scope','Search',
         '## Scenario Coverage','S1','## Executions','test','## Findings','None','## Fixes and Regression','None',
@@ -408,8 +408,11 @@ function run(code: number, ...args: string[]) {
 function checkBatchStatus({jobs, runs, active}: ReturnType<typeof run>) {
     const args = [join(root, "bin/parax.ts"), "status", "--batch", jobs[0]!.batch_id, "--json"];
     expect(JSON.parse(exec(process.execPath, ...args))).toEqual({jobs, runs, active, stdoutTail: expect.stringContaining("Saved"), stderrTail: ""});
-    const foreign = execFileSync(process.execPath, args, {cwd: repo, env: {...env, PARAX_PROJECT_SLUG: "other"}, encoding: "utf8"});
-    expect(JSON.parse(foreign)).toEqual({active, jobs: [], runs: []});
+    const foreign = {...env, PARAX_PROJECT_SLUG: "other"};
+    const empty = {active, jobs: [], runs: []};
+    expect(JSON.parse(execFileSync(process.execPath, args, {cwd: repo, env: foreign, encoding: "utf8"}))).toEqual(empty);
+    withParaxDb(state, db => ensureProject(db, {slug: "other"}));
+    expect(JSON.parse(execFileSync(process.execPath, args, {cwd: repo, env: foreign, encoding: "utf8"}))).toEqual(empty);
 }
 
 /**
@@ -529,7 +532,9 @@ for (const mode of ["standard", "auto", "autopilot"]) {
         const {jobs} = run(1, ...args);
         const step = jobs.at(-1)!;
         expect(step).toMatchObject({skill_name: "implement", status: "blocked"});
-        expect(JSON.parse(step.result_summary_json!).reason).toBe("Missing implementation verification summary");
+        const saved = JSON.parse(step.result_summary_json!);
+        expect(saved.reason).toBe("Missing implementation verification summary");
+        expect(saved.evidence).toBeUndefined();
         expect(jobs.filter(job => job.skill_name === "review")).toHaveLength(0);
         const calls = readFileSync(join(home, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
         expect(calls.filter(call => call.skill === "review")).toHaveLength(0);
@@ -560,13 +565,15 @@ test("auto stops before dispatch when Git hides untracked files", () => {
 
 test("standard stops after one step and guided waits for both gates before delivery", () => {
     const single = run(0, "orchestrate", "--mode", "standard", "--skill", "implement");
-    expect(single.jobs.map(j => j.status)).toEqual(["completed"]);
-    const id = run(0, "orchestrate", "--mode", "guided").first.batch_id;
-    expect(run(0, "resume", id).runs).toHaveLength(0);
+    expect(single.jobs.map(j => [j.skill_name, j.status])).toEqual([["implement", "completed"]]);
+    const waiting = run(0, "orchestrate", "--mode", "guided");
+    expect(waiting.first.status).toBe("gate_pending");
+    const id = waiting.first.batch_id;
+    expect(run(0, "resume", id)).toMatchObject({first: {status: "gate_pending"}, runs: []});
     publish(true);
-    expect(run(0, "resume", id).runs).toHaveLength(0);
+    expect(run(0, "resume", id)).toMatchObject({first: {status: "gate_pending"}, runs: []});
     appendEvent(state, "app", createDecision({decision: ref, session: id, source: "user", scope: "branch", branch: "other"}, {}));
-    expect(run(0, "resume", id).runs).toHaveLength(0);
+    expect(run(0, "resume", id)).toMatchObject({first: {status: "gate_pending"}, runs: []});
     appendEvent(state, "app", createDecision({decision: ref, session: id, source: "user"}, {}));
     const result = run(0, "resume", id);
     expect(result.jobs.map(j => j.skill_name)).toEqual(delivery);
@@ -718,28 +725,39 @@ test("a second worker hard stop takes precedence over a pending revision in the 
     expect(run(1, "resume", first.id).summary.guard.stop).toEqual(hardStop);
 }, 15000);
 
-test.each(["late-failure", "lost-worker"])("a pending parallel revision preserves a second worker's %s", scenario => {
+test.each(["late-failure", "lost-worker", "damaged-receipt"])("a pending parallel revision preserves a second worker's %s", scenario => {
     publish(true, true);
     const {file} = writeDispatch(true);
     env.SCENARIO = scenario;
     env.WORKER_EVENT = JSON.stringify({...revision, changeType: "scope"});
     const {summary, first} = run(0, "orchestrate", "--mode", "auto", "--accept", accept(), "--parallel", file, "--approve");
     expect(first.status).toBe("gate_pending");
-    const second = readBatchSnapshot(state, summary.parallelBatch)!.jobs[1]!;
-    if (scenario === "lost-worker") {
+    const batch = readBatchSnapshot(state, summary.parallelBatch)!;
+    const second = batch.jobs[1]!;
+    if (scenario !== "late-failure") {
+        if (scenario === "damaged-receipt") {
+            writeFileSync(join(state, "projects/app/logs", `${batch.runs[0]!.id}.json`), "{");
+        }
         withParaxDb(state, db => {
             transitionJobStatus(db, second.id, "blocked", "queued");
             const claim = claimJobForRun(db, second.id, "queued", "step", "claude");
             if (claim.status !== "claimed") {
                 throw new Error(claim.status);
             }
-            markJobRunRunning(db, claim.run, undefined, JSON.stringify({...JSON.parse(second.result_summary_json!), pid: 2147483647}));
+            markJobRunRunning(db, claim.run, JSON.stringify({...JSON.parse(second.result_summary_json!), pid: 2147483647}));
             writeFileSync(join(state, "projects/app/logs", `${claim.run.id}.json`), JSON.stringify({events: [hardStop]}));
         });
     } else {
         expect(summary.remainingEvents).toMatchObject([{type: "repair_failed", patch: "one.patch"}]);
     }
     appendEvent(state, "app", createDecision({source: "user", session: first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
+    if (scenario === "damaged-receipt") {
+        const child = Bun.spawnSync([process.execPath, join(root, "bin/parax.ts"), "resume", first.id], {cwd: repo, env});
+        expect(child.exitCode).toBe(1);
+        expect(JSON.parse(child.stderr.toString()).error).toContain("JSON");
+        expect(run(0, "status", "--batch", first.batch_id).summary.guard.stop).toEqual(hardStop);
+        return;
+    }
     const resumed = run(scenario === "lost-worker" ? 1 : 0, "resume", first.id);
     if (scenario === "lost-worker") {
         expect(resumed.summary.guard.stop).toEqual(hardStop);
@@ -760,7 +778,10 @@ test("auto blocks a parallel worker without a verification summary before Review
     const {jobs, summary} = run(1, "orchestrate", "--mode", "auto", "--accept", accept(), "--parallel", file, "--approve");
     const worker = readBatchSnapshot(state, summary.parallelBatch)!.jobs[0]!;
     expect(worker.status).toBe("blocked");
-    expect(JSON.parse(worker.result_summary_json!).reason).toBe("Missing implementation verification summary");
+    const saved = JSON.parse(worker.result_summary_json!);
+    expect(saved.reason).toBe("Missing implementation verification summary");
+    expect(saved.ready).not.toBeTrue();
+    expect(existsSync(join(repo, "src/search"))).toBeFalse();
     expect(jobs.some(job => job.skill_name === "review")).toBeFalse();
     const calls = readFileSync(join(home, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
     expect(calls.map(call => call.skill)).toEqual(["implement"]);
@@ -831,13 +852,8 @@ test("a failed worker PID save reaps the spawned parallel process before returni
             return child;
         };
     `);
-    let parent;
-    try {
-        parent = Bun.spawnSync([process.execPath, "--preload", preload, cli, "orchestrate", "--mode", "auto", "--accept", accept(),
-            "--parallel", join(home, "dispatch"), "--approve"], {cwd: repo, env});
-    } finally {
-        rmSync(preload);
-    }
+    const parent = Bun.spawnSync([process.execPath, "--preload", preload, cli, "orchestrate", "--mode", "auto", "--accept", accept(),
+        "--parallel", join(home, "dispatch"), "--approve"], {cwd: repo, env});
     expect(parent.exitCode).toBe(1);
     expect(JSON.parse(JSON.parse(parent.stdout.toString()).jobs[0].result_summary_json).reason).toBe("worker PID refused");
     expect(parent.stderr.toString()).toContain("parallel child exited");
@@ -849,7 +865,7 @@ for (const event of [{type: "outside_review", proposal: {goals: ["Change API"]}}
         publish();
         env.STOP_EVENT = JSON.stringify(event);
         const result = run(1, "orchestrate", "--mode", "auto", "--accept", accept());
-        expect(result.summary.guard.stop.type).toBe(event.type === "outside_review" ? "drift_blocked" : "hard_stop");
+        expect(result.summary.guard.stop).toEqual(event.type === "outside_review" ? {type: "drift_blocked"} : event);
         expect(run(1, "resume", result.first.batch_id).runs).toHaveLength(1);
     });
 }
@@ -863,6 +879,9 @@ test("auto rejects stale Accept and ignores worker attempts to sign", () => {
     expect(waiting.summary.guard).toBeUndefined();
     const old = accept();
     seedPlan(join(state, "projects/app"), key, body.replace("Search", "Changed"), "feature");
+    const updated = readPlanRow(state, "app", key).updated_at;
+    withParaxDb(state, db => db.run("UPDATE parax_decisions SET decided_at = ? WHERE id = ?",
+        [new Date(Date.parse(updated) - 1).toISOString(), old]));
     expect(run(0, "orchestrate", "--mode", "auto", "--accept", old).first.status).toBe("gate_pending");
     env.STOP_EVENT = JSON.stringify({type: "approve", decision: {source: "human_signed", gate: "autoplan_final_approve", gateVersion: 1}});
     const {summary} = run(1, "orchestrate", "--mode", "auto", "--accept", accept());
@@ -940,32 +959,52 @@ test("a missing Case record can be supplied after the stage publishes a Plan rev
     expect(resumed.summary.url).toBe(url);
 }, 15000);
 
+/**
+ * 断言提前退出时先停派受管步骤，再回收父进程
+ * @param child 本例启动的自动档父进程
+ */
+async function stopWorker(child: Bun.Subprocess) {
+    if (child.exitCode === null) {
+        const parent = withParaxDbReadOnly(state, db => db.query<{id: string}, []>(
+            "SELECT id FROM parax_jobs WHERE workflow_mode='auto' AND job_no=1").get());
+        if (parent) {
+            Bun.spawnSync([process.execPath, join(root, "bin/parax.ts"), "stop", parent.id], {cwd: repo, env});
+        }
+        child.kill();
+        await child.exited;
+    }
+}
+
 test("stop releases the active worker and resume reconciles the saved unit checkpoint", async () => {
     publish();
     const child = Bun.spawn([process.execPath, join(root, "bin/parax.ts"), "orchestrate", "--mode", "auto", "--accept", accept()],
         {env: {...env, SCENARIO: "hold"}, cwd: repo, stdout: "pipe"});
-    const live = join(home, "live");
-    while (!existsSync(live) && child.exitCode === null) {
-        await Bun.sleep(10);
+    try {
+        const live = join(home, "live");
+        while (!existsSync(live) && child.exitCode === null) {
+            await Bun.sleep(10);
+        }
+        const step = readFileSync(live, "utf8");
+        expect(run(0, "status").active).toBe(1);
+        withParaxDb(state, db => {
+            withTransaction(db, setMaxConcurrency(1));
+            db.run("UPDATE parax_user_configs SET monitor_enabled=1");
+        });
+        env.TMUX = "test";
+        writeFileSync(join(home, "tmux"), '#!/bin/sh\ntouch "$HOME/monitor"\n', {mode: 0o755});
+        const observed = run(0, "resume", step);
+        expect(observed).toMatchObject({action: "observe_live", active: 1});
+        expect(existsSync(join(home, "monitor"))).toBeFalse();
+        const stopped = run(0, "stop", step);
+        expect(stopped.first.status).toBe("blocked");
+        expect(stopped.active).toBe(0);
+        expect(await child.exited).toBe(1);
+        const resumed = run(0, "resume", stopped.first.batch_id);
+        expect(resumed.summary.url).toBe(url);
+        expect(resumed.runs.filter(r => r.job_id === step).map(r => r.run_no)).toEqual([1, 2]);
+    } finally {
+        await stopWorker(child);
     }
-    const step = readFileSync(live, "utf8");
-    expect(run(0, "status").active).toBe(1);
-    withParaxDb(state, db => {
-        withTransaction(db, setMaxConcurrency(1));
-        db.run("UPDATE parax_user_configs SET monitor_enabled=1");
-    });
-    env.TMUX = "test";
-    writeFileSync(join(home, "tmux"), '#!/bin/sh\ntouch "$HOME/monitor"\n', {mode: 0o755});
-    const observed = run(0, "resume", step);
-    expect(observed).toMatchObject({action: "observe_live", active: 1});
-    expect(existsSync(join(home, "monitor"))).toBeFalse();
-    const stopped = run(0, "stop", step);
-    expect(stopped.first.status).toBe("blocked");
-    expect(stopped.active).toBe(0);
-    expect(await child.exited).toBe(1);
-    const resumed = run(0, "resume", stopped.first.batch_id);
-    expect(resumed.summary.url).toBe(url);
-    expect(resumed.runs.filter(r => r.job_id === step).map(r => r.run_no)).toEqual([1, 2]);
 }, 15000);
 
 test("an unanswered revision keeps its version and adds no approval on resume", () => {
@@ -1012,6 +1051,8 @@ test("auto judges proposals and dispatches the newly signed scope with the origi
     expect(result.summary.planScope).toEqual(scope);
     expect(result.summary.guard.anchor).toEqual(anchor);
     expect(JSON.parse(result.jobs.at(-1)!.assignment).anchor).toEqual(anchor);
+    const last = readFileSync(join(home, "calls"), "utf8").trim().split("\n").at(-1)!;
+    expect(JSON.parse(last).config.anchor).toEqual(anchor);
 });
 
 test.each(["auto", "autopilot", "parallel", "external", "drift", "offline", "same drive"])("full capacity respects the current gate: %s", lane => {
@@ -1127,7 +1168,7 @@ function pendingRun(lane: string, pid: number) {
             saved.receiptPath = join(state, "projects/app/logs", `${claim.run.id}.json`);
             writeFileSync(saved.receiptPath, JSON.stringify({checkpoint: saved.receipt.checkpoint, events: [unfinished ? revision : hardStop]}));
         }
-        markJobRunRunning(db, claim.run, undefined, JSON.stringify({...saved, pid}));
+        markJobRunRunning(db, claim.run, JSON.stringify({...saved, pid}));
     });
     return {first, batch, step, runs: readBatchSnapshot(state, batch)!.runs};
 }
@@ -1148,19 +1189,23 @@ test("stopping a live parallel writer preserves its saved hard stop on resume", 
     const {file} = writeDispatch();
     const child = Bun.spawn([process.execPath, join(root, "bin/parax.ts"), "orchestrate", "--mode", "auto", "--accept", accept(),
         "--parallel", file, "--approve"], {env: {...env, SCENARIO: "stop-writer"}, cwd: repo, stdout: "pipe"});
-    const live = join(home, "writer-live");
-    while (!existsSync(live) && child.exitCode === null) {
-        await Bun.sleep(10);
+    try {
+        const live = join(home, "writer-live");
+        while (!existsSync(live) && child.exitCode === null) {
+            await Bun.sleep(10);
+        }
+        const worker = readFileSync(live, "utf8");
+        const parent = withParaxDbReadOnly(state, db => db.query<{id: string}, string[]>(
+            "SELECT result_summary_json->>'parentId' AS id FROM parax_jobs WHERE id=?").get(worker)!.id)!;
+        const stopped = run(0, "stop", parent);
+        expect(await child.exited).toBe(1);
+        const resumed = run(1, "resume", parent);
+        expect(resumed.summary.guard.stop).toEqual(hardStop);
+        expect(readBatchSnapshot(state, stopped.summary.parallelBatch)!.runs).toHaveLength(1);
+        expect(resumed.active).toBe(0);
+    } finally {
+        await stopWorker(child);
     }
-    const worker = readFileSync(live, "utf8");
-    const parent = withParaxDbReadOnly(state, db => db.query<{id: string}, string[]>(
-        "SELECT result_summary_json->>'parentId' AS id FROM parax_jobs WHERE id=?").get(worker)!.id)!;
-    const stopped = run(0, "stop", parent);
-    expect(await child.exited).toBe(1);
-    const resumed = run(1, "resume", parent);
-    expect(resumed.summary.guard.stop).toEqual(hardStop);
-    expect(readBatchSnapshot(state, stopped.summary.parallelBatch)!.runs).toHaveLength(1);
-    expect(resumed.active).toBe(0);
 }, 20000);
 
 test.each(["hard_stop", "plan_revision"])("a changed Plan preserves a saved parallel %s before rejecting redispatch", type => {
@@ -1306,7 +1351,9 @@ test("a network interruption preserves the first repair and renamed failure trip
     const {summary, first} = run(1, "resume", stopped.first.batch_id);
     expect(first.status).toBe("blocked");
     expect(summary.guard.tripped).toBe("same_defect_limit");
-    expect(summary.guard.failures["S1::exact_match"].map((r: {patch: string}) => r.patch)).toEqual(["one.patch", "two.patch"]);
+    expect(summary.guard.failures["S1::exact_match"]).toEqual([
+        {patch: "one.patch", failureLog: "one.log"}, {patch: "two.patch", failureLog: "two.log"},
+    ]);
     expect(summary.guard.technicalRetries).toBe(1);
 }, 15000);
 
@@ -1340,11 +1387,11 @@ test("a recovered 503 counts the failed call once despite a clean final log", ()
 }, 15000);
 
 /**
- * 用小修触发全自动工审，按需指定 Plan 回执事件
+ * 以无界面改动启动全自动评审，按需指定 Plan 回执事件
  * @param events 首步上报的事件
  */
 function pilot(events?: object[]) {
-    env.CHANGE = JSON.stringify({files: 1, changedLines: 10, ui: false});
+    env.CHANGE = JSON.stringify({ui: false});
     if (events) {
         env.PLAN_EVENTS = JSON.stringify(events);
     }
@@ -1426,8 +1473,11 @@ test("signed changes update the formal goal and disclose the signature and remai
     expect(summary.guard.anchor.goals).toEqual(["Rank results"]);
     expect(summary.audit.map((entry: {reason: string}) => entry.reason)).toEqual([reason, "Use the existing search index"]);
     const pr = readFileSync(join(home, "pr"), "utf8");
-    expect(pr).toStartWith("## Autopilot (auto_policy, human_signed: plan_accept v2)\n");
-    expect(pr).toContain(`- ${reason}\n`);
+    const header = "## Autopilot (auto_policy, human_signed: plan_accept v2)";
+    expect(pr).toStartWith(`${header}\n`);
+    const lines = pr.split("\n");
+    expect(lines.filter(line => line === header)).toHaveLength(1);
+    expect(lines.filter(line => line === `- ${reason}`)).toHaveLength(1);
     expect(summary.url).toBe(url);
 }, 15000);
 
@@ -1526,6 +1576,7 @@ test.each(["stale-header", "stale-header-503", "stale-header-push-503"])("a plat
     writeFileSync(join(home, "pr"), receipt.body);
     const resumed = run(0, "resume", first.id);
     expect(resumed.summary.url).toBe(url);
+    expect(resumed.runs).toHaveLength(runs.length);
     expect(resumed.jobs).toHaveLength(jobs.length);
     expect(resumed.summary.guard.technicalRetries).toBe(scenario.endsWith("-503") ? 1 : 0);
     expect(withParaxDbReadOnly(state, db => db.query("SELECT status FROM parax_reviews WHERE kind='ship'").all())).toEqual([{status: "shipped"}]);
@@ -1556,12 +1607,12 @@ test("resume checks the archived Ship body after timeout before backfilling the 
     expect(resumed.summary.prHeader).toBe(header);
     expect(resumed.summary.url).toBe(url);
     expect(resumed.runs).toHaveLength(runs.length);
+    expect(withParaxDbReadOnly(state, db => db.query("SELECT status FROM parax_reviews WHERE kind='ship'").all())).toEqual([{status: "shipped"}]);
 }, 15000);
 
 test("autopilot resumes a signed first Plan revision and blocks loss of its formal scope", () => {
     env.SCENARIO = "revise";
-    env.CHANGE = JSON.stringify({files: 1, changedLines: 10, ui: false});
-    const waiting = run(0, "orchestrate", "--mode", "autopilot", "--assignment", prompt);
+    const waiting = run(0, ...pilot());
     expect(waiting.summary.planPath).toBe(ref);
     checkBatchStatus(waiting);
     appendEvent(state, "app", createDecision({source: "user", session: waiting.first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
@@ -1573,8 +1624,17 @@ test("autopilot resumes a signed first Plan revision and blocks loss of its form
     expect(result.jobs.at(-1)!.skill_name).toBe("plan-review");
 });
 
-for (const change of [{files: 3, changedLines: 120, ui: false}, {files: 2, changedLines: 12, ui: true},
-    {files: 4, changedLines: 30, ui: undefined}, {files: 1, changedLines: 1, ui: null}]) {
+test("autopilot rejects missing, empty and whitespace assignments before creating jobs", () => {
+    for (const args of [[], ["--assignment", ""], ["--assignment", "   "]]) {
+        const child = Bun.spawnSync([process.execPath, join(root, "bin/parax.ts"), "orchestrate", "--mode", "autopilot", ...args],
+            {env, cwd: repo});
+        expect(child.exitCode).toBe(1);
+        expect(JSON.parse(child.stderr.toString())).toEqual({error: "Invalid automatic mode arguments"});
+    }
+    expect(withParaxDb(state, db => db.query("SELECT id FROM parax_jobs").all())).toEqual([]);
+});
+
+for (const change of [{ui: false}, {ui: true}, {}, {ui: null}]) {
     test(`autopilot locks the request, selects real stages and discloses decisions for ${JSON.stringify(change)}`, () => {
         env.CHANGE = JSON.stringify(change);
         const {first, jobs, summary} = run(0, "orchestrate", "--mode", "autopilot", "--assignment", prompt);
@@ -1586,6 +1646,7 @@ for (const change of [{files: 3, changedLines: 120, ui: false}, {files: 2, chang
         expect(summary.guard.approvals.map((a: {source: string}) => a.source)).toEqual(["auto_policy", "auto_policy"]);
         const pr = readFileSync(join(home, "pr"), "utf8");
         expect(pr.startsWith("## Autopilot (auto_policy, no human sign-off)\n### Assumptions\n- Use case-sensitive search")).toBeTrue();
+        expect(pr.includes("- plan-design-review: No UI changes")).toBe(change.ui === false);
         expect(pr).toContain("Use the existing search index");
         expect(pr).toEndWith("## Summary\nSearch");
         expect(summary.url).toBe(url);
@@ -1622,12 +1683,13 @@ test.each(["plan", "review", "proposal"])("autopilot discloses an ordinary %s de
 }, 15000);
 
 test.each([false, true])("resume collects an interrupted decision before external review, with proposal: %s", withProposal => {
-    const {first, runs} = pendingRun("review", 2147483647);
+    const {first, runs, step} = pendingRun("review", 2147483647);
     mockReview();
     const path = join(state, "projects/app/logs", `${runs.at(-1)!.id}.json`);
     const proposal = withProposal ? {goals: [prompt]} : undefined;
     writeFileSync(path, JSON.stringify({reviewPath: join(home, "calls"), events: [{type: "decision", reason: "Keep exact titles", proposal}]}));
     const resumed = run(0, "resume", first.id);
+    expect(resumed.runs.slice(runs.length).filter(row => row.job_id === step.id).map(row => row.run_kind)).toEqual(["review", "step"]);
     expect(resumed.summary.audit.filter((entry: {stage: string}) => entry.stage === "review")).toMatchObject([{reason: "Keep exact titles"}]);
     expect(readFileSync(join(home, "pr"), "utf8").split("- Keep exact titles\n")).toHaveLength(2);
 }, 15000);
@@ -1690,7 +1752,9 @@ test("a 503 with a repair event returns before any retry and accounts for it onc
     expect(stopped.runs.filter(r => r.job_id === stopped.summary.step)).toHaveLength(1);
     env.SCENARIO = "again";
     const result = run(1, "resume", stopped.first.id);
-    expect(result.summary.guard.failures["S1::exact_match"].map((r: {patch: string}) => r.patch)).toEqual(["one.patch", "two.patch"]);
+    expect(result.summary.guard.failures["S1::exact_match"]).toEqual([
+        {patch: "one.patch", failureLog: "one.log"}, {patch: "two.patch", failureLog: "two.log"},
+    ]);
     expect(result.summary.guard.technicalRetries).toBe(1);
 }, 15000);
 
@@ -1877,6 +1941,8 @@ test("a failed parent checkpoint rolls back the revision, run cursor and pending
     const parent = run(0, "status");
     expect(parent.summary.guard.anchor.gateVersion).toBe(1);
     expect(parent.summary.lastRun).toBeUndefined();
+    expect(parent.summary.remainingEvents).toBeUndefined();
+    expect(parent.summary.remainingStage).toBeUndefined();
     expect(parent.summary.awaitingRevision).toBeUndefined();
     withParaxDb(state, db => db.run("DROP TRIGGER reject_revision"));
     const resumed = run(0, "resume", parent.first.id);
@@ -2041,7 +2107,7 @@ test("an approved switch survives a repair failure in the same Implement receipt
 
 test("a repair failure does not release an unanswered gate", () => {
     publish();
-    env.STOP_EVENT = JSON.stringify({type: "repair_failed", caseKey: "S1", failureKind: "Exact match", patch: "one.patch", failureLog: "one.log"});
+    env.STOP_EVENT = JSON.stringify({type: "repair_failed", caseKey: "S1", failureKind: "Exact match", title: "Search", patch: "one.patch", failureLog: "one.log"});
     const waiting = run(0, "orchestrate", "--mode", "auto", "--accept", accept());
     const step = waiting.jobs.at(-1)!;
     expect(waiting.first.status).toBe("gate_pending");
@@ -2073,7 +2139,7 @@ test("a signed revision with a repair failure requires another Implement before 
 test.each([
     ["review", "normal"], ["review", "interrupted"], ["plan-case-review", "normal"], ["plan-case-review", "interrupted"],
     ["implement", "normal"], ["qa", "normal"],
-] as const)("a wording revision continues unfinished %s after %s exit", (skill, exit) => {
+] as const)("an unclassified revision with the same published Plan continues unfinished %s after %s exit", (skill, exit) => {
     let waiting: ReturnType<typeof run>;
     if (exit === "interrupted") {
         const {first} = pendingRun(skill, 2147483647);
@@ -2131,6 +2197,8 @@ test("the Plan worker receives the signed anchor after external review", () => {
     const calls = readFileSync(join(home, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
     expect(calls[1]).toMatchObject({skill: "plan", config: {anchor: {goals: ["Rank results"], gateVersion: 2,
         exclusions: ["No API changes"], acceptanceCriteria: ["Exact matches first"]}}});
+    const plan = waiting.jobs[1]!;
+    expect(result.runs.filter(row => row.job_id === plan.id).map(row => row.run_kind)).toEqual(["step", "review", "step"]);
     expect(result.summary.url).toBe(url);
 }, 15000);
 

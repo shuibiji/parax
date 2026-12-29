@@ -10,7 +10,7 @@ import {setMaxConcurrency} from "../lib/config/settings";
 import {ensureProject, withParaxDb, withTransaction} from "../lib/db";
 import {claimSlot, releaseSlotForNextStage} from "../lib/orchestrator/runtime-slots";
 import {
-    createJobBatch, findJob, finishJobRun, listActiveJobRuns, listJobRuns, markJobRunRunning, readBatchSnapshot, transitionJobStatus,
+    claimJobForRun, createJobBatch, findJob, finishJobRun, listActiveJobRuns, listJobRuns, markJobRunRunning, readBatchSnapshot, transitionJobStatus,
 } from "../lib/orchestrator/runtime-store";
 import type {ExecutionMode, ProcessLivenessProbe} from "../lib/orchestrator/runtime-types";
 
@@ -35,7 +35,7 @@ function queue(db: Database, slug: string, executionMode: ExecutionMode = "worke
     const job = createJobBatch(db, {project_id, workflow_mode: "guided", jobs: [
         {skill_name: "implement", assignment: "Fix search", execution_mode: executionMode, agent_code: "claude"},
     ]})[0]!;
-    return {jobId: job.id, executionMode, spawnsManagedCli: true, kind: "step", agent: job.agent_code} as const;
+    return {jobId: job.id, executionMode, kind: "step", agent: job.agent_code} as const;
 }
 
 /**
@@ -55,12 +55,12 @@ test("current bypasses the pool before probing, but a managed CLI still needs a 
     withParaxDb(root, db => {
         withTransaction(db, setMaxConcurrency(1));
         const other = claim(queue(db, "b")).run;
-        markJobRunRunning(db, other, "other", '{"pid":101}');
+        markJobRunRunning(db, other, '{"pid":101}');
         const current = queue(db, "a", "current");
         const before = listActiveJobRuns(root);
-        expect(claimSlot(root, {...current, spawnsManagedCli: false}, () => false)).toEqual({status: "bypass_current"});
+        expect(claimSlot(root, current, () => false)).toEqual({status: "bypass_current"});
         expect(listActiveJobRuns(root)).toEqual(before);
-        expect(claimSlot(root, current, () => true).status).toBe("full");
+        expect(claimJobForRun(db, current.jobId, "queued", "step", current.agent).status).toBe("full");
         expect(listJobRuns(root, current.jobId)).toEqual([]);
         expect(findJob(root, current.jobId)?.status).toBe("queued");
     });
@@ -73,7 +73,7 @@ test("starting and unregistered running calls count against the same cross-proje
         const next = queue(db, "b");
         expect(claimSlot(root, next, () => false).status).toBe("full");
         expect(listActiveJobRuns(root)).toEqual([first]);
-        markJobRunRunning(db, first);
+        markJobRunRunning(db, first, "{}");
         expect(claimSlot(root, next, () => false).status).toBe("full");
         expect(findJob(root, next.jobId)?.status).toBe("queued");
         expect(listJobRuns(root, next.jobId)).toEqual([]);
@@ -88,8 +88,8 @@ test("only a confirmed dead process releases capacity across projects", () => {
         withTransaction(db, setMaxConcurrency(2));
         const dead = claim(queue(db, "a")).run;
         const live = claim(queue(db, "b")).run;
-        markJobRunRunning(db, dead, "dead", '{"pid":101,"processGroupId":100}');
-        markJobRunRunning(db, live, "live", '{"pid":202,"processGroupId":200}');
+        markJobRunRunning(db, dead, '{"pid":101,"processGroupId":100}');
+        markJobRunRunning(db, live, '{"pid":202,"processGroupId":200}');
         const seen: number[][] = [];
         const {run} = claim(queue(db, "c"), (pid, processGroupId) => {
             seen.push([pid, processGroupId!]);
@@ -98,6 +98,7 @@ test("only a confirmed dead process releases capacity across projects", () => {
         expect(seen).toEqual([[101, 100], [202, 200]]);
         expect(listJobRuns(root, dead.job_id)).toMatchObject([{job_id: dead.job_id, run_no: dead.run_no,
             status: "interrupted", exit_code: null, finished_at: expect.any(String)}]);
+        expect(releaseSlotForNextStage(root, dead, {exit_code: 0})).toBe(false);
         expect(listActiveJobRuns(root).map(row => [row.id, row.status])).toEqual([[live.id, "running"], [run.id, "starting"]]);
     });
 });
@@ -105,12 +106,24 @@ test("only a confirmed dead process releases capacity across projects", () => {
 test("only a live single-lane supervisor keeps the slot after its child exits", () => {
     withParaxDb(root, db => {
         withTransaction(db, setMaxConcurrency(3));
-        const settling = claim(queue(db, "a", "current")).run;
-        const abandoned = claim(queue(db, "b", "current")).run;
+        /**
+         * 单路执行器直接认领当前会话的受管调用
+         * @param slug 项目代号
+         */
+        function single(slug: string) {
+            const task = queue(db, slug, "current");
+            const claim = claimJobForRun(db, task.jobId, "queued", task.kind, task.agent);
+            if (claim.status !== "claimed") {
+                throw new Error(claim.status);
+            }
+            return claim.run;
+        }
+        const settling = single("a");
+        const abandoned = single("b");
         const worker = claim(queue(db, "c")).run;
-        markJobRunRunning(db, settling, "settling", '{"pid":101,"supervisorPid":201}');
-        markJobRunRunning(db, abandoned, "abandoned", '{"pid":102,"supervisorPid":202}');
-        markJobRunRunning(db, worker, "worker", '{"pid":103,"supervisorPid":203,"wave":1}');
+        markJobRunRunning(db, settling, '{"pid":101,"supervisorPid":201}');
+        markJobRunRunning(db, abandoned, '{"pid":102,"supervisorPid":202}');
+        markJobRunRunning(db, worker, '{"pid":103,"supervisorPid":203,"wave":1}');
         const {run} = claim(queue(db, "d"), pid => pid === 201 || pid === 203);
         for (const dead of [abandoned, worker]) {
             expect(listJobRuns(root, dead.job_id)).toMatchObject([{job_id: dead.job_id, run_no: 1, status: "interrupted", exit_code: null}]);
@@ -127,12 +140,12 @@ test("one slot is released and contested again before both review and continuati
         let run = claim(step).run;
         expect(listActiveJobRuns(root)).toEqual([run]);
         for (const next of [review, step]) {
-            markJobRunRunning(db, run, `session-${run.run_no}`, '{"pid":101,"artifact":"plan"}');
-            expect(releaseSlotForNextStage(root, run, {exit_code: 0})).toBe(true);
+            markJobRunRunning(db, run, '{"pid":101,"artifact":"plan"}');
+            expect(releaseSlotForNextStage(root, run, {exit_code: 0, cli_session_id: `session-${run.run_no}`})).toBe(true);
             expect(listActiveJobRuns(root)).toEqual([]);
             expect(findJob(root, step.jobId)?.status).toBe("queued");
             const other = claim(queue(db, "b")).run;
-            markJobRunRunning(db, other, "other", '{"pid":202}');
+            markJobRunRunning(db, other, '{"pid":202}');
             expect(claimSlot(root, next, () => true).status).toBe("full");
             expect(listActiveJobRuns(root).map(row => row.id)).toEqual([other.id]);
             expect(listJobRuns(root, step.jobId)).toHaveLength(run.run_no);
@@ -144,7 +157,7 @@ test("one slot is released and contested again before both review and continuati
             expect(findJob(root, step.jobId)?.status).toBe(next.kind === "review" ? "reviewing" : "running");
             run = retry.run;
         }
-        markJobRunRunning(db, run);
+        markJobRunRunning(db, run, findJob(db, step.jobId)!.result_summary_json!);
         expect(claimSlot(root, queue(db, "b"), () => false).status).toBe("full");
         expect(findJob(root, step.jobId)?.result_summary_json).toBe('{"artifact":"plan"}');
         finishJobRun(db, run, {status: "ok", exit_code: 0});
@@ -160,7 +173,7 @@ test.each(["pool", "store"])("a job requeued after %s interruption never inherit
         withTransaction(db, setMaxConcurrency(1));
         const task = queue(db, "a");
         const first = claim(task).run;
-        markJobRunRunning(db, first, "dead", '{"pid":101,"processGroupId":100,"artifact":"plan"}');
+        markJobRunRunning(db, first, '{"pid":101,"processGroupId":100,"artifact":"plan"}');
         if (source === "pool") {
             const other = claim(queue(db, "b"), () => false).run;
             finishJobRun(db, other, {status: "ok", exit_code: 0});
@@ -170,7 +183,7 @@ test.each(["pool", "store"])("a job requeued after %s interruption never inherit
         transitionJobStatus(db, task.jobId, "running", "blocked");
         transitionJobStatus(db, task.jobId, "blocked", "queued");
         const retry = claim(task).run;
-        markJobRunRunning(db, retry);
+        markJobRunRunning(db, retry, findJob(db, task.jobId)!.result_summary_json!);
         expect(claimSlot(root, queue(db, "b"), () => false).status).toBe("full");
         expect(listActiveJobRuns(root).map(row => row.id)).toEqual([retry.id]);
         expect(findJob(root, task.jobId)?.result_summary_json).toBe('{"artifact":"plan"}');
@@ -184,11 +197,11 @@ test("transaction reads see uncommitted ownership while path snapshots see the p
         const before = findJob(root, task.jobId)!;
         const owner = '{"pid":101,"processGroupId":100}';
         withTransaction(db, () => {
-            markJobRunRunning(db, run, "session", owner);
+            markJobRunRunning(db, run, owner);
             expect(findJob(db, task.jobId)?.result_summary_json).toBe(owner);
             expect(listActiveJobRuns(db)).toMatchObject([{id: run.id, status: "running"}]);
             expect(readBatchSnapshot(db, before.batch_id)).toMatchObject({
-                jobs: [{id: task.jobId, result_summary_json: owner}], runs: [{id: run.id, cli_session_id: "session"}],
+                jobs: [{id: task.jobId, result_summary_json: owner}], runs: [{id: run.id, status: "running", cli_session_id: null}],
             });
             expect(findJob(root, task.jobId)).toEqual(before);
             expect(listActiveJobRuns(root)).toEqual([run]);

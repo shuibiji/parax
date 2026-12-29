@@ -1,39 +1,31 @@
 /**
  * @fileoverview 用隔离作业验证全自动直启、评审顺序、PR 披露和停手条件
  */
-import {Database} from "bun:sqlite";
-import {afterAll, beforeAll, beforeEach, expect, test} from "bun:test";
+import {afterEach, beforeEach, expect, test} from "bun:test";
 import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {ensureProject, withParaxDb} from "../lib/db";
 import {applyJobGuard} from "../lib/orchestrator/mode-guard";
-import {applyAutopilot, formatAutopilotPrHeader} from "../lib/orchestrator/mode-autopilot";
-import {createJobBatch, findJob} from "../lib/orchestrator/runtime-store";
+import {applyAutopilot} from "../lib/orchestrator/mode-autopilot";
+import {createJobBatch} from "../lib/orchestrator/runtime-store";
 
-const root = mkdtempSync(join(tmpdir(), "pilot-"));
-const start = {type: "start", mode: "autopilot", rawPrompt: "  Fix empty search results.  "} as const;
+let root: string;
+const start = {type: "start", rawPrompt: "  Fix empty search results.  "} as const;
 const approval = {type: "approve", gate: "autoplan_final_approve", gateVersion: 1, reason: "Within the original scope"} as const;
 const verified = {type: "verified_pr", url: "https://example.org/app/pull/42"} as const;
 let jobId: string;
 
-beforeAll(() => {
-    // 首次读回不存在的作业会初始化正式表结构，随后给测试作业登记项目
-    expect(() => applyJobGuard(root, "missing", {type: "resume"})).toThrow("Job not found");
-    using db = new Database(join(root, "parax.db"));
-    db.run(`INSERT INTO parax_projects (id, created_by, created_at, updated_by, updated_at, slug, name)
-        VALUES ('app', 'local', CURRENT_TIMESTAMP, 'local', CURRENT_TIMESTAMP, 'app', 'App')`);
-});
-
 beforeEach(() => {
-    using db = new Database(join(root, "parax.db"));
-    jobId = createJobBatch(db, {
-        project_id: "app", workflow_mode: "autopilot",
+    root = mkdtempSync(join(tmpdir(), "autopilot-"));
+    jobId = withParaxDb(root, db => createJobBatch(db, {
+        project_id: ensureProject(db, {slug: "app"}).id, workflow_mode: "autopilot",
         jobs: [{skill_name: "plan", execution_mode: "current", agent_code: "claude", assignment: start.rawPrompt}],
-    })[0]!.id;
+    })[0]!.id);
 });
 
-afterAll(() => {
-    rmSync(root, {recursive: true});
+afterEach(() => {
+    rmSync(root, {recursive: true, force: true});
 });
 
 /**
@@ -44,40 +36,30 @@ function send(event: Parameters<typeof applyAutopilot>[2]) {
     return applyAutopilot(root, jobId, event);
 }
 
-test("implicit mode, a different mode and missing or blank prompts leave the job untouched", () => {
-    for (const input of [{mode: undefined}, {mode: "auto"}, {rawPrompt: undefined}, {rawPrompt: ""}, {rawPrompt: " \t"}] as const) {
-        expect(() => send({...start, ...input})).toThrow("Explicit autopilot");
-    }
-    expect(findJob(root, jobId)?.result_summary_json).toBeNull();
-});
-
-test("one sentence locks the exact prompt before any approval and takes one lane without a dispatch prompt", () => {
+test("one sentence locks the exact prompt before any approval", () => {
     const locked = send(start);
-    expect(locked).toMatchObject({outcome: "locked", lane: "single", promptForDispatch: false, source: "auto_policy", approvals: []});
+    expect(locked).toMatchObject({outcome: "locked", approvals: []});
     const resumed = send({type: "resume"});
     expect(resumed.anchor).toEqual({rawPrompt: start.rawPrompt, goals: [start.rawPrompt], exclusions: [], acceptanceCriteria: [], gateVersion: 1});
     expect(Object.isFrozen(locked.anchor)).toBe(true);
     expect(Object.isFrozen(resumed.anchor.goals)).toBe(true);
     expect(() => send({...start, rawPrompt: "Replace search"})).toThrow("already locked");
-    expect(resumed.approvals).toEqual([]);
+    expect(send({type: "resume"})).toMatchObject({anchor: resumed.anchor, approvals: []});
 });
 
-test("outside review cannot drop locked acceptance criteria", () => {
-    const acceptanceCriteria = ["Empty queries return all rows"];
-    const locked = send({...start, goals: ["Fix search"], exclusions: ["API changes"], acceptanceCriteria});
-    expect(locked).toMatchObject({lane: "single", promptForDispatch: false, anchor: {goals: ["Fix search"], exclusions: ["API changes"]}});
-    acceptanceCriteria.length = 0;
-    expect(locked.anchor.acceptanceCriteria).toEqual(["Empty queries return all rows"]);
-    expect(send({type: "outside_review", proposal: {acceptanceCriteria}})).toMatchObject({outcome: "drift_blocked", status: "blocked"});
+test("outside review cannot replace the goal locked at startup", () => {
+    send(start);
+    expect(send({type: "outside_review", proposal: {goals: ["Replace search"]}}))
+        .toMatchObject({outcome: "drift_blocked", status: "blocked"});
 });
 
 const noUi = ["plan-review", "plan-case-review", "plan-eng-review", "qa"] as const;
 const full = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review", "qa"] as const;
-const small = {files: 1, changedLines: 1, ui: false};
+const withoutUi = {ui: false};
 
 test.each([
-    ["small fix", small, noUi, ["plan-design-review"]],
-    ["UI", {...small, ui: true}, full, []],
+    ["no UI", withoutUi, noUi, ["plan-design-review"]],
+    ["UI", {ui: true}, full, []],
     ["unspecified", {}, full, []],
     ["undefined", {ui: undefined}, full, []],
     ["null", {ui: null}, full, []],
@@ -96,16 +78,16 @@ test.each([
 });
 
 test("PR header puts every assumption, decision, gate reason and skipped review before the unchanged body", () => {
-    const locked = send(start);
-    const plan = send({type: "reviews", change: small});
-    if (!("lane" in locked) || !("reviews" in plan)) {
-        throw new Error("Expected a dispatch lane and review selection");
+    send(start);
+    const plan = send({type: "reviews", change: withoutUi});
+    if (!("reviews" in plan)) {
+        throw new Error("Expected review selection");
     }
     send(approval);
     const assumptions = ["Empty means no filter", "Keep the existing sort"];
     const autoDecisions = ["Use the search index", "Keep the existing page size"];
     const prBody = "## Changes\n\nRestore results.\n";
-    const result = send({type: "prepare_pr", lane: locked.lane, reviews: plan.reviews, prunedReviews: plan.prunedReviews,
+    const result = send({type: "prepare_pr", lane: "single", reviews: plan.reviews, prunedReviews: plan.prunedReviews,
         assumptions, autoDecisions, prBody});
     if (!("prBody" in result)) {
         throw new Error(`Missing PR body: ${result.outcome}`);
@@ -114,10 +96,8 @@ test("PR header puts every assumption, decision, gate reason and skipped review 
     for (const item of [...result.assumptions, ...result.autoDecisions]) {
         expect(item.source).toBe("auto_policy");
     }
-    const formatted = formatAutopilotPrHeader(result.assumptions, result.autoDecisions, plan.prunedReviews, prBody);
-    expect(result.prBody).toBe(formatted);
-    expect(formatted.endsWith(`\n\n${prBody}`)).toBe(true);
-    const header = formatted.slice(0, formatted.indexOf("## Changes"));
+    expect(result.prBody.endsWith(`\n\n${prBody}`)).toBe(true);
+    const header = result.prBody.slice(0, result.prBody.indexOf("## Changes"));
     expect(header.startsWith("## Autopilot (auto_policy, no human sign-off)")).toBe(true);
     for (const text of [...assumptions, ...autoDecisions, "Execution lane: single", "Selected reviews: plan-review, plan-case-review, plan-eng-review, qa",
         `autoplan_final_approve (v1): ${approval.reason}`, ...plan.prunedReviews.map(item => `${item.review}: ${item.reason}`)]) {
@@ -139,23 +119,28 @@ test("a revised Plan needs its own final approval before a verified PR can close
 
 test("PR disclosure distinguishes a signed revision from automatic approval", () => {
     send(start);
-    applyJobGuard(root, jobId, {type: "approve", decision: {gate: "plan_accept", gateVersion: 1, source: "human_signed"}});
-    send(approval);
+    send({...approval, gate: "plan_accept", reason: "Within the request"});
+    send({type: "plan_revision", gateVersion: 1});
+    applyJobGuard(root, jobId, {type: "approve", decision: {gate: "plan_accept", gateVersion: 2, source: "human_signed"}});
+    send({...approval, gateVersion: 2});
     const result = send({type: "prepare_pr", lane: "single", reviews: noUi, prunedReviews: [],
         assumptions: [], autoDecisions: [], prBody: "## Summary"});
     if (!("prBody" in result)) {
         throw new Error(`Missing PR body: ${result.outcome}`);
     }
-    expect(result.prBody).toStartWith("## Autopilot (auto_policy, human_signed: plan_accept v1)\n");
-    expect(result.prBody).toContain(`autoplan_final_approve (v1): ${approval.reason}`);
+    expect(result.prBody).toStartWith("## Autopilot (auto_policy, human_signed: plan_accept v2)\n");
+    expect(result.prBody).toContain("- plan_accept (v1): Within the request");
+    expect(result.prBody).toContain(`autoplan_final_approve (v2): ${approval.reason}`);
     expect(result.prBody).toEndWith("\n\n## Summary");
 });
 
 test.each(["goal_conflict", "missing_permission", "unknown_dirty_tree", "accept_risk", "infeasible", "weaken_assertions"] as const)(
     "hard stop %s blocks automatic approval and delivery", reason => {
         send(start);
+        const {approvals} = send(approval);
+        expect(send(verified)).toMatchObject({action: "stop", verifiedPrUrl: verified.url});
         expect(send({type: "hard_stop", reason})).toMatchObject({status: "blocked", stop: {type: "hard_stop", reason}});
-        expect(send(approval)).toMatchObject({outcome: "hard_stop", approvals: []});
+        expect(send(approval)).toMatchObject({outcome: "hard_stop", approvals});
         expect(send(verified)).not.toHaveProperty("verifiedPrUrl");
     },
 );
@@ -178,5 +163,5 @@ test("two cross-stage reworks survive resume and the next request stops before a
     }
     expect(send({type: "resume"}).crossStageReworks).toBe(2);
     expect(send({type: "cross_stage_rework"})).toMatchObject({status: "blocked", tripped: "cross_stage_rework_limit", crossStageReworks: 2});
-    expect(send({type: "reviews", change: small})).not.toHaveProperty("reviews");
+    expect(send({type: "reviews", change: withoutUi})).not.toHaveProperty("reviews");
 });

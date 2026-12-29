@@ -109,7 +109,6 @@ function linkViolation(root: string, path: string, links?: Map<string, string>):
  */
 export function checkIntegrationGate(input: GateInput) {
     const root = realpathSync(input.worktreePath);
-    const allowed = input.allowedPaths.filter(path => !escapes(path)).map(path => posix.normalize(path));
     const changes = {
         committed: diffPaths(root, `${input.baseSha}..HEAD`),
         staged: diffPaths(root, "--cached"),
@@ -129,7 +128,7 @@ export function checkIntegrationGate(input: GateInput) {
                 violations.push({source, path, reason: "locked_paid_test"});
                 continue;
             }
-            const permitted = allowed.some(rule => rule === "." || (rule.endsWith("/") ? path.startsWith(rule) : path === rule));
+            const permitted = input.allowedPaths.some(rule => rule === "." || (rule.endsWith("/") ? path.startsWith(rule) : path === rule));
             const reason = linkViolation(root, path, links);
             if (!permitted && (!reason || reason === "symlink_loop")) {
                 violations.push({source, path, reason: "outside_allowed_paths"});

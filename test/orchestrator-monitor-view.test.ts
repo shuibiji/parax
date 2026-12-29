@@ -18,11 +18,9 @@ import {buildMonitorSnapshot, renderMonitorFrame, runMonitor, type MonitorViewSt
 
 const view: MonitorViewState = {mode: "dock", cols: 200, rows: 42, scroll: 0, selectedJobId: null};
 let root: string;
-let previousEnv: [string, string | undefined][];
 
 beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "monitor-"));
-    previousEnv = ["PARAX_STATE_ROOT", "PARAX_PROJECT_SLUG", "TMUX", "TMUX_PANE"].map(key => [key, process.env[key]]);
     process.env.PARAX_STATE_ROOT = root;
     process.env.PARAX_PROJECT_SLUG = "local";
     delete process.env.TMUX;
@@ -30,13 +28,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-    for (const [key, value] of previousEnv) {
-        if (value === undefined) {
-            delete process.env[key];
-        } else {
-            process.env[key] = value;
-        }
-    }
     rmSync(root, {recursive: true});
 });
 
@@ -49,13 +40,13 @@ afterEach(() => {
  */
 function batch(db: Database, batchId: string, statuses: JobStatus[], slug = "local") {
     const jobs = createJobBatch(db, {
-        project_id: ensureProject(db, {slug}).id, batch_id: batchId, workflow_mode: "guided",
+        project_id: ensureProject(db, {slug}).id, workflow_mode: "guided",
         jobs: statuses.map((_, i) => ({
             skill_name: "implement", agent_code: "claude", execution_mode: "worker_worktree",
             assignment: `Task ${batchId}/${i + 1}`, worktree_branch: `feat/${i + 1}`,
         })),
     });
-    jobs.forEach((job, i) => db.run("UPDATE parax_jobs SET status = ? WHERE id = ?", [statuses[i]!, job.id]));
+    jobs.forEach((job, i) => db.run("UPDATE parax_jobs SET batch_id = ?, status = ? WHERE id = ?", [batchId, statuses[i]!, job.id]));
     return jobs.map(job => job.id);
 }
 
@@ -103,9 +94,9 @@ test("project and batch filters keep machine-wide slots and priority order", asy
     });
     const snap = await buildMonitorSnapshot("local");
     expect(snap).toMatchObject({activeSlots: 2, maxConcurrency: 7});
-    expect(snap.jobs.map(j => `${j.batchId}${j.jobNo}:${j.status}`)).toEqual([
-        "a4:blocked", "b2:failed", "b6:blocked", "a3:merge_pending", "b3:gate_pending", "a2:running",
-        "b4:reviewing", "a5:queued", "b1:queued", "a1:cancelled", "b5:completed",
+    expect(snap.jobs.map(j => `${j.detail}:${j.status}`)).toEqual([
+        "Task a/4:blocked", "Task b/2:failed", "Task b/6:blocked", "Task a/3:merge_pending", "Task b/3:gate_pending", "Task a/2:running",
+        "Task b/4:reviewing", "Task a/5:queued", "Task b/1:queued", "Task a/1:cancelled", "Task b/5:completed",
     ]);
     const dock = Bun.stripANSI(renderMonitorFrame(snap, view));
     expect(dock).toContain("[1-6/11]");
@@ -120,25 +111,27 @@ test("project and batch filters keep machine-wide slots and priority order", asy
 });
 
 test("all nine job and twelve review states appear verbatim with live and finished durations", async () => {
-    const jobs: JobStatus[] = ["queued", "running", "reviewing", "gate_pending", "merge_pending", "blocked", "completed", "failed", "cancelled"];
-    const runs: RunStatus[] = ["starting", "running", "ok", "auth_failed", "quota_exceeded", "rate_limited", "network_error",
+    const jobs: JobStatus[] = ["queued", "running", "reviewing", "gate_pending", "merge_pending", "blocked", "completed", "failed", "cancelled",
+        "completed", "completed", "completed"];
+    const runs: RunStatus[] = ["running", "starting", "ok", "auth_failed", "quota_exceeded", "rate_limited", "network_error",
         "timeout", "no_content", "unavailable", "failed", "interrupted"];
     withParaxDb(root, db => {
-        const ids = batch(db, "all", [...jobs, "completed", "completed", "completed"]);
+        const ids = batch(db, "all", jobs);
         runs.forEach((status, i) => addRun(db, ids[i]!, 1, status));
     });
     const clock = spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T00:02:04.000Z"));
     try {
         const snap = await buildMonitorSnapshot("local");
         expect(snap.maxConcurrency).toBe(4);
-        const zoom = Bun.stripANSI(renderMonitorFrame(snap, {...view, mode: "zoom"}));
-        for (const job of snap.jobs) {
-            expect(job.reviewStatus).toBe(runs[job.jobNo - 1]!);
-            expect(job.reviewElapsed).toBe(job.jobNo <= 2 ? "02:04" : "01:05");
-            expect(zoom).toContain(` ${job.reviewStatus}  0 panes`);
-        }
-        for (const status of jobs) {
-            expect(zoom).toContain(` ${status} `);
+        const lines = Bun.stripANSI(renderMonitorFrame(snap, {...view, mode: "zoom"})).split("\n");
+        expect(snap.jobs).toHaveLength(runs.length);
+        for (const [i, reviewStatus] of runs.entries()) {
+            const jobNo = i + 1;
+            const reviewElapsed = jobNo <= 2 ? "02:04" : "01:05";
+            expect(snap.jobs.find(job => job.jobNo === jobNo)).toMatchObject({status: jobs[i], reviewStatus, reviewElapsed});
+            const row = lines.findIndex(line => line.slice(1).startsWith(`#${jobNo} `));
+            expect(lines[row]).toContain(` ${jobs[i]} `);
+            expect(lines[row + 1]!.trim()).toBe(`└ run review  codex  silent  ${reviewElapsed}  ${reviewStatus}  0 panes`);
         }
     } finally {
         clock.mockRestore();
@@ -256,12 +249,18 @@ test.each(["darwin", "win32"])("%s refreshes Claude every five seconds and Codex
     try {
         Object.defineProperty(process, "platform", {value: platform});
         sessions(1);
-        expect((await buildMonitorSnapshot("local")).recovery.map(r => r.failures)).toEqual([1, 1, 1]);
+        expect((await buildMonitorSnapshot("local")).recovery.map(r => r.note)).toEqual([
+            "failures: 1  lastError: overloaded", "failures: 1  lastError: retry", "failures: 1  lastError: retry",
+        ]);
         sessions(2);
         clock.mockReturnValue(14999);
-        expect((await buildMonitorSnapshot("local")).recovery.map(r => r.failures)).toEqual([1, 2, 2]);
+        expect((await buildMonitorSnapshot("local")).recovery.map(r => r.note)).toEqual([
+            "failures: 1  lastError: overloaded", "failures: 2  lastError: retry", "failures: 2  lastError: retry",
+        ]);
         clock.mockReturnValue(15000);
-        expect((await buildMonitorSnapshot("local")).recovery.map(r => r.failures)).toEqual([2, 2, 2]);
+        expect((await buildMonitorSnapshot("local")).recovery.map(r => r.note)).toEqual([
+            "failures: 2  lastError: overloaded", "failures: 2  lastError: retry", "failures: 2  lastError: retry",
+        ]);
     } finally {
         clock.mockRestore();
         Object.defineProperty(process, "platform", {value: original});
@@ -338,7 +337,14 @@ test("the worker follows the selected id across refresh, scroll, mini, zoom, Esc
         input.write("mB");
         expect(frames.at(-1)).toContain("⤡");
         expect(frames.at(-1)).toContain("▌#7");
+        const beforeResize = frames.length;
+        output.columns = 80;
+        output.rows = 20;
         output.emit("resize");
+        expect(frames).toHaveLength(beforeResize + 1);
+        const resized = frames.at(-1)!.split("\n");
+        expect(resized).toHaveLength(20);
+        expect(resized[2]).toBe("─".repeat(80));
         input.write("\x1b");
         await once(output, "data");
         expect(frames.at(-1)).toContain("[3-8/9]");

@@ -9,10 +9,9 @@ import {codexChildEnv} from "../agents/codex";
 import {BROWSER_REPO_ROOT_ENV} from "../browser/browser-state";
 import {PARAX_ENV} from "../config/settings";
 import {SUPERVISED_JOB_ID_ENV} from "../recovery/recovery";
-import {newId, projectStateDir, withSqliteBusyRetry} from "../db";
+import {projectStateDir, withSqliteBusyRetry} from "../db";
 import {linuxStat, processOrGroupAlive as isProcessAlive, sendProcessSignal} from "../platform/process";
 import {SESSION_KIND_ENV} from "../platform/question-fallback";
-import {listJobRuns} from "./runtime-store";
 import {
     JOB_STATUS, LOG_TAIL_BYTES, RUN_STATUS, runLogPath, TERMINATE_GRACE_MS, type RunStatus,
 } from "./runtime-types";
@@ -164,8 +163,17 @@ export async function drainStreamWithTimeout(stream: ReadableStream<Uint8Array>,
             onChunk(value);
         }
     })();
-    if (!await Promise.race([readLoop, exited.then(() => Bun.sleep(timeoutMs))])) {
-        await reader.cancel();
+    if (await Promise.race([readLoop, exited.then(() => false)])) {
+        return;
+    }
+    const timeout = Promise.withResolvers<void>();
+    const timer = setTimeout(timeout.resolve, timeoutMs);
+    try {
+        if (!await Promise.race([readLoop, timeout.promise])) {
+            await reader.cancel();
+        }
+    } finally {
+        clearTimeout(timer);
     }
 }
 
@@ -204,6 +212,7 @@ interface NativeEvent {
     reasoning_effort?: unknown;
 }
 interface RunOptions {
+    runId: string;
     jobId: string;
     agent: AgentName;
     stateRoot: string;
@@ -289,16 +298,15 @@ function argv(options: RunOptions) {
 }
 
 /**
- * 读取日志末尾指定字节，路径或文件缺失时返回空串
+ * 读取日志末尾 1024 字节，路径或文件缺失时返回空串
  * @param path 日志路径
- * @param maxBytes 最多读取的字节数
  */
-export async function readLogTail(path?: string | null, maxBytes = LOG_TAIL_BYTES): Promise<string> {
+export async function readLogTail(path?: string | null): Promise<string> {
     if (!path || !existsSync(path)) {
         return "";
     }
     const file = Bun.file(path);
-    return file.slice(Math.max(0, file.size - maxBytes)).text();
+    return file.slice(Math.max(0, file.size - LOG_TAIL_BYTES)).text();
 }
 
 const NETWORK_ERROR =
@@ -428,7 +436,7 @@ function trackEvents(agent: AgentName, state: WatchdogState) {
             } else if (typeof answer === "string") {
                 hasContent = !!answer.trim();
             }
-        } else if (agent !== "claude" || type !== "system" || data.subtype !== "init") {
+        } else if (type !== "system" || data.subtype !== "init") {
             return;
         }
         state.hasActiveChildCommand = commands.size > 0;
@@ -617,7 +625,7 @@ function watchChild(child: Bun.Subprocess, options: RunOptions, state: WatchdogS
  * @param options 调用参数和父控信号
  */
 export async function runSupervised(options: RunOptions): Promise<SupervisedResult> {
-    const {agent, stateRoot, slug, signal, gateSignal, timeoutMs = 300_000, idleMs = timeoutMs} = options;
+    const {agent, runId, stateRoot, slug, signal, gateSignal, timeoutMs = 300_000, idleMs = timeoutMs} = options;
     const start = Date.now();
     const state = {lastOutputAt: start, lastValidEventAt: start, hasActiveChildCommand: false, hardDeadlineAt: start + timeoutMs};
     const output = observeOutput(agent, state);
@@ -625,8 +633,6 @@ export async function runSupervised(options: RunOptions): Promise<SupervisedResu
     const dir = join(projectStateDir(stateRoot, slug), "logs");
     mkdirSync(dir, {recursive: true});
     // 用已认领的调用编号保留每次错误日志，续跑后仍能逐次核对
-    const run = listJobRuns(stateRoot, options.jobId).findLast(row => row.status === RUN_STATUS.STARTING);
-    const runId = run?.id ?? newId();
     const stdoutPath = runLogPath(dir, runId, "stdout");
     const stderrPath = runLogPath(dir, runId, "stderr");
     const out = openSync(stdoutPath, "wx", 0o600);

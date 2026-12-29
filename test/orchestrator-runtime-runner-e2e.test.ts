@@ -10,7 +10,7 @@ import {setMaxConcurrency} from "../lib/config/settings";
 import {ensureProject, withParaxDb, withTransaction, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
 import {appendEvent, createDecision} from "../lib/services/decision-log";
 import {applyAutopilot} from "../lib/orchestrator/mode-autopilot";
-import {isProcessAlive} from "../lib/orchestrator/runtime-process";
+import {isProcessAlive, terminateProcessTree} from "../lib/orchestrator/runtime-process";
 import {
     claimJobForRun, claimJobLedger, completeJobAndEnqueueNext, createJobBatch, findJob, finishJobRun, markJobRunRunning,
     patchJob, readBatchSnapshot, replaceJobSummary, transitionJobStatus, updateJobBranch,
@@ -81,7 +81,7 @@ if (tool === 'gh') {
     process.exit(0);
 }
 const text = tool === 'agy' ? args.find(a => a.startsWith('-p=')).slice(3) : await Bun.stdin.text();
-const external = text.startsWith('Review this artifact');
+const external = text.startsWith('Read the review prompt');
 const instruction = external ? text : text.split('\\n')[1];
 const rules = text.split('\\n').slice(1).join('\\n');
 const input = external ? {} : JSON.parse(text.split('\\n')[0]);
@@ -136,6 +136,11 @@ if (external) {
         writeFileSync(home+'/child',String(child.pid));
         await child.exited;
     }
+    if (scenario === 'lost-stderr') {
+        const {unlinkSync} = await import('node:fs');
+        unlinkSync(input.receiptPath.slice(0,-5)+'.stderr.log');
+        process.exit(7);
+    }
     if (scenario === 'rate' && !input.handoff) {
         console.error('rate_limit');
         process.exit(1);
@@ -185,6 +190,12 @@ if (external) {
         withParaxDb(stateRoot, db => withTransaction(db, setMaxConcurrency(1)));
     }
 } else if (input.skill === 'review') {
+    if (scenario === 'second-review') {
+        writeFileSync(home+'/second','Review the revised change');
+        save({reviewPath:home+'/second'});
+        emit({type:'result',subtype:'error',is_error:true,session_id:session});
+        process.exit(1);
+    }
     if (scenario === 'pending-review') {
         process.exit(1);
     }
@@ -246,7 +257,7 @@ if (external) {
     const repair = owner === 'qa' && scenario === 'qa-repair' && !existsSync('repair.ts');
     if (repair) {
         recordQaExecution(runDir,{id:'red',kind:'command',scope:'search',required:true,terminal:true,status:'FAIL',startedAt:run.createdAt,
-            finishedAt:run.createdAt,exitCode:1,unverifiedReason:null,evidence:[],assertions:[{name:'match',passed:false,expected:'1',actual:'0'}]});
+            finishedAt:run.createdAt,exitCode:1,unverifiedReason:null,evidence:[],assertions:[{name:'match',passed:false,expected:'1',actual:'0'}]},false);
         annotateQaRun(runDir,{kind:'supersede',value:{executionId:'red'}});
         annotateQaRun(runDir,{kind:'issue',value:{id:'missing',executionId:'red',summary:'Missing match',disposition:'fixed'}});
         annotateQaRun(runDir,{kind:'regression',value:{issueId:'missing',command:'search',status:'RED',executionId:'red'}});
@@ -366,8 +377,8 @@ function interrupted(skill: JobRow["skill_name"], receipt: object, kind: "review
         if (claim.status !== "claimed") {
             throw new Error(claim.status);
         }
-        markJobRunRunning(db, claim.run, "exact-session");
-        finishJobRun(db, claim.run, {status: "interrupted", exit_code: null});
+        markJobRunRunning(db, claim.run, row.result_summary_json!);
+        finishJobRun(db, claim.run, {status: "interrupted", exit_code: null, cli_session_id: "exact-session"});
         return row.id;
     });
 }
@@ -386,7 +397,7 @@ function pendingSettlement(supervisorPid: number) {
         if (claim.status !== "claimed") {
             throw new Error(claim.status);
         }
-        markJobRunRunning(db, claim.run, "other-session", JSON.stringify({pid: 2147483647, supervisorPid}));
+        markJobRunRunning(db, claim.run, JSON.stringify({pid: 2147483647, supervisorPid}));
         return {job, run: claim.run};
     });
 }
@@ -421,6 +432,34 @@ test("a single-lane launch reclaims the only slot after another project's child 
     ]);
     expect(calls().map(call => call.active)).toEqual([1]);
 });
+
+if (process.platform === "linux") {
+    test("a reclaimed slot still blocks resume while a detached worker survives", async () => {
+        const other = pendingSettlement(2147483646);
+        const owner = Bun.spawn([process.execPath, "-e", ""], {detached: true});
+        await owner.exited;
+        const survivor = Bun.spawn([process.execPath, "-e", "await Bun.sleep(15000)"], {
+            detached: true, env: {...env, PARAX_SUPERVISED_JOB_ID: other.job.id},
+        });
+        try {
+            withParaxDb(state, db => patchJob(db, {id: other.job.id, status: "running"},
+                JSON.stringify({pid: owner.pid, processGroupId: owner.pid})));
+            env.SCENARIO = "gate";
+            run(0, "orchestrate");
+            expect(readBatchSnapshot(state, other.job.batch_id)!.runs[0]?.status).toBe("interrupted");
+            env.PARAX_PROJECT_SLUG = "other";
+            expect(run(1, "resume", other.job.id).action).toBe("blocked");
+            expect(isProcessAlive(survivor.pid)).toBeTrue();
+            const stopped = run(0, "stop", other.job.id);
+            expect(stopped).toMatchObject({active: 0, jobs: [{id: other.job.id, status: "blocked"}]});
+            expect(JSON.parse(stopped.jobs[0]!.result_summary_json!).escapedDescendants).toContain(survivor.pid);
+            expect(run(1, "resume", other.job.id).action).toBe("blocked");
+        } finally {
+            survivor.kill();
+            await survivor.exited;
+        }
+    });
+}
 
 test("resume continues when another launch reclaims the dead run after the snapshot", () => {
     const other = pendingSettlement(2147483646);
@@ -463,7 +502,8 @@ test.each([["claude", "/parax:plan"], ["codex", "$parax-plan"], ["agy", "/parax-
     "%s receives its own main skill invocation", (agent, skill) => {
         env.SCENARIO = "gate";
         run(0, "orchestrate", "--agent", agent, "--skill", "plan");
-        expect(calls()[0].instruction).toBe(`Execute only ${skill} under the existing authorizations. Never merge, force push or release.`);
+        expect(calls()[0]).toMatchObject({tool: agent,
+            instruction: `Execute only ${skill} under the existing authorizations. Never merge, force push or release.`});
     });
 
 test.each(["linked", "managed"])("a %s checkout stays on the job and out of the project path", kind => {
@@ -551,12 +591,19 @@ test("guided waits for publication and chains through a single slot to the verif
     const batches = withParaxDbReadOnly(state, db => db.query<{phase: string; run_id: string}, []>(
         "SELECT phase,run_id FROM parax_phase_tasks").all())!;
     expect(log[0].input.batches).toEqual(Object.fromEntries(batches.map(row => [row.phase, row.run_id])));
-    expect(log[1].input.verification).toMatchObject({testId: JSON.parse(result.jobs[0]!.result_summary_json!).evidence.testId,
-        cwd: ".", command: unit.command, exitCode: 0, summary: "Title search passed; author search out of scope."});
-    expect(log[4].rules).toMatch(/QA[^\n]*top-level targetRevision/);
-    expect(log[5].instruction).toContain("merge a PR/MR or merge into");
+    const evidence = withParaxDbReadOnly(state, db => db.query<{id: string; log_rel_path: string}, string[]>(
+        `SELECT id, log_rel_path FROM parax_test_evidence WHERE project_id=? AND branch=? AND cwd='.' AND label='unit'`)
+        .get(result.jobs[0]!.project_id, branch))!;
+    const verification = {testId: evidence.id, logPath: join(state, "projects", slug, evidence.log_rel_path),
+        cwd: ".", command: unit.command, exitCode: 0, summary: "Title search passed; author search out of scope."};
+    expect(JSON.parse(result.jobs[0]!.result_summary_json!).evidence).toEqual(verification);
+    expect(log[1].input.verification).toEqual(verification);
+    expect(log[4].rules.split("\n")).toContain("QA: include the current top-level targetRevision, or null if unknown.");
+    expect(log[4].rules).toContain("confirmedRepair: {runId, executionId, state:'pending', staged, unstaged, newFiles}");
+    expect(log[4].rules).toContain("{runId, executionId, state:'withdrawn'}");
+    expect(log[5].instruction).toContain("Never merge a PR/MR or merge into the base branch, force push or release.");
     expect(log.map(item => item.active)).toEqual([1, 1, 1, 1, 1, 1, 1]);
-    expect(log[2].instruction).toBe(`Review this artifact read-only, report findings with evidence. No writes or commands.\n${join(box, "artifact")}`);
+    expect(log[2].instruction).toBe(`Read the review prompt at the path below and answer its questions with evidence. Read only. No writes or commands.\n${join(box, "artifact")}`);
     expect(log[2].args).toContain('sandbox_mode="read-only"');
     expect(log[3].args.slice(-2)).toEqual(["--resume", "claude-session"]);
     expect(log.map(item => item.job)).toEqual(result.runs.map(row => row.job_id));
@@ -597,36 +644,95 @@ test("a successful native result without new evidence cannot complete a job", ()
     expect(result.active).toBe(0);
 });
 
+test("a failed call releases its slot when the stderr log disappears", () => {
+    env.SCENARIO = "lost-stderr";
+    const child = Bun.spawnSync([process.execPath, cli, "orchestrate", "--skill", "implement"], {cwd: repo, env});
+    expect(child.exitCode).toBe(1);
+    expect(child.stderr.toString()).toContain("ENOENT");
+    const saved = run(0, "status", "--json");
+    expect(saved.active).toBe(0);
+    expect(saved.runs).toMatchObject([{status: "failed", exit_code: 7, finished_at: expect.any(String)}]);
+});
+
+test("stop keeps ownership registered between lookup and the stop transaction", async () => {
+    const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(15000)"], {detached: true});
+    try {
+        const id = withParaxDb(state, db => {
+            const task = createJobBatch(db, {project_id: ensureProject(db, {slug}).id, workflow_mode: "standard",
+                jobs: [{skill_name: "implement", assignment: "Search", agent_code: "claude", execution_mode: "current"}]})[0]!;
+            claimJobForRun(db, task.id, "queued", "step", "claude");
+            return task.id;
+        });
+        const preload = join(box, "register.ts");
+        writeFileSync(preload, `import {spyOn} from 'bun:test';
+import * as store from '${root}/lib/orchestrator/runtime-store';
+import {withParaxDb} from '${root}/lib/db';
+const find = store.findJob;
+const lookup = spyOn(store, 'findJob').mockImplementationOnce((source, id) => {
+    const job = find(source, id);
+    lookup.mockRestore();
+    withParaxDb(source, db => store.markJobRunRunning(db, {job_id: id, run_no: 1}, JSON.stringify({pid: ${child.pid}})));
+    return job;
+});`);
+        const output = execFileSync(process.execPath, ["--preload", preload, join(root, "lib/orchestrator/runtime-runner.ts"), "stop", id],
+            {cwd: repo, env, encoding: "utf8"});
+        expect(JSON.parse(output)).toMatchObject({active: 0, jobs: [{status: "blocked"}], runs: [{status: "interrupted"}]});
+        expect(isProcessAlive(child.pid)).toBeFalse();
+    } finally {
+        child.kill();
+        await child.exited;
+    }
+});
+
 test("live resume only observes; stop reaps the tree and preserves logs and the worktree", async () => {
     const child = Bun.spawn([process.execPath, cli, "orchestrate", "--skill", "implement"], {cwd: repo, env: {...env, SCENARIO: "wait"}, stdout: "pipe"});
     const ready = join(box, "child");
-    const until = Date.now() + 4000;
-    while (!existsSync(ready) && Date.now() < until) {
-        await Bun.sleep(15);
+    try {
+        const until = Date.now() + 4000;
+        while (!existsSync(ready) && Date.now() < until) {
+            await Bun.sleep(15);
+        }
+        const pid = Number(readFileSync(ready, "utf8"));
+        const status = run(0, "status", "--json");
+        expect(status.active).toBe(1);
+        const job = status.jobs[0]!;
+        env.TMUX = "test";
+        withParaxDb(state, db => {
+            withTransaction(db, setMaxConcurrency(1));
+            db.run("UPDATE parax_user_configs SET monitor_enabled=1");
+        });
+        writeFileSync(join(box, "tmux"), '#!/bin/sh\ntouch "$HOME/monitor"\n', {mode: 0o755});
+        expect(run(0, "resume", job.id).action).toBe("observe_live");
+        expect(existsSync(join(box, "monitor"))).toBeFalse();
+        const stopped = run(0, "stop", job.batch_id);
+        expect(stopped.jobs[0]?.status).toBe("blocked");
+        expect(stopped.active).toBe(0);
+        expect(stopped.runs[0]?.status).toBe("interrupted");
+        expect(await child.exited).toBe(1);
+        expect(isProcessAlive(pid)).toBeFalse();
+        expect(existsSync(JSON.parse(job.result_summary_json!).stdoutPath)).toBeTrue();
+        expect(git("rev-parse", "HEAD")).toBe(commit);
+        expect(calls()).toHaveLength(1);
+        expect(run(0, "resume", job.id).jobs[0]?.status).toBe("completed");
+        expect(calls()[1].input.handoff.firstStep).toBe("unit_tests");
+    } finally {
+        if (child.exitCode === null) {
+            const job = withParaxDbReadOnly(state, db => db.query<{result_summary_json: string}, []>(
+                "SELECT result_summary_json FROM parax_jobs WHERE status IN ('running','blocked')").get());
+            const owner = JSON.parse(job?.result_summary_json ?? "{}");
+            if (owner.pid) {
+                await terminateProcessTree(owner.pid, owner.processGroupId);
+            }
+            child.kill();
+            await child.exited;
+        }
+        if (existsSync(ready)) {
+            const pid = Number(readFileSync(ready, "utf8"));
+            if (isProcessAlive(pid)) {
+                process.kill(pid, "SIGKILL");
+            }
+        }
     }
-    const pid = Number(readFileSync(ready, "utf8"));
-    const status = run(0, "status", "--json");
-    expect(status.active).toBe(1);
-    const job = status.jobs[0]!;
-    env.TMUX = "test";
-    withParaxDb(state, db => {
-        withTransaction(db, setMaxConcurrency(1));
-        db.run("UPDATE parax_user_configs SET monitor_enabled=1");
-    });
-    writeFileSync(join(box, "tmux"), '#!/bin/sh\ntouch "$HOME/monitor"\n', {mode: 0o755});
-    expect(run(0, "resume", job.id).action).toBe("observe_live");
-    expect(existsSync(join(box, "monitor"))).toBeFalse();
-    const stopped = run(0, "stop", job.batch_id);
-    expect(stopped.jobs[0]?.status).toBe("blocked");
-    expect(stopped.active).toBe(0);
-    expect(stopped.runs[0]?.status).toBe("interrupted");
-    expect(await child.exited).toBe(1);
-    expect(isProcessAlive(pid)).toBeFalse();
-    expect(existsSync(JSON.parse(job.result_summary_json!).stdoutPath)).toBeTrue();
-    expect(git("rev-parse", "HEAD")).toBe(commit);
-    expect(calls()).toHaveLength(1);
-    expect(run(0, "resume", job.id).jobs[0]?.status).toBe("completed");
-    expect(calls()[1].input.handoff.firstStep).toBe("unit_tests");
 }, 12000);
 
 test("resume never approves a draft, even if the worker supplies an approval", () => {
@@ -692,6 +798,9 @@ test.each(["commit", "push", "pr", "ledger"])("resume backfills %s without repla
     expect(saved.evidence.commit).toBe(commit);
     expect(saved.url).toBe(url);
     expect(saved.qa.action).toBe("exempt_no_run");
+    expect(withParaxDbReadOnly(state, db => db.query(`SELECT status, details_json->>'qa_run_id' AS id,
+        details_json->>'qa_result' AS result, details_json->>'qa_unverified' AS unverified FROM parax_reviews WHERE kind='ship'`).all()))
+        .toEqual([{status: "shipped", id: "none", result: "NOT_APPLICABLE", unverified: 0}]);
     expect(result.jobs[0]?.status).toBe("completed");
     expect(git("ls-remote", "origin", "refs/heads/feature")).toBe(`${commit}\trefs/heads/feature`);
     expect(git("rev-list", "--count", "HEAD")).toBe("1");
@@ -773,7 +882,7 @@ function managedShip(summary: object) {
             reviews: [], prunedReviews: [], assumptions: [], audit: []}));
         return {id: parent!.id, step: child!.id};
     });
-    applyAutopilot(state, id, {type: "start", mode: "autopilot", rawPrompt: "Search"});
+    applyAutopilot(state, id, {type: "start", rawPrompt: "Search"});
     applyAutopilot(state, id, {type: "approve", gate: "autoplan_final_approve", gateVersion: 1, reason: "Reviewed"});
     return {id, step};
 }
@@ -829,6 +938,7 @@ test("a mandatory review thread failure stays blocked without fallback", () => {
     const id = interrupted("implement", {checkpoint: unit, reviewPath: join(box, "artifact"), requireSameThread: true}, "review");
     expect(run(1, "resume", id).jobs[0]?.status).toBe("blocked");
     expect(calls()).toHaveLength(1);
+    expect(calls()[0].tool).toBe("codex");
     expect(calls()[0].args.join(" ")).toContain("exec resume exact-session");
 });
 
@@ -844,7 +954,10 @@ test("the latest engineering result controls guided admission", () => {
     execFileSync(process.execPath, [join(root, "bin/parax-review-log.ts"), "write"], {cwd: repo, env, stdio: "pipe",
         input: JSON.stringify({type: "plan-eng-review", plan: key, via: "autoplan", mode: "FULL_REVIEW", status: "issues_open",
             unresolved: 1, issues_found: 1, critical_gaps: 0})});
-    expect(run(0, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`).runs).toEqual([]);
+    const result = run(0, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`);
+    expect(result.jobs).toMatchObject([{skill_name: "implement", status: "gate_pending"}]);
+    expect(result.runs).toEqual([]);
+    expect(existsSync(join(box, "calls"))).toBeFalse();
 });
 
 test("a worker waiting on a human gate releases its slot and draft edits invalidate the old answer", () => {
@@ -875,7 +988,7 @@ test("a stopped guided job releases its dead process before waiting for publicat
         if (claim.status !== "claimed") {
             throw new Error(claim.status);
         }
-        markJobRunRunning(db, claim.run, "session", JSON.stringify({pid: 2147483647, receipt: {checkpoint: unit}}));
+        markJobRunRunning(db, claim.run, JSON.stringify({pid: 2147483647, receipt: {checkpoint: unit}}));
         return row.id;
     });
     const result = run(0, "resume", id);
@@ -976,7 +1089,7 @@ test("a mandatory review thread stays on its original agent and ID across mismat
     for (let i = 0; i < 2; i++) {
         expect(run(1, "resume", id).jobs[0]?.status).toBe("blocked");
     }
-    expect(calls().map(call => call.session)).toEqual(["exact-session", "exact-session"]);
+    expect(calls().map(call => [call.tool, call.session])).toEqual([["codex", "exact-session"], ["codex", "exact-session"]]);
     expect(run(0, "status", "--json").runs.slice(1).map(row => row.cli_session_id)).toEqual(["wrong-session", "wrong-session"]);
 });
 
@@ -1230,8 +1343,10 @@ test("QA setup before initialization returns to review and each run gets one led
     env.SCENARIO = "qa-setup";
     const result = run(0, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`);
     expect(result.jobs.map(job => job.skill_name)).toEqual(["implement", "review", "qa", "review", "qa", "ship"]);
-    expect(withParaxDbReadOnly(state, db => db.query("SELECT status FROM parax_reviews WHERE kind='qa'").all()))
-        .toEqual([{status: "clean"}, {status: "clean"}]);
+    const ids = result.jobs.filter(job => job.skill_name === "qa").map(job => JSON.parse(job.result_summary_json!).evidence.runId);
+    expect(ids[0]).not.toBe(ids[1]);
+    expect(withParaxDbReadOnly(state, db => db.query(`SELECT status, details_json->>'run_id' AS id FROM parax_reviews
+        WHERE kind='qa' ORDER BY rowid`).all())).toEqual(ids.map(id => ({status: "clean", id})));
 });
 
 test("a fork delivery looks up the original target and checks the actual source", () => {
@@ -1241,6 +1356,17 @@ test("a fork delivery looks up the original target and checks the actual source"
     const result = run(0, "resume", id);
     expect(result.action).toBe("backfill_only");
     expect(result.jobs[0]?.status).toBe("completed");
+    expect(existsSync(join(box, "calls"))).toBeFalse();
+});
+
+test.each(["example.test/other/app", "example.test/test/other"])("a fork from %s cannot satisfy the open PR lookup", sourceRepo => {
+    env.SCENARIO = "fork";
+    const id = interrupted("ship", {checkpoint: {kind: "pr", commit, remote: "origin", url}, ...delivery,
+        targetRepo: "example.test/team/app", sourceRepo, ledger});
+    const job = run(1, "resume", id).jobs[0]!;
+    expect(job.status).toBe("blocked");
+    expect(JSON.parse(job.result_summary_json!).reason).toBe("Missing existing open PR");
+    expect(withParaxDbReadOnly(state, db => db.query("SELECT status FROM parax_reviews WHERE kind='ship'").all())).toEqual([]);
     expect(existsSync(join(box, "calls"))).toBeFalse();
 });
 
@@ -1271,6 +1397,16 @@ test("a later review for another Plan does not hide a consumed external review",
     expect(calls()).toHaveLength(3);
 });
 
+test("a failed step requesting another review does not reuse the previous answer", () => {
+    publish();
+    env.SCENARIO = "second-review";
+    const stopped = run(1, "orchestrate", "--skill", "review");
+    delete env.SCENARIO;
+    const resumed = run(0, "resume", stopped.jobs[0]!.id);
+    expect(resumed.runs.slice(stopped.runs.length).map(row => row.run_kind)).toEqual(["review", "step"]);
+    expect(calls().at(-2).instruction).toEndWith(join(box, "second"));
+});
+
 test.each(["pending-review", "consumed-review"])("resume distinguishes the latest external log from an earlier clean row: %s", scenario => {
     publish();
     env.SCENARIO = scenario;
@@ -1290,7 +1426,7 @@ test.each(["pending-review", "consumed-review"])("resume distinguishes the lates
     }
 });
 
-test("Ship recovery skips the matching ledger even when another run was recorded later", () => {
+test("Ship skips a duplicate entry for the selected QA run when an older run is logged later", () => {
     publish();
     env.SCENARIO = "stale";
     env.OLD_LEDGER = "both";
@@ -1403,6 +1539,9 @@ test("an existing PR URL survives the first failed readback and never becomes a 
         const job = run(1, "resume", id).jobs[0]!;
         expect(JSON.parse(job.result_summary_json!)).toMatchObject({url, receipt: {checkpoint: {kind: "pr"}}});
     }
+    const queries = readFileSync(join(box, "queries"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+    const lookup = ["pr", "list", "--repo", join(box, "origin"), "--state", "open", "--head", branch, "--base", "main"];
+    expect(queries.map(args => args.slice(0, lookup.length))).toEqual([lookup, lookup]);
     expect(existsSync(join(box, "calls"))).toBeFalse();
 });
 

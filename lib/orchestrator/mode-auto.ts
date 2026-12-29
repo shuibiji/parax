@@ -3,7 +3,7 @@
  */
 import type {Database} from "bun:sqlite";
 import {
-    applyJobGuard, APPROVAL_GATE, APPROVAL_SOURCE, freezeAnchor, hasFinalApproval, type GoalGate, type Guard, type GuardEvent,
+    applyJobGuard, APPROVAL_GATE, APPROVAL_SOURCE, hasFinalApproval, type GoalGate, type Guard, type GuardEvent,
 } from "./mode-guard";
 import {findJob} from "./runtime-store";
 import {JOB_STATUS, type JobSkill} from "./runtime-types";
@@ -16,7 +16,7 @@ type DecisionAuditEntry = {
 };
 type AutoEvent = Exclude<GuardEvent, {type: "lock" | "resume" | "approve"}>
     | {type: "decision"; stage: DecisionAuditEntry["stage"]; reason: string; proposal?: Partial<GoalGate["anchor"]>}
-    | {type: "delivery"; verified: boolean; prUrl: string};
+    | {type: "delivery"; prUrl: string};
 type AutoRoute = {lane: "single" | "parallel"; audit: DecisionAuditEntry[]};
 type AutoResult =
     | {status: typeof JOB_STATUS.BLOCKED | typeof JOB_STATUS.GATE_PENDING}
@@ -26,7 +26,7 @@ type AutoResult =
     ));
 type AutoLaunch = {
     explicitParallelDispatch?: boolean;
-    assignments?: readonly {agent_code: string; assignment: string}[];
+    assignments?: readonly unknown[];
     events?: Iterable<AutoEvent>;
 };
 
@@ -45,9 +45,8 @@ export function runAuto(stateRoot: string | Database, jobId: string, launch: Aut
     if (!guard || job?.status === JOB_STATUS.GATE_PENDING) {
         return {status: JOB_STATUS.GATE_PENDING};
     }
-    const anchor = freezeAnchor(guard.anchor);
     if (!guard.approvals.some(a => a.gate === APPROVAL_GATE.PLAN_ACCEPT
-        && a.source === APPROVAL_SOURCE.HUMAN_SIGNED && a.gateVersion === anchor.gateVersion)) {
+        && a.source === APPROVAL_SOURCE.HUMAN_SIGNED && a.gateVersion === guard.anchor.gateVersion)) {
         return {status: JOB_STATUS.GATE_PENDING};
     }
 
@@ -56,7 +55,7 @@ export function runAuto(stateRoot: string | Database, jobId: string, launch: Aut
     for (const event of launch.events ?? []) {
         if (event.type === "delivery") {
             // 平台回读由交付层完成，自动档到此结束
-            if (!hasFinalApproval(guard) || !event.verified || !URL.canParse(event.prUrl)) {
+            if (!hasFinalApproval(guard) || !URL.canParse(event.prUrl)) {
                 return {status: JOB_STATUS.GATE_PENDING, lane, audit};
             }
             return {status: JOB_STATUS.COMPLETED, lane, audit, prUrl: event.prUrl};

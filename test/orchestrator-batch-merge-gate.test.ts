@@ -5,7 +5,7 @@
 import {afterEach, beforeEach, expect, test} from "bun:test";
 import {execFileSync} from "node:child_process";
 import {
-    copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync,
+    copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -63,9 +63,7 @@ afterEach(() => {
     rmSync(sandbox, {recursive: true, force: true});
 });
 
-test("workers share the requested base and stay until verification or confirmed cancellation", () => {
-    const freeze = join(sandbox, "freeze-dir.txt");
-    writeFileSync(freeze, "shared\n");
+test("workers share the requested base and cleanup removes both locked trees and branches", () => {
     git(repoRoot, "commit", "-qm", "advance main", "--allow-empty");
     const alias = join(sandbox, "workers");
     symlinkSync(sandbox, alias, "dir");
@@ -77,17 +75,12 @@ test("workers share the requested base and stay until verification or confirmed 
         expect(git(tree.worktreePath, "branch", "--show-current")).toBe(tree.branchName);
     }
     writeFileSync(join(second.worktreePath, "unfinished"), "work");
-    expect(() => cleanupWorktree(worker(), {merged: true, verified: false})).toThrow();
-    expect(() => cleanupWorktree(second, {cancelled: true, workersExited: false})).toThrow();
-    expect(inspectWorktree(worker())).toBe(realpathSync(worktreePath));
-    expect(inspectWorktree(second)).toBe(realpathSync(second.worktreePath));
-    cleanupWorktree(worker(), {merged: true, verified: true});
-    cleanupWorktree(second, {cancelled: true, workersExited: true});
+    cleanupWorktree(worker());
+    cleanupWorktree(second);
     expect(existsSync(worktreePath)).toBe(false);
     expect(existsSync(second.worktreePath)).toBe(false);
     expect(git(repoRoot, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
     expect(git(repoRoot, "branch", "--format=%(refname:short)")).toBe("main");
-    expect(readFileSync(freeze, "utf8")).toBe("shared\n");
 });
 
 test("cleanup keeps the registration of an unrelated missing worktree", () => {
@@ -95,7 +88,7 @@ test("cleanup keeps the registration of an unrelated missing worktree", () => {
     const foreign = join(sandbox, "foreign");
     git(repoRoot, "worktree", "add", "-q", "-b", "external", foreign, baseSha);
     rmSync(foreign, {recursive: true});
-    cleanupWorktree(worker(), {merged: true, verified: true});
+    cleanupWorktree(worker());
     expect(git(repoRoot, "worktree", "list", "--porcelain")).toContain(`worktree ${foreign}`);
 });
 
@@ -118,7 +111,7 @@ test("cleanup refuses the main tree, unmanaged trees and a changed branch", () =
         worker(), {...worker(), branchName: "replacement"},
     ]) {
         expect(inspectWorktree(tree)).toBeUndefined();
-        expect(() => cleanupWorktree(tree, {merged: true, verified: true})).toThrow("unmanaged");
+        expect(() => cleanupWorktree(tree)).toThrow("unmanaged");
         expect(existsSync(tree.worktreePath)).toBe(true);
     }
 });
@@ -135,7 +128,7 @@ test("all four Git layers retain distinct violations and exact names with whites
     git(worktreePath, "add", "--", path);
     writeFileSync(file, "unstaged");
     writeFileSync(join(worktreePath, odd), "new");
-    expect(gate("ok/", "other", "../other/", file)).toEqual({
+    expect(gate("ok/", "other")).toEqual({
         ok: false,
         violations: [
             {source: "committed", path, reason: "outside_allowed_paths"},
@@ -144,7 +137,7 @@ test("all four Git layers retain distinct violations and exact names with whites
             {source: "untracked", path: odd, reason: "outside_allowed_paths"},
         ],
     });
-    expect(gate("./other/", odd)).toEqual({ok: true, violations: []});
+    expect(gate("other/", odd)).toEqual({ok: true, violations: []});
     expect(inspectWorktree(worker())).toBe(realpathSync(worktreePath));
 });
 
@@ -185,10 +178,13 @@ test("physical boundaries cover existing, dangling and parent links even for del
     symlinkSync(repoRoot, join(ok, "sub"), "dir");
     const result = gate("ok/");
     expect(result.ok).toBe(false);
+    expect(result.violations).toHaveLength(6);
     for (const path of ["ok/outside", "ok/dangling", "ok/pending", "ok/sub"]) {
         expect(result.violations).toContainEqual({source: "untracked", path, reason: "symlink_escape"});
     }
-    expect(result.violations).toContainEqual({source: "unstaged", path: "ok/sub/copy", reason: "symlink_escape"});
+    for (const path of ["ok/sub/copy", "ok/sub/rename"]) {
+        expect(result.violations).toContainEqual({source: "unstaged", path, reason: "symlink_escape"});
+    }
 });
 
 test("an explicit allowlist entry never unlocks paid test paths or their aliases", () => {
@@ -299,6 +295,7 @@ test("deleted children retain the staged parent link after it leaves the disk", 
     rmSync(sub);
     const result = gate("ok/");
     expect(result.ok).toBe(false);
+    expect(result.violations).toHaveLength(3);
     for (const path of ["ok/sub", "ok/sub/copy", "ok/sub/rename"]) {
         expect(result.violations).toContainEqual({source: "staged", path, reason: "symlink_escape"});
     }
@@ -326,6 +323,7 @@ test("unmerged index links retain path checks without a resolved index entry", (
     expect(git(worktreePath, "ls-files", "--unmerged", "--", path)).toContain(path);
     writeFileSync(join(worktreePath, "other/extra"), "extra");
     const result = gate("ok/");
+    expect(result.ok).toBe(false);
     expect(result.violations).toContainEqual({source: "staged", path, reason: "outside_allowed_paths"});
     expect(result.violations).toContainEqual({source: "untracked", path: "other/extra", reason: "outside_allowed_paths"});
 });

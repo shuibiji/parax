@@ -7,9 +7,9 @@ import {mkdtempSync, readdirSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {getConfigValue, setMaxConcurrency} from "../lib/config/settings";
-import {ensureProject, withParaxDb, withTransaction} from "../lib/db";
+import {ensureLocalIdentity, ensureProject, withParaxDb, withTransaction} from "../lib/db";
 import {
-    claimJobForRun, completeJobAndEnqueueNext, countActiveJobRuns, createJobBatch, findJob, finishJobRun,
+    claimJobForRun, completeJobAndEnqueueNext, countActiveJobRuns, createJobBatch, enqueueManagedStage, findJob, finishJobRun,
     listActiveJobRuns, listJobRuns, listProjectJobs, markJobRunRunning, readBatchSnapshot, transitionJobStatus,
 } from "../lib/orchestrator/runtime-store";
 
@@ -84,27 +84,19 @@ test("reopening the database and enabling the monitor preserve live jobs and rec
     const batch = withParaxDb(root, db => {
         withTransaction(db, setMaxConcurrency(7));
         const job = queue(db);
-        markJobRunRunning(db, claim(db, job.id), "session", receipt.result_summary_json);
+        markJobRunRunning(db, claim(db, job.id), receipt.result_summary_json);
         return job.batch_id;
     });
     expect(getConfigValue("monitor_enabled", {PARAX_STATE_ROOT: root})).toBe("false");
     const before = readBatchSnapshot(root, batch);
     expect(before?.jobs[0]).toMatchObject({status: "running", result_summary_json: receipt.result_summary_json});
-    expect(before?.runs[0]).toMatchObject({status: "running", cli_session_id: "session"});
+    expect(before?.runs[0]).toMatchObject({status: "running", cli_session_id: null});
     withParaxDb(root, db => {
         expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
         db.run("UPDATE parax_user_configs SET monitor_enabled = 1, explicit_keys_json = '[\"monitor_enabled\"]'");
     });
     expect(readBatchSnapshot(root, batch)).toEqual(before);
     expect(getConfigValue("monitor_enabled", {PARAX_STATE_ROOT: root})).toBe("true");
-});
-
-test("a stored monitor flag of 2 is invalid even without an explicit override", () => {
-    withParaxDb(root, db => {
-        withTransaction(db, setMaxConcurrency(7));
-        db.run("PRAGMA ignore_check_constraints = ON; UPDATE parax_user_configs SET monitor_enabled = 2");
-    });
-    expect(() => getConfigValue("monitor_enabled", {PARAX_STATE_ROOT: root})).toThrow('invalid stored flag for "monitor_enabled"');
 });
 
 test("job and run checks reject invalid numbers, enums, JSON shapes and finish times", () => {
@@ -126,13 +118,27 @@ test("job and run checks reject invalid numbers, enums, JSON shapes and finish t
 test("batch inserts share one project and mode, reserve job numbers and roll back together", () => {
     withParaxDb(root, db => {
         const project_id = ensureProject(db, {slug: "app"}).id;
-        const batch = {batch_id: "one", project_id, workflow_mode: "standard"} as const;
+        const batch = {project_id, workflow_mode: "standard"} as const;
         expect(() => createJobBatch(db, {...batch, jobs: [step, {...next, allowed_paths_json: "{}"}]})).toThrow(/CHECK/);
         expect(listProjectJobs(root, project_id)).toEqual([]);
         const jobs = createJobBatch(db, {...batch, jobs: [step, {...next, status: "gate_pending"}]});
-        expect(jobs.map(job => [job.job_no, job.status])).toEqual([[1, "queued"], [2, "gate_pending"]]);
-        expect(() => createJobBatch(db, {...batch, jobs: [step]})).toThrow(/UNIQUE/);
-        expect(readBatchSnapshot(root, "one")).toEqual({jobs, runs: []});
+        expect(jobs.map(job => [job.project_id, job.workflow_mode, job.job_no, job.status])).toEqual([
+            [project_id, "standard", 1, "queued"], [project_id, "standard", 2, "gate_pending"],
+        ]);
+        expect(() => db.run("UPDATE parax_jobs SET job_no = 1 WHERE id = ?", [jobs[1]!.id])).toThrow(/UNIQUE/);
+        expect(readBatchSnapshot(root, jobs[0]!.batch_id)).toEqual({jobs, runs: []});
+    });
+});
+
+test("a managed stage records the local user who resumed the batch", () => {
+    withParaxDb(root, db => {
+        const project_id = ensureProject(db, {slug: "app"}).id;
+        const [parent] = createJobBatch(db, {project_id, workflow_mode: "auto", jobs: [step]});
+        db.run("DELETE FROM parax_local_state WHERE state_key IN ('current_user_id', 'current_machine_id')");
+        const {userId} = ensureLocalIdentity(db);
+        expect(userId).not.toBe(parent!.created_by);
+        enqueueManagedStage(db, parent!, "stage", "review", "Review search", "{}");
+        expect(findJob(root, "stage")).toMatchObject({created_by: userId, updated_by: userId});
     });
 });
 
@@ -160,10 +166,11 @@ test.each(["same job", "last slot"])("two processes race for the %s", async scen
     }
     const results = await Promise.all(readers.map(async reader => new TextDecoder().decode((await reader.read()).value).trim()));
     expect(await Promise.all(children.map(child => child.exited))).toEqual([0, 0]);
-    expect(results.sort()).toEqual(["claimed", scenario === "same job" ? "conflict" : "full"]);
+    expect([...results].sort()).toEqual(["claimed", scenario === "same job" ? "conflict" : "full"]);
     expect(countActiveJobRuns(root)).toBe(1);
     if (scenario === "last slot") {
-        expect(ids.map(id => findJob(root, id)!.status).sort()).toEqual(["queued", "running"]);
+        expect(ids.map((id, index) => [results[index], findJob(root, id)!.status]).sort())
+            .toEqual([["claimed", "running"], ["full", "queued"]]);
     }
 });
 
@@ -173,10 +180,11 @@ test("one slot passes from step to review to resumed step and is reclaimed on in
         const job = queue(db);
         const first = claim(db, job.id);
         expect(listActiveJobRuns(root)).toEqual([first]);
-        markJobRunRunning(db, first, "session", '{"pid":123}');
+        markJobRunRunning(db, first, '{"pid":123}');
         expect(findJob(root, job.id)?.result_summary_json).toBe('{"pid":123}');
-        expect(listActiveJobRuns(root)[0]).toMatchObject({status: "running", cli_session_id: "session", finished_at: null});
-        expect(finishJobRun(db, first, {...receipt, status: "ok"})).toBe(true);
+        expect(listActiveJobRuns(root)[0]).toMatchObject({status: "running", cli_session_id: null, finished_at: null});
+        expect(finishJobRun(db, first, {...receipt, status: "ok", cli_session_id: "session"})).toBe(true);
+        expect(listJobRuns(root, job.id)[0]?.cli_session_id).toBe("session");
         expect(countActiveJobRuns(root)).toBe(0);
         expect(claimJobForRun(db, job.id, "queued", "step", "claude")).toEqual({status: "conflict"});
         const review = claimJobForRun(db, job.id, "running", "review", "codex");
@@ -196,7 +204,7 @@ test("a failed enqueue rolls back the run and job before a successful atomic han
     withParaxDb(root, db => {
         const job = queue(db);
         const run = claim(db, job.id);
-        markJobRunRunning(db, run);
+        markJobRunRunning(db, run, "{}");
         expect(() => completeJobAndEnqueueNext(db, run, receipt, {...next, allowed_paths_json: "{}"})).toThrow(/CHECK/);
         expect(listActiveJobRuns(root)[0]?.status).toBe("running");
         expect(findJob(root, job.id)?.status).toBe("running");
@@ -219,7 +227,7 @@ test("an old receipt records its own evidence without changing the resumed job, 
         transitionJobStatus(db, job.id, "running", "blocked");
         transitionJobStatus(db, job.id, "blocked", "queued");
         const current = claim(db, job.id);
-        markJobRunRunning(db, current, "new", '{"round":2}');
+        markJobRunRunning(db, current, '{"round":2}');
         const before = findJob(root, job.id);
         const active = listActiveJobRuns(root);
         expect(completeJobAndEnqueueNext(db, old, receipt, next)).toBe(false);

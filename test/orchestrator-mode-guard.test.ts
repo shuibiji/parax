@@ -42,6 +42,10 @@ function send(event: Parameters<typeof applyJobGuard>[2]) {
     return applyJobGuard(root, jobId, event);
 }
 
+test("resuming an unknown job reports its ID", () => {
+    expect(() => applyJobGuard(root, "missing", {type: "resume"})).toThrow("Job not found: missing");
+});
+
 test("the first anchor owns frozen copies and survives a fresh read", () => {
     const input = structuredClone(anchor);
     const locked = send({type: "lock", anchor: input}).anchor;

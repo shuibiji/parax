@@ -24,7 +24,6 @@ import {
 import {GUARD_EVENT} from "./mode-guard";
 import {checkManagedReceipt, type ManagedEvent} from "./mode-autopilot";
 import {guidedNext, guidedReady, guidedSkill, planContext, type GuidedState} from "./mode-guided";
-import {isSingleStep, standardSkill} from "./mode-standard";
 import {reclaimDeadSlots} from "./runtime-slots";
 import {hasQaReview, latestJobReview, latestTest, planPhaseRun, shipQaStats} from "./runtime-evidence";
 import {closeBatchPanesIfSettled, MONITOR_NESTED_ENV, openLogViewer, openMonitorIfEnabled} from "./monitor-tmux";
@@ -40,7 +39,7 @@ import {
     readBatchSnapshot, replaceJobSummary, transitionJobStatus, updateJobBranch,
 } from "./runtime-store";
 import {
-    JOB_STATUS, RUN_STATUS, TERMINATE_GRACE_MS, TRANSIENT_FAILURE_PATTERN, type JobSkill, type RunKind,
+    JOB_SKILLS, JOB_STATUS, RUN_STATUS, TERMINATE_GRACE_MS, TRANSIENT_FAILURE_PATTERN, type JobSkill, type RunKind,
 } from "./runtime-types";
 
 /**
@@ -445,7 +444,7 @@ async function verify(ctx: RuntimeContext, job: JobRow, state: State, resuming =
     const cwd = job.worktree_path!;
     const receipt = state.receipt;
     const point = receipt?.checkpoint;
-    const guided = !isSingleStep(job.workflow_mode);
+    const guided = job.workflow_mode === "guided";
     const branch = currentBranch(job);
     const skill = job.skill_name;
     if (skill === "plan") {
@@ -533,10 +532,9 @@ async function verify(ctx: RuntimeContext, job: JobRow, state: State, resuming =
             throw new Error("Remote or checkout differs from delivery");
         }
         const url = await point.queryOpenPr(branch);
-        if (!url || typeof url !== "string") {
+        if (typeof url !== "string") {
             throw new Error("Missing open PR");
         }
-        state.url = url;
         receipt.checkpoint = {...point, kind: "ledger"};
         recordShip(ctx, job, state);
     }
@@ -552,7 +550,7 @@ async function verify(ctx: RuntimeContext, job: JobRow, state: State, resuming =
  */
 function instruction(ctx: RuntimeContext, job: JobRow, state: State, kind: RunKind, handoff?: object) {
     if (kind === "review") {
-        return `Review this artifact read-only, report findings with evidence. No writes or commands.\n${state.receipt!.reviewPath}`;
+        return `Read the review prompt at the path below and answer its questions with evidence. Read only. No writes or commands.\n${state.receipt!.reviewPath}`;
     }
     const {stateRoot, slug} = ctx;
     const planId = state.planPath && readPlanRow(stateRoot, slug, projectPlanRef(state.planPath, slug)!.planKey).id;
@@ -579,6 +577,10 @@ function instruction(ctx: RuntimeContext, job: JobRow, state: State, kind: RunKi
             + " Set checkpoint.readBack=true only after strict readback. For case include checkpoint.publicationCommit from independent publication-time evidence.",
         "Implement: use the supplied batches and include a nonblank verificationSummary string with key results, coverage and unfinished work for Review.",
         "QA: include the current top-level targetRevision, or null if unknown.",
+        "For an authorized QA repair, save top-level confirmedRepair: {runId, executionId, state:'pending', staged, unstaged, newFiles}"
+            + " while edits are pending. Use the superseded FAIL ID, exact git diff --binary --cached and git diff --binary output"
+            + " without the final newline, and a map of untracked paths to contents. On withdrawal save {runId, executionId, state:'withdrawn'}."
+            + " Clear confirmedRepair after recording the repair commit.",
         "For tests before commit, save git diff --binary HEAD to a private file before testing"
             + " and pass its absolute testedPatch path. Include new files in the tested diff.",
         "For forks, pass host/owner/repo as targetRepo and sourceRepo, plus GitLab sourceProjectId.",
@@ -616,7 +618,15 @@ function interruptIfOpen(run: JobRunRow) {
  */
 async function stop(ctx: RuntimeContext, job: JobRow) {
     const {stateRoot} = ctx;
-    save(job, {...summary(job), reason: "Stopped"}, JOB_STATUS.BLOCKED);
+    withParaxDb(stateRoot, db => withTransaction(db, () => {
+        const current = findJob(db, job.id)!;
+        const text = JSON.stringify({...summary(current), reason: "Stopped"});
+        if (current.status === JOB_STATUS.BLOCKED) {
+            replaceJobSummary(db, current, text);
+        } else {
+            transitionJobStatus(db, job.id, current.status, JOB_STATUS.BLOCKED, text);
+        }
+    }));
     const last = listJobRuns(stateRoot, job.id).at(-1);
     const {pid, processGroupId} = summary(locate(ctx, job.id));
     if (last?.status === RUN_STATUS.RUNNING && pid) {
@@ -699,7 +709,7 @@ async function launch(ctx: RuntimeContext, job: JobRow, state: State, kind: RunK
         if (current.status !== job.status || current.updated_at !== job.updated_at || hasOpenRun(db, job.id)) {
             return;
         }
-        reclaimDeadSlots(db, isProcessAlive, job.id);
+        reclaimDeadSlots(db);
         let from = job.status;
         if (from === (kind === "step" ? JOB_STATUS.RUNNING : JOB_STATUS.REVIEWING)) {
             transitionJobStatus(db, job.id, from, JOB_STATUS.BLOCKED);
@@ -742,17 +752,17 @@ async function launch(ctx: RuntimeContext, job: JobRow, state: State, kind: RunK
     let call: Call | undefined;
     try {
         const route = external && agent === external.target ? external : null;
-        call = await runSupervised({stateRoot, slug, repoRoot: job.worktree_path!, jobId: job.id, agent,
+        call = await runSupervised({stateRoot, slug, repoRoot: job.worktree_path!, jobId: job.id, runId: run.id, agent,
             command: external ? readonlyCommand(agent) : undefined, signal: controller.signal, gateSignal: gate.signal, idleMs: 120000,
             modelOverride: external ? route?.model : job.model_override, effortOverride: external ? route?.effort : job.effort_override,
             prompt: instruction(ctx, job, state, kind, handoff), resumeSessionId,
             onStart: owner => {
                 Object.assign(state, owner, {supervisorPid: process.pid});
-                withParaxDb(stateRoot, db => markJobRunRunning(db, run, undefined, JSON.stringify(state)));
+                withParaxDb(stateRoot, db => markJobRunRunning(db, run, JSON.stringify(state)));
                 if (findJob(stateRoot, job.id)?.status === JOB_STATUS.BLOCKED) {
                     controller.abort();
                 }
-                if (kind === "step" && !external) {
+                if (kind === "step") {
                     return openLogViewer(job, owner);
                 }
             },
@@ -854,6 +864,9 @@ function readReceipt(state: State, slug: string) {
     if (receipt.gate && receipt.gate !== previous?.gate) {
         state.gateVersion = (state.gateVersion ?? 0) + 1;
     }
+    if (receipt.reviewPath) {
+        delete state.reviewLog;
+    }
     state.receipt = receipt;
     delete state.receiptPath;
 }
@@ -900,9 +913,6 @@ async function settle(ctx: RuntimeContext, job: JobRow, state: State, run: JobRu
             target = JOB_STATUS.BLOCKED;
             state.reason = escapedDescendants.length ? "Supervised descendants still active" : call.status;
         } else if (call.jobStatus === JOB_STATUS.GATE_PENDING) {
-            if (state.receipt?.reviewPath) {
-                delete state.reviewLog;
-            }
             const breaker = state.receipt?.events?.some(event =>
                 event.type === GUARD_EVENT.REPAIR_FAILED || event.type === GUARD_EVENT.CROSS_STAGE_REWORK);
             const waiting = state.receipt?.gate || state.receipt?.checkpoint?.kind === "gate";
@@ -919,7 +929,7 @@ async function settle(ctx: RuntimeContext, job: JobRow, state: State, run: JobRu
             const prior = state.qa;
             if (state.receiptPath || (prior && "runId" in prior && prior.runId === state.receipt.checkpoint.runId)) {
                 target = JOB_STATUS.BLOCKED;
-                state.reason = "Missing new Ship QA receipt or session";
+                state.reason = "Missing or repeated Ship QA receipt";
             } else {
                 checkShipQa(ctx, job, state);
             }
@@ -927,11 +937,8 @@ async function settle(ctx: RuntimeContext, job: JobRow, state: State, run: JobRu
             if (state.receiptPath || !existsSync(state.receipt.reviewPath)) {
                 target = JOB_STATUS.BLOCKED;
                 state.reason = "External review unavailable";
-            } else {
-                delete state.reviewLog;
-                if (hasReviewDecision(job, state.receipt.events)) {
-                    target = JOB_STATUS.GATE_PENDING;
-                }
+            } else if (hasReviewDecision(job, state.receipt.events)) {
+                target = JOB_STATUS.GATE_PENDING;
             }
         } else {
             if (state.receipt?.checkpoint) {
@@ -1050,13 +1057,20 @@ async function drive(ctx: RuntimeContext, job: JobRow, state = summary(job), han
             return job.id === initialJobId ? result : undefined;
         }
         const {run, call} = result;
-        const transient = call.status === RUN_STATUS.RATE_LIMITED || (call.status === RUN_STATUS.FAILED
-            && TRANSIENT_FAILURE_PATTERN.test(readFileSync(call.stderrPath, "utf8")));
-        const retry = transient && !call.jobStatus && !state.retryUsed && readUserConfig()?.api_recovery_enabled !== 0;
-        if (retry) {
-            state.retryUsed = true;
+        let transient: boolean;
+        let retry: boolean;
+        let next: JobRow | undefined;
+        try {
+            transient = call.status === RUN_STATUS.RATE_LIMITED || (call.status === RUN_STATUS.FAILED
+                && TRANSIENT_FAILURE_PATTERN.test(readFileSync(call.stderrPath, "utf8")));
+            retry = transient && !call.jobStatus && !state.retryUsed && readUserConfig()?.api_recovery_enabled !== 0;
+            if (retry) {
+                state.retryUsed = true;
+            }
+        } finally {
+            // 读取重试依据失败时也要结清实际调用
+            next = await settle(ctx, job, state, run, call, result.resumeSessionId);
         }
-        const next = await settle(ctx, job, state, run, call, result.resumeSessionId);
         if (!next) {
             const current = locate(ctx, job.id);
             const saved = summary(current);
@@ -1212,7 +1226,7 @@ async function resumeCheckpoint(ctx: RuntimeContext, job: JobRow, state: State, 
     const skill = job.skill_name;
     let launching: Promise<LaunchResult> | undefined;
     const authorized: Continuation = {
-        kind: "step", sameMachine: true, remainingScope: job.skill_name,
+        sameMachine: true, remainingScope: job.skill_name,
         approvedDecisions: state.approvedDecisions ?? (state.planVersion ? [state.planPath!, state.planVersion] : []),
         confirmedRepair: receipt.confirmedRepair,
         sessionId: state.stepSessionId,
@@ -1267,7 +1281,7 @@ async function resumeCheckpoint(ctx: RuntimeContext, job: JobRow, state: State, 
         }
         if (result.action === "blocked") {
             if (point.kind === "qa" && result.reason === "Open QA issues"
-                && "evidence" in result && result.evidence && "overall" in result.evidence && result.evidence.overall === "FAIL") {
+                && result.evidence && "overall" in result.evidence && result.evidence.overall === "FAIL") {
                 state.evidence = result.evidence;
                 return backfill(ctx, job, state);
             }
@@ -1318,12 +1332,15 @@ export async function reconcileStepOwner(job: JobRow, last: JobRunRow | undefine
         return "observe_live";
     }
     delete state.ledgerPid;
-    if (last?.status === RUN_STATUS.RUNNING && pid) {
+    // 其他项目可能已回收槽位，脱组后代仍需按任务标记核对
+    if (pid && (last?.status === RUN_STATUS.RUNNING || last?.status === RUN_STATUS.INTERRUPTED)) {
         if ((state.supervisorPid && isProcessAlive(state.supervisorPid)) || isProcessAlive(pid, processGroupId)) {
             return "observe_live";
         }
         const {escapedDescendants} = await terminateProcessTree(pid, processGroupId, TERMINATE_GRACE_MS, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
-        interruptIfOpen(last);
+        if (last.status === RUN_STATUS.RUNNING) {
+            interruptIfOpen(last);
+        }
         if (escapedDescendants.length) {
             save(job, {...state, escapedDescendants, reason: "Supervised descendants still active"}, JOB_STATUS.BLOCKED);
             return "blocked";
@@ -1430,7 +1447,7 @@ function create(ctx: RuntimeContext, args: string[]) {
         skill: {type: "string"}, assignment: {type: "string", default: ""}}});
     const mode = values.mode;
     const agent = AGENT_NAMES.find(name => name === values.agent);
-    const skill = mode === "guided" ? guidedSkill(values.skill) : standardSkill(values.skill);
+    const skill = mode === "guided" ? guidedSkill(values.skill) : JOB_SKILLS.find(name => name === (values.skill ?? "plan"));
     if (!agent || !skill || (mode !== "standard" && mode !== "guided")) {
         throw new Error("Invalid mode, agent or entry skill");
     }
