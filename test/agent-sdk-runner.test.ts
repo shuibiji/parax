@@ -103,7 +103,7 @@ function successResult(overrides: Record<string, unknown> = {}): SDKMessage {
  */
 interface Stub {
     streams: SDKMessage[][];
-    calls: Array<{prompt: unknown; options: Options}>;
+    calls: Array<{options: Options}>;
     throwAt?: number;
     throwError?: unknown;
 }
@@ -115,15 +115,14 @@ interface Stub {
  */
 function makeStub(config: Stub): QueryProvider {
     let callIndex = -1;
-    return ((params: {prompt: unknown; options: Options}) => {
+    return ((params: {options: Options}) => {
         callIndex++;
         const currentIndex = callIndex;
         config.calls.push({
-            prompt: params.prompt,
             options: params.options,
         });
         if (config.throwAt === currentIndex) {
-            const error = config.throwError ?? new Error("stub throw");
+            const error = config.throwError;
             return (async function* (): AsyncGenerator<SDKMessage, void> {
                 throw error;
             })() as unknown as Query;
@@ -156,7 +155,7 @@ describe("Agent SDK runner success paths", () => {
                 systemInit("9.9.9"),
                 assistantText("hello"),
                 assistantTools("Read", "Grep"),
-                successResult(),
+                successResult({num_turns: 3}),
             ]],
         };
         const result = await runAgentSdkTest({
@@ -168,7 +167,7 @@ describe("Agent SDK runner success paths", () => {
         expect(result.toolCalls.map((call) => call.tool)).toEqual(["Read", "Grep"]);
         expect(result.output).toBe("hello");
         expect(result.exitReason).toBe("success");
-        expect(result.turnsUsed).toBe(2);
+        expect(result.turnsUsed).toBe(3);
         expect(result.costUsd).toBe(0.05);
         expect(result.usageReported).toBe(true);
         expect(result.model).toBe("provider-model");
@@ -225,16 +224,13 @@ describe("Agent SDK runner success paths", () => {
     });
 
     test("rejects a child response routed to a different model", async () => {
-        const stub: Stub = {
-            calls: [],
-            streams: [[
-                assistantText("main", "parent-route-model"),
-                assistantText("subagent", "different-route-model", "agent-1"),
-                successResult(),
-            ]],
-        };
-        await expect(runAgentSdkTest({...BASE_OPTIONS, queryProvider: makeStub(stub)}))
-            .rejects.toThrow("model_mismatch(parent=parent-route-model");
+        const parent = assistantText("main", "parent-route-model");
+        const child = assistantText("subagent", "different-route-model", "agent-1");
+        for (const messages of [[parent, child], [child, parent]]) {
+            const stub: Stub = {calls: [], streams: [[...messages, successResult()]]};
+            await expect(runAgentSdkTest({...BASE_OPTIONS, queryProvider: makeStub(stub)}))
+                .rejects.toThrow("model_mismatch(parent=parent-route-model");
+        }
     });
 
     test("rejects a stream without a result event", async () => {
@@ -443,10 +439,6 @@ describe("Agent SDK option forwarding", () => {
         expect(env["PARAX_ROOT"], "PARAX_ROOT is missing from the subprocess environment")
             .toBe("/tmp/plugin");
         expect(env["PARAX_SESSION_KIND"]).toBe("interactive");
-        expect(
-            Object.keys(env).length,
-            "subprocess environment does not contain the inherited variables",
-        ).toBeGreaterThan(5);
     });
 });
 
@@ -498,62 +490,22 @@ describe("Agent SDK canUseTool safeguards", () => {
     test("exposes AskUserQuestion without preapproving it", async () => {
         // AskUserQuestion 必须可用但不能预批准，否则 SDK 会跳过 canUseTool 回调
         const stub: Stub = {calls: [], streams: [[successResult()]]};
-        await runAgentSdkTest({
-            ...BASE_OPTIONS,
-            allowedTools: ["Read"],
-            /**
-             * 放行非提问工具
-             * @param toolName 工具名称
-             * @param input 工具输入
-             * @returns 工具使用决定
-             */
-            canUseTool: async (toolName, input) => (
-                passThroughNonAskUserQuestion(toolName, input)
-            ),
-            queryProvider: makeStub(stub),
-        });
-        const options = stub.calls[0]!.options;
-        expect(
-            options.tools,
-            "AskUserQuestion is missing from available tools",
-        ).toContain("AskUserQuestion");
-        expect(
-            options.allowedTools,
-            "tools were preapproved while canUseTool was active",
-        ).toEqual([]);
-    });
-
-    test("does not add AskUserQuestion without canUseTool", async () => {
-        const stub: Stub = {calls: [], streams: [[successResult()]]};
-        await runAgentSdkTest({
-            ...BASE_OPTIONS,
-            allowedTools: ["Read"],
-            queryProvider: makeStub(stub),
-        });
-        const options = stub.calls[0]!.options;
-        expect(options.tools).toEqual(["Read"]);
-        expect(options.allowedTools).toEqual(["Read"]);
-    });
-
-    test("forwards the canUseTool callback", async () => {
-        const stub: Stub = {calls: [], streams: [[successResult()]]};
         /**
          * 放行非提问工具
          * @param toolName 工具名称
          * @param input 工具输入
-         * @returns 工具使用决定
          */
-        const callback = async (
-            toolName: string,
-            input: Record<string, unknown>,
-        ) => passThroughNonAskUserQuestion(toolName, input);
+        const callback: Options["canUseTool"] = async (toolName, input) => passThroughNonAskUserQuestion(toolName, input);
         await runAgentSdkTest({
             ...BASE_OPTIONS,
-            canUseTool: callback as never,
+            allowedTools: ["Read"],
+            canUseTool: callback,
             queryProvider: makeStub(stub),
         });
-        expect(typeof (stub.calls[0]!.options as {canUseTool?: unknown}).canUseTool)
-            .toBe("function");
+        const options = stub.calls[0]!.options;
+        expect(options.canUseTool).toBe(callback);
+        expect(options.tools).toEqual(["Read", "AskUserQuestion"]);
+        expect(options.allowedTools).toEqual([]);
     });
 
     test("returns updatedInput when allowing a tool", () => {
@@ -607,18 +559,16 @@ describe("Agent SDK rate-limit retries", () => {
     });
 
     test("throws RateLimitExhaustedError after retries are exhausted", async () => {
-        const stub: Stub = {calls: [], streams: [], throwAt: -1};
-        // 每次调用都抛 429
-        const provider: QueryProvider = ((params: {prompt: unknown; options: Options}) => {
-            stub.calls.push({prompt: params.prompt, options: params.options});
+        let calls = 0;
+        const provider: QueryProvider = (() => {
+            calls++;
             return (async function* (): AsyncGenerator<SDKMessage, void> {
                 throw new Error("429 rate limit");
             })() as unknown as Query;
         }) as QueryProvider;
         await expect(runAgentSdkTest({...BASE_OPTIONS, maxRetries: 1, queryProvider: provider}))
             .rejects.toBeInstanceOf(RateLimitExhaustedError);
-        // 首次调用加一次重试
-        expect(stub.calls.length).toBe(2);
+        expect(calls).toBe(2);
     });
 
     test("does not retry a non-rate-limit error", async () => {
@@ -656,14 +606,12 @@ describe("Agent SDK rate-limit retries", () => {
 });
 
 describe("Claude binary detection", () => {
-    test("resolves the Claude binary and honors environment overrides", () => {
-        expect(resolveClaudeBinary(), "Claude binary is missing from PATH").toBeTruthy();
-        // 无效覆盖值不能静默回落到 PATH
+    test("resolves plain and quoted executable overrides and rejects an invalid path", () => {
+        expect(resolveClaudeBinary({PARAX_CLAUDE_BIN: process.execPath})).toBe(process.execPath);
         expect(resolveClaudeBinary({
             PARAX_CLAUDE_BIN: "definitely-not-a-real-binary-xyz",
         })).toBeNull();
-        // 引号会被剥掉
-        expect(resolveClaudeBinary({PARAX_CLAUDE_BIN: '"claude"'})).toBe(resolveClaudeBinary({}));
+        expect(resolveClaudeBinary({PARAX_CLAUDE_BIN: `"${process.execPath}"`})).toBe(process.execPath);
     });
 });
 

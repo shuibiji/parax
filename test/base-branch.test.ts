@@ -150,7 +150,7 @@ esac`);
         git(fx.repo, "update-ref", "refs/remotes/origin/develop", "HEAD");
         git(fx.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop");
 
-        expect(run(fx).stdout).toBe("PLATFORM: github\nBASE_BRANCH: trunk\n");
+        expect(run(fx)).toEqual({exitCode: 0, stdout: "PLATFORM: github\nBASE_BRANCH: trunk\n", stderr: ""});
     });
 
     test("reads only the top-level GitLab target despite the MR description and nested fields", () => {
@@ -158,7 +158,7 @@ esac`);
         const mr = {description: '"target_branch":"quoted"', source: {target_branch: "nested"}, target_branch: "stable"};
         fakeCommand(fx, "glab", `printf '%s' '${JSON.stringify(mr)}'`);
 
-        expect(run(fx).stdout).toBe("PLATFORM: gitlab\nBASE_BRANCH: stable\n");
+        expect(run(fx)).toEqual({exitCode: 0, stdout: "PLATFORM: gitlab\nBASE_BRANCH: stable\n", stderr: ""});
         expect(calls(fx, "glab")).toEqual(["mr view -F json"]);
     });
 
@@ -170,7 +170,7 @@ case "$1" in
   repo) printf '%s' '{"parent":{"default_branch":"other"},"default_branch":"develop"}' ;;
 esac`);
 
-        expect(run(fx).stdout).toBe("PLATFORM: gitlab\nBASE_BRANCH: develop\n");
+        expect(run(fx)).toEqual({exitCode: 0, stdout: "PLATFORM: gitlab\nBASE_BRANCH: develop\n", stderr: ""});
     });
 
     test("extracts a GitLab MR target from mixed output", () => {
@@ -184,7 +184,7 @@ case "$1 $2" in
   *) exit 1 ;;
 esac`);
 
-        expect(run(fx).stdout).toBe("PLATFORM: gitlab\nBASE_BRANCH: stable\n");
+        expect(run(fx)).toEqual({exitCode: 0, stdout: "PLATFORM: gitlab\nBASE_BRANCH: stable\n", stderr: ""});
         expect(calls(fx, "gh")).toEqual([]);
     });
 
@@ -198,7 +198,7 @@ esac`);
         git(fx.repo, "update-ref", "refs/remotes/origin/develop", "HEAD");
         git(fx.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop");
 
-        expect(run(fx).stdout).toBe(`PLATFORM: ${platform}\nBASE_BRANCH: develop\n`);
+        expect(run(fx)).toEqual({exitCode: 0, stdout: `PLATFORM: ${platform}\nBASE_BRANCH: develop\n`, stderr: ""});
         expect(calls(fx, other)).toEqual([]);
     });
 
@@ -213,7 +213,7 @@ case "$1 $2" in
   *) exit 1 ;;
 esac`);
 
-        expect(run(fx).stdout).toBe("PLATFORM: gitlab\nBASE_BRANCH: develop\n");
+        expect(run(fx)).toEqual({exitCode: 0, stdout: "PLATFORM: gitlab\nBASE_BRANCH: develop\n", stderr: ""});
         expect(calls(fx, "gh")).toEqual(["auth status"]);
     });
 
@@ -228,7 +228,7 @@ case "$1 $2" in
 esac`);
         fakeCommand(fx, "glab", "exit 1");
 
-        expect(run(fx).stdout).toBe("PLATFORM: github\nBASE_BRANCH: trunk\n");
+        expect(run(fx)).toEqual({exitCode: 0, stdout: "PLATFORM: github\nBASE_BRANCH: trunk\n", stderr: ""});
         expect(calls(fx, "glab")).toEqual([]);
     });
 
@@ -241,7 +241,7 @@ esac`);
         git(fx.repo, "update-ref", "refs/remotes/origin/main", "HEAD");
         git(fx.repo, "update-ref", "refs/remotes/origin/master", "HEAD");
 
-        expect(run(fx).stdout).toBe("PLATFORM: unknown\nBASE_BRANCH: trunk\n");
+        expect(run(fx)).toEqual({exitCode: 0, stdout: "PLATFORM: unknown\nBASE_BRANCH: trunk\n", stderr: ""});
         expect(calls(fx, "gh")).toEqual(["auth status"]);
         expect(calls(fx, "glab")).toEqual(["auth status"]);
     });
@@ -253,7 +253,7 @@ esac`);
         git(fx.repo, "update-ref", "refs/remotes/origin/main", "HEAD");
         git(fx.repo, "update-ref", "refs/remotes/origin/master", "HEAD");
 
-        expect(run(fx, "--fallback-base", "trunk").stdout).toBe("PLATFORM: unknown\nBASE_BRANCH: main\n");
+        expect(run(fx, "--fallback-base", "trunk")).toEqual({exitCode: 0, stdout: "PLATFORM: unknown\nBASE_BRANCH: main\n", stderr: ""});
     });
 
     test("infers the baseline from origin master without origin HEAD", () => {
@@ -262,7 +262,7 @@ esac`);
         fakeCommand(fx, "glab", "exit 1");
         git(fx.repo, "update-ref", "refs/remotes/origin/master", "HEAD");
 
-        expect(run(fx).stdout).toBe("PLATFORM: unknown\nBASE_BRANCH: master\n");
+        expect(run(fx)).toEqual({exitCode: 0, stdout: "PLATFORM: unknown\nBASE_BRANCH: master\n", stderr: ""});
     });
 
     test("ignores tags named like remote branches and marks only the fallback", () => {

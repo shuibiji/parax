@@ -15,7 +15,9 @@ import claude from "./fixtures/claude-exec-ok.json";
 
 const drivers = {codex: codexDriver, claude: claudeDriver, agy: agyDriver};
 const prompt = "Review this\nsecond line";
-const original = {...process.env};
+const claudePrefix = ["-p", "--output-format", "json", "--permission-mode", "dontAsk", "--tools", "Read,Glob,Grep",
+    "--allowedTools", "Read,Glob,Grep", "--strict-mcp-config", "--disable-slash-commands"];
+const originalPath = process.env.PATH;
 const WINDOWS = process.platform === "win32";
 let fakeBin: string;
 let repoRoot: string;
@@ -71,20 +73,15 @@ afterAll(() => {
 
 beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), "parax-drivers-"));
+    delete process.env.PARAX_STATE_ROOT;
     Object.assign(process.env, {
-        HOME: repoRoot, USERPROFILE: repoRoot, PATH: `${fakeBin}${delimiter}${original.PATH}`, CODEX_HOME: repoRoot,
+        HOME: repoRoot, USERPROFILE: repoRoot, TMPDIR: repoRoot, PATH: `${fakeBin}${delimiter}${originalPath}`, CODEX_HOME: repoRoot,
         OPENAI_API_KEY: " fake-key ", CODEX_API_KEY: "", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "test",
         ANTHROPIC_API_KEY: "", CLAUDE_CODE_OAUTH_TOKEN: "", ANTHROPIC_AUTH_TOKEN: "",
     });
 });
 
 afterEach(() => {
-    for (const key of Object.keys(process.env)) {
-        if (!(key in original)) {
-            delete process.env[key];
-        }
-    }
-    Object.assign(process.env, original);
     rmSync(repoRoot, {recursive: true, force: true});
 });
 
@@ -150,7 +147,7 @@ for (const name of AGENT_NAMES) {
                 expect(JSON.parse(args[args.indexOf("--settings") + 1]).permissions.deny).toEqual(["write_file(*)", "command(*)"]);
             }
             if (name === "claude") {
-                expect(args.join(" ")).toContain("--permission-mode dontAsk --tools Read,Glob,Grep --allowedTools Read,Glob,Grep --strict-mcp-config --disable-slash-commands");
+                expect(args.slice(0, claudePrefix.length)).toEqual(claudePrefix);
                 expect(args).not.toContain("--bare");
                 expect(call().code).toBeUndefined();
                 expect(call().entry).toBeUndefined();
@@ -177,7 +174,9 @@ for (const name of AGENT_NAMES) {
             for (const usage of [{}, {input_tokens: 1}, {input_tokens: -1, output_tokens: 0}, {input_tokens: 1, output_tokens: "2"}]) {
                 process.env.FAKE_OUTPUT = name === "codex" ? events("answer", usage)
                     : JSON.stringify({...(name === "claude" ? claude : agy), usage});
-                expect(driver.run({repoRoot, prompt})).toMatchObject({status: "ok", tokens: null});
+                expect(driver.run({repoRoot, prompt})).toMatchObject({
+                    status: "ok", tokens: null, agent_text: {codex: "answer", claude: claude.result, agy: agy.response}[name],
+                });
             }
         });
 
@@ -193,14 +192,16 @@ for (const name of AGENT_NAMES) {
                     for (const resume of [false, true]) {
                         const result = resume ? driver.resume(sessionId, options) : driver.run(options);
                         expect(result.status).toBe("ok");
-                        const args: string[] = call().args;
-                        if (name === "codex") {
-                            expect(args.slice(args.indexOf("--json") + 1)).toEqual(expected);
-                        } else {
-                            const start = name === "agy" ? args.indexOf("--settings") + 2 : args.indexOf("--disable-slash-commands") + 1;
-                            expect(args.slice(start)).toEqual([...(resume ? ["--resume", sessionId] : []), ...expected]);
-                            expect(call().stdin).toBe(prompt);
-                        }
+                        const prefix = {
+                            codex: ["exec", ...(resume ? ["resume", sessionId, "-", "-c", 'sandbox_mode="read-only"']
+                                : ["-", "-C", repoRoot, "-s", "read-only"]), "-c", 'web_search="cached"', "--json"],
+                            claude: claudePrefix,
+                            agy: ["--output-format", "json", "--mode", "plan", "--sandbox", "--disable-slash-commands", "--settings",
+                                JSON.stringify({permissions: {deny: ["write_file(*)", "command(*)"]}})],
+                        }[name];
+                        const {args, stdin} = call();
+                        expect(args).toEqual([...prefix, ...(resume && name !== "codex" ? ["--resume", sessionId] : []), ...expected]);
+                        expect(stdin).toBe(prompt);
                     }
                 }
             }
@@ -242,8 +243,9 @@ test("Codex uses a scoped review, reports malformed lines and detects model reje
     expect(call().args.join(" ")).not.toContain("model_reasoning_effort");
     process.env.FAKE_AUTH = "1";
     process.env.FAKE_OUTPUT = "model_not_found";
+    rmSync(join(repoRoot, "call"));
     expect(codexDriver.probeModel("missing").model_status).toBe("MODEL_UNUSABLE");
-    expect(call().args).toContain('web_search="cached"');
+    expect(call().args).toEqual(["exec", "-", "--skip-git-repo-check", "-s", "read-only", "-c", 'web_search="cached"', "--model", "missing"]);
 });
 
 test("image generation checks the exact PNG and visual comparison normalizes the key", () => {

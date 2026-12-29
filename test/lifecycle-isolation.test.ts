@@ -4,7 +4,7 @@
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, rmSync} from "node:fs";
 import {homedir, tmpdir} from "node:os";
-import {join} from "node:path";
+import {join, sep} from "node:path";
 
 import {
     assertLifecycleIsolation,
@@ -33,13 +33,12 @@ describe("lifecycle environment isolation", () => {
         const root = sandbox();
         const env = lifecycleEnvironment(root);
 
-        expect(() => assertLifecycleIsolation(root, env)).not.toThrow();
         for (const key of [
             "HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "PARAX_STATE_ROOT",
-            "BUN_INSTALL_CACHE_DIR",
+            "BUN_INSTALL_CACHE_DIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME",
             "PLAYWRIGHT_BROWSERS_PATH", "GIT_CONFIG_GLOBAL", "TMPDIR",
         ]) {
-            expect(env[key]).toStartWith(`${root}/`);
+            expect(env[key]).toStartWith(`${root}${sep}`);
         }
     });
 
@@ -49,6 +48,8 @@ describe("lifecycle environment isolation", () => {
 
         expect(() => assertLifecycleIsolation(root, {...env, BUN_INSTALL_CACHE_DIR: homedir()}))
             .toThrow(/BUN_INSTALL_CACHE_DIR/);
+        expect(() => assertLifecycleIsolation(root, env, [process.cwd()]))
+            .toThrow(/extra path 1 must stay inside the lifecycle sandbox/);
         const {CODEX_HOME: _removed, ...missingCodexHome} = env;
         expect(() => assertLifecycleIsolation(root, missingCodexHome))
             .toThrow(/missing CODEX_HOME/);

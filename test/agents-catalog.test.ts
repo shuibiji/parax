@@ -392,9 +392,13 @@ test("empty and malformed sources preserve all rows and reject a partial all-sou
     await expect(refresh("agy")).rejects.toThrow(/agy: .*not found/);
     writeFileSync(cache, "{");
     await expect(refresh("codex")).rejects.toThrow(/codex: .*JSON/);
-    for (const [field, value] of [["priority", "bad"], ["visibility", ["list"]], ["default_reasoning_level", 1]] as const) {
+    for (const [field, value, error] of [
+        ["priority", "bad", /^codex: Invalid priority for pinned$/],
+        ["visibility", ["list"], /^codex: Invalid visibility for pinned$/],
+        ["default_reasoning_level", 1, /codex: .*trim is not a function/],
+    ] as const) {
         writeFileSync(cache, JSON.stringify({models: [{...model("pinned"), [field]: value}, model("beta")]}));
-        await expect(refresh("codex")).rejects.toThrow(/codex: .+/);
+        await expect(refresh("codex")).rejects.toThrow(error);
     }
     publish({...model("private"), visibility: "hide"});
     await expect(refresh("codex")).rejects.toThrow("codex: Empty model list");
@@ -435,12 +439,16 @@ test("changed auto rows are physically replaced with stable keys; identical refr
         efforts: {added: 0, updated: 4, deleted: 0}, migrations: []}]);
     const after = snapshot()!;
     expect(after.hosts).toEqual(before.hosts);
-    expect(after.models[0]).toMatchObject({id: before.models[1]!.id, code: "BETA", created_at: before.models[1]!.created_at});
+    const beta = before.models.find(row => row.code === "beta")!;
+    expect(after.models.find(row => row.code === "BETA")).toMatchObject({id: beta.id, created_at: beta.created_at});
+    expect(withParaxDbReadOnly(root, db => db.query("SELECT * FROM deleted").all())).toHaveLength(7);
     expect(readExternalRoutes(root).slice(1)).toMatchObject([{model: "BETA", effort: "HiGH"}, {model: null, effort: null}]);
     expect(await refresh("codex")).toEqual([{agent: "codex", models: {added: 0, updated: 0, deleted: 0},
         efforts: {added: 0, updated: 0, deleted: 0}, migrations: []}]);
     expect(snapshot()).toEqual(after);
     expect(withParaxDbReadOnly(root, db => db.query("SELECT * FROM deleted").all())).toHaveLength(7);
+    publish(model(" BETA ", ["low", "HiGH", "medium"], "low"));
+    expect((await refresh("codex"))[0]!.models).toEqual({added: 0, updated: 0, deleted: 1});
 });
 
 test("retiring one level clears only that effort; retiring a model clears every referencing host", async () => {

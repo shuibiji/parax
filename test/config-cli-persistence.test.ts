@@ -152,6 +152,7 @@ describe("parax-config real CLI persistence", () => {
       {key: "unknown", label: "Unknown", action: "reset", previous: "false"},
     ]);
     expect(result.exitCode).not.toBe(0);
+    expect(result.stderr).toContain('config: unknown key "unknown"');
     expect(stored()).toEqual(before);
   });
 

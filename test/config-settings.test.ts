@@ -69,15 +69,9 @@ function setGlobal(key: string, value: string) {
 }
 
 describe("config settings storage", () => {
-    test("an empty HOME uses the system home for the state root", () => {
+    test("falls back to the system home for empty HOME and honors PARAX_STATE_ROOT", () => {
         expect(paraxStateRoot({HOME: ""})).toBe(join(homedir(), ".parax"));
-    });
-
-    test("uses the single database for project config receipts", () => {
         expect(paraxStateRoot(env)).toBe(env.PARAX_STATE_ROOT!);
-        expect(writeProjectSettings("owner-repo", {base_branch: "trunk"}, env).path).toBe(
-            join(env.PARAX_STATE_ROOT!, "parax.db"),
-        );
     });
 
     test("reads without registering a project and fills its missing path only on an authorized write", () => {
@@ -116,7 +110,7 @@ describe("config settings storage", () => {
 
         const settings: ProjectSettings = {version: 1, branch_naming: {mode: "smart", pattern: "{ticket}-{slug}"},
             base_branch: "trunk", protected_branches: ["production"]};
-        expect(first).toEqual({changed: true, path: join(paraxStateRoot(env), "parax.db"), settings});
+        expect(first).toEqual({changed: true, path: join(env.PARAX_STATE_ROOT!, "parax.db"), settings});
         expect(second).toEqual({...first, changed: false});
         expect(stored()).toMatchObject({base_branch: "trunk", branch_naming_mode: "smart",
             branch_naming_pattern: "{ticket}-{slug}", protected_branches_json: '["production"]'});
@@ -142,8 +136,11 @@ describe("config settings storage", () => {
     test("a snapshot distinguishes overrides from inherited naming and merges only selected fields", () => {
         setGlobal("branch_naming_default", "smart");
         const slug = "owner-repo";
-        expect(readProjectSnapshot(slug, env)).toMatchObject({settings: {version: 1}, naming: {mode: "smart"},
-            noTestBootstrap: false, carefulPatterns: ""});
+        const initial = readProjectSnapshot(slug, env);
+        expect(initial.settings).toEqual({version: 1});
+        expect(initial.naming).toEqual({mode: "smart"});
+        expect(initial.noTestBootstrap).toBe(false);
+        expect(initial.carefulPatterns).toBe("");
         expect(stored()).toBeNull();
         writeProjectSettings(slug, {base_branch: "trunk", protected_branches: ["ship/*"]}, env);
         withParaxDb(paraxStateRoot(env), db => withTransaction(db, () => mergeProjectSettings(db, {
@@ -227,7 +224,7 @@ writeProjectSettings("owner-repo", patch, process.env);
     test("rejects an invalid first base before registering the project or creating the database", () => {
         expect(() => writeProjectSettings("owner-repo", {base_branch: "bad name"}, env, projectRoot))
             .toThrow("invalid base_branch");
-        expect(existsSync(join(paraxStateRoot(env), "parax.db"))).toBe(false);
+        expect(existsSync(join(env.PARAX_STATE_ROOT!, "parax.db"))).toBe(false);
     });
 
     test.each([
@@ -264,7 +261,7 @@ writeProjectSettings("owner-repo", patch, process.env);
     });
 
     test("uses the default policy without creating an absent project config", () => {
-        const path = join(paraxStateRoot(env), "parax.db");
+        const path = join(env.PARAX_STATE_ROOT!, "parax.db");
         expect(existsSync(path)).toBe(false);
         expect(resolveBranchSettings("owner-repo", env).naming).toEqual({mode: "ask"});
         expect(existsSync(path)).toBe(false);

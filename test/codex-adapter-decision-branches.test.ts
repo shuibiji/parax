@@ -45,21 +45,9 @@ let callLog = UNINITIALIZED_DIR;
  * @returns 标准输出
  */
 function git(...args: string[]): string {
-    const result = spawnSync("git", args, {cwd: repo, encoding: "utf8"});
+    const result = spawnSync("git", args, {cwd: repo, env: env(), encoding: "utf8"});
     expect(result.status, result.stderr).toBe(0);
     return (result.stdout ?? "").trim();
-}
-
-/**
- * 在夹具 PATH 中安装工具符号链接
- * @param name 工具名称
- * @param target 链接目标
- */
-function installToolLink(name: string, target: string): void {
-    const path = join(fakeBin, name);
-    if (!existsSync(path)) {
-        symlinkSync(target, path);
-    }
 }
 
 /**
@@ -195,7 +183,7 @@ function runCli(args: string[], stdin = "", extraEnv: Record<string, string> = {
         exitCode: result.exitCode,
         stdout,
         stderr: result.stderr.toString(),
-        json: stdout ? JSON.parse(stdout) as Record<string, unknown> : {},
+        json: JSON.parse(stdout),
     };
 }
 
@@ -270,12 +258,12 @@ beforeEach(() => {
     for (const path of [home, repo, fakeBin, codexHome]) {
         mkdirSync(path, {recursive: true});
     }
-    installToolLink("bun", process.execPath);
+    symlinkSync(process.execPath, join(fakeBin, "bun"));
     const gitPath = Bun.which("git");
     if (!gitPath) {
         throw new Error("git is required for Codex adapter tests");
     }
-    installToolLink("git", gitPath);
+    symlinkSync(gitPath, join(fakeBin, "git"));
     installFakeCodex();
 
     git("init", "-q", "-b", "main");
@@ -307,9 +295,10 @@ describe("Codex adapter production status branches", () => {
             {FAKE_CODEX_SCENARIO: "runtime-auth"},
         );
         expect(result.exitCode).toBe(1);
-        expect(result.json["status"]).toBe("auth_failed");
-        expect(result.json["auth_failed"]).toBe(true);
-        expect(result.json["reason"]).toContain("codex login");
+        expect(calls()).toHaveLength(1);
+        expect(result.json).toMatchObject({status: "auth_failed", auth_failed: true, exit_code: 7});
+        expect(result.json.reason).toContain("401 Unauthorized");
+        expect(result.json.reason).toContain("codex login");
     });
 
     test("nonzero exit preserves failed agent_text and the saved pointer", () => {
@@ -480,12 +469,11 @@ describe("Codex contracted execution", () => {
         writeFileSync(join(codexHome, "auth.json"), "{}\n");
         const result = runCli(["run", "review", "high", "--base", "main", "--model", "chosen-model"]);
         expect(result.exitCode, result.stderr).toBe(0);
-        expect(calls()[0]).toMatchObject({cwd: repo, stdin: ""});
-        const args = calls()[0]!.args;
-        expect(args.slice(0, 4)).toEqual(["exec", "review", "--base", "main"]);
-        expect(args).not.toContain("-");
-        expect(args).toContain('sandbox_mode="read-only"');
-        expect(args).toContain("chosen-model");
+        expect(calls()).toEqual([{
+            args: ["exec", "review", "--base", "main", "-c", 'sandbox_mode="read-only"', "-c", 'web_search="cached"',
+                "--json", "-c", 'model_reasoning_effort="high"', "--model", "chosen-model"],
+            cwd: repo, stdin: "", auth: {codex: null, openai: null},
+        }]);
     });
 
     test("scope and stdin prompt cannot be combined", () => {
@@ -496,8 +484,15 @@ describe("Codex contracted execution", () => {
     });
 
     test("conflicting or incomplete scopes stop before invoking Codex", () => {
-        for (const args of [["--base"], ["--commit"], ["--base", "main", "--uncommitted"], ["--model"]]) {
-            expect(runCli(["run", "review", "high", ...args]).exitCode).toBe(1);
+        for (const [args, reason] of [
+            [["--base"], "--base requires a value"],
+            [["--commit"], "--commit requires a value"],
+            [["--base", "main", "--uncommitted"], "Review scopes are mutually exclusive"],
+            [["--model"], "--model requires a value"],
+        ] as const) {
+            const result = runCli(["run", "review", "high", ...args], "", {CODEX_API_KEY: "fixture-key"});
+            expect(result.exitCode).toBe(1);
+            expect(result.json.reason).toBe(reason);
         }
         expect(calls()).toEqual([]);
     });
@@ -505,10 +500,11 @@ describe("Codex contracted execution", () => {
     test("resume forwards explicit model and depth on each invocation", () => {
         const result = runCli(["resume", SESSION_ID, "xhigh", "-m", "chosen-model"], FOLLOW_UP, {CODEX_API_KEY: "fixture-key"});
         expect(result.exitCode, result.stderr).toBe(0);
-        expect(calls()[0]!.args).toContain('model_reasoning_effort="xhigh"');
-        expect(calls()[0]!.args).toContain("chosen-model");
-        expect(calls()[0]!.args).not.toContain("-C");
-        expect(calls()[0]!.args).not.toContain("-s");
+        expect(calls()).toEqual([{
+            args: ["exec", "resume", SESSION_ID, "-", "-c", 'sandbox_mode="read-only"', "-c", 'web_search="cached"',
+                "--json", "-c", 'model_reasoning_effort="xhigh"', "--model", "chosen-model"],
+            cwd: repo, stdin: FOLLOW_UP, auth: {codex: "fixture-key", openai: null},
+        }]);
     });
 
     for (const scenario of ["missing-completion", "terminal-failure"]) {
@@ -519,6 +515,7 @@ describe("Codex contracted execution", () => {
             });
             expect(result.exitCode).toBe(1);
             expect(result.json.status).toBe("failed");
+            expect(result.json.reason).toContain(scenario === "missing-completion" ? "missing turn.completed event" : "stream ended early");
             expect(result.json.agent_text).toContain("fixture completed");
             expect(result.json.session_saved).toBe(false);
             expect(readFileSync(sessionFile(), "utf8")).toBe(before);
@@ -536,7 +533,8 @@ describe("Codex contracted execution", () => {
         const result = runCli(["detect"]);
         expect(result.exitCode).toBe(1);
         expect(result.json).not.toHaveProperty("diff_exists");
-        expect(result.json.reason).toBeTruthy();
+        expect(result.json.reason).toStartWith("cannot read branch diff:");
+        expect(result.json.reason).toContain("refs/heads/main");
     });
 
     test("invalid session IDs cannot replace a saved pointer", () => {
@@ -565,6 +563,7 @@ describe("Codex explicit model readiness", () => {
     test("lightweight probe does not make a model request", () => {
         const result = runCli(["probe"], "", {CODEX_API_KEY: "fixture-key", PARAX_CODEX_EXPLICIT: "0"});
         expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.json).toMatchObject({available: true, status: "ok", exitCode: 0, exit_code: 0});
         expect(result.json.model_status).toBeUndefined();
         expect(calls()).toEqual([]);
     });
@@ -579,8 +578,8 @@ describe("Codex explicit model readiness", () => {
             expect(first.exitCode, first.stderr).toBe(code);
             expect(first.json.model_status).toBe(status);
             expect(calls()).toHaveLength(1);
-            expect(calls()[0]!.stdin).toBe("Reply OK");
-            expect(calls()[0]!.args).toContain("read-only");
+            expect(calls()[0]).toMatchObject({stdin: "Reply OK", cwd: repo,
+                args: ["exec", "-", "--skip-git-repo-check", "-s", "read-only", "-c", 'web_search="cached"']});
             const cached = runCli(["probe"], "", extra);
             expect(cached.exitCode).toBe(code);
             expect(cached.json.reason).toContain("cached, not tested");
@@ -588,6 +587,11 @@ describe("Codex explicit model readiness", () => {
             const file = join(home, ".parax", ".codex-model-probe");
             const [savedStatus, timestamp, times] = readFileSync(file, "utf8").trim().split(" ");
             expect(savedStatus).toBe(status);
+            if (status === "MODEL_OK") {
+                writeFileSync(file, `${savedStatus} ${Number(timestamp) - 901} ${times}\n`);
+                expect(runCli(["probe"], "", extra).json.reason).toContain("cached, not tested");
+                expect(calls()).toHaveLength(1);
+            }
             writeFileSync(file, `${savedStatus} ${Number(timestamp) - ttl - 1} ${times}\n`);
             expect(runCli(["probe"], "", extra).json.model_status).toBe(status);
             expect(calls()).toHaveLength(2);
@@ -595,42 +599,39 @@ describe("Codex explicit model readiness", () => {
     }
 
     test("both config and auth modification times invalidate a default cache", () => {
-        writeFileSync(join(codexHome, "auth.json"), "{}");
-        const extra = {};
         for (const name of ["config.toml", "auth.json"]) {
             writeFileSync(join(codexHome, name), name.endsWith("toml") ? 'model = "fixture"\n' : "{}\n");
         }
-        expect(runCli(["probe"], "", extra).exitCode).toBe(0);
+        expect(runCli(["probe"]).exitCode).toBe(0);
         for (const [index, name] of ["config.toml", "auth.json"].entries()) {
             const file = join(codexHome, name);
             const changed = new Date(statSync(file).mtimeMs + 10_000);
             utimesSync(file, changed, changed);
-            expect(runCli(["probe"], "", extra).exitCode).toBe(0);
+            expect(runCli(["probe"]).exitCode).toBe(0);
             expect(calls()).toHaveLength(index + 2);
         }
     });
 
     test("explicit model requests bypass and preserve the default cache", () => {
         writeFileSync(join(codexHome, "auth.json"), "{}");
-        const extra = {};
-        runCli(["probe"], "", extra);
+        runCli(["probe"]);
         const file = join(home, ".parax", ".codex-model-probe");
         const before = readFileSync(file, "utf8");
         for (let i = 0; i < 2; i++) {
-            expect(runCli(["probe", "--model", "custom model"], "", extra).exitCode).toBe(0);
+            expect(runCli(["probe", "--model", "custom model"]).exitCode).toBe(0);
         }
         expect(calls()).toHaveLength(3);
         expect(calls()[1]!.args).toContain("custom model");
         expect(readFileSync(file, "utf8")).toBe(before);
     });
 
-    test("uncertain failures are not cached and do not block the business request", () => {
+    test("uncertain failures are not cached and leave preflight available", () => {
         writeFileSync(join(codexHome, "auth.json"), "{}");
         const extra = {FAKE_CODEX_SCENARIO: "probe-transient"};
         for (let i = 0; i < 2; i++) {
             const result = runCli(["probe"], "", extra);
             expect(result.exitCode).toBe(0);
-            expect(result.json.model_status).toBe("MODEL_PROBE_INCONCLUSIVE");
+            expect(result.json).toMatchObject({available: true, model_status: "MODEL_PROBE_INCONCLUSIVE"});
         }
         expect(calls()).toHaveLength(2);
         expect(existsSync(join(home, ".parax", ".codex-model-probe"))).toBe(false);
@@ -681,7 +682,10 @@ describe("Codex failure and scope preservation", () => {
         expect(result.json.agent_text).toContain("fixture completed");
         expect(result.json.session_saved).toBe(false);
         expect(readFileSync(sessionFile(), "utf8")).toBe(before);
-        if (scenario === "early-signal") {
+        if (scenario === "partial-timeout") {
+            expect(result.json.reason).toContain("exceeded 250ms");
+        } else {
+            expect(result.json.reason).toContain(scenario === "early-signal" ? "SIGTERM" : "SIGKILL");
             expect(result.json.reason).toContain("not a timeout");
         }
     });
@@ -780,6 +784,7 @@ describe("Codex model rejection classification", () => {
         "Selected model is at capacity. Please try a different model.",
         "permission denied while reading model configuration",
         "warning: Model metadata not found.\nnetwork unavailable",
+        "warning: Model metadata for `configured-model` not found.\nstream error: network unreachable",
     ])("does not cache an uncertain failure: %s", (message) => {
         writeFileSync(join(codexHome, "auth.json"), "{}");
         const result = runCli(["probe"], "", {FAKE_CODEX_SCENARIO: "probe-transient", FAKE_PROBE_ERROR: message});
@@ -787,44 +792,30 @@ describe("Codex model rejection classification", () => {
         expect(result.json.model_status).toBe("MODEL_PROBE_INCONCLUSIVE");
         expect(existsSync(join(home, ".parax", ".codex-model-probe"))).toBe(false);
     });
-
-    test("metadata warnings and transport failures remain uncached and inconclusive", () => {
-        const extra = {CODEX_API_KEY: "fixture-key", FAKE_CODEX_SCENARIO: "probe-transient",
-            FAKE_PROBE_ERROR: "warning: Model metadata for `configured-model` not found.\nstream error: network unreachable"};
-        for (let attempt = 0; attempt < 2; attempt++) {
-            const result = runCli(["probe"], "", extra);
-            expect(result.exitCode).toBe(0);
-            expect(result.json.model_status).toBe("MODEL_PROBE_INCONCLUSIVE");
-            expect(existsSync(join(home, ".parax", ".codex-model-probe"))).toBe(false);
-        }
-        expect(calls()).toHaveLength(2);
-    });
 });
 
 
 describe("Codex production event parsing", () => {
     test("captured samples preserve answers, usage and session IDs", () => {
+        let original: string;
         for (const [index, name] of ["ok", "xhigh", "resume", "resume-stdin"].entries()) {
-            const result = replay(
-                readFileSync(join(ROOT, "test/fixtures", `codex-exec-${name}.jsonl`), "utf8"),
-                readFileSync(join(ROOT, "test/fixtures", `codex-exec-${name}.stderr.txt`), "utf8"),
-            );
+            const sample = readFileSync(join(ROOT, "test/fixtures", `codex-exec-${name}.jsonl`), "utf8");
+            const events = sample.trim().split("\n").map(line => JSON.parse(line));
+            const messages = events.filter(event => event.type === "item.completed" && event.item.type === "agent_message");
+            const result = replay(sample, readFileSync(join(ROOT, "test/fixtures", `codex-exec-${name}.stderr.txt`), "utf8"));
             expect(result.exitCode, result.stderr).toBe(0);
             expect(result.json.status).toBe("ok");
-            expect(result.json.agent_text).toBeTruthy();
-            expect(result.json.session_id).toBeTruthy();
+            expect(result.json.agent_text).toBe(messages.map(event => event.item.text).join("\n"));
+            expect(result.json.session_id).toBe(events.find(event => event.type === "thread.started").thread_id);
             expect(calls()).toHaveLength(index + 1);
-            const events = readFileSync(join(ROOT, "test/fixtures", `codex-exec-${name}.jsonl`), "utf8").trim().split("\n").map((line) => JSON.parse(line));
             expect(result.json.tokens).toEqual(events.find((event) => event.type === "turn.completed").usage);
             if (name === "ok") {
+                original = result.json.session_id as string;
                 expect(String(result.json.trace).match(/\[codex ran\] /g)).toHaveLength(2);
                 expect(result.json.malformed_lines).toBe(0);
             }
             if (name === "resume") {
-                const original = readFileSync(join(ROOT, "test/fixtures/codex-exec-ok.jsonl"), "utf8")
-                    .split("\n").filter(Boolean).map((line) => JSON.parse(line))
-                    .find((event) => event.type === "thread.started");
-                expect(result.json.session_id).toBe(original.thread_id);
+                expect(result.json.session_id).toBe(original!);
             }
         }
     });
@@ -854,7 +845,7 @@ describe("Codex production event parsing", () => {
             {type: "item.completed", item: {type: "agent_message", text: "Complete answer"}},
             {type: "turn.completed", usage},
         ]);
-        expect(result.json.status).toBe("ok");
+        expect(result.json).toMatchObject({status: "ok", agent_text: "Complete answer"});
         expect(result.json.tokens).toBeNull();
     });
 
@@ -880,7 +871,7 @@ describe("Codex production event parsing", () => {
             {type: "turn.completed"},
         ]);
         expect(result.json.malformed_lines).toBe(3);
-        expect(result.json.status).toBe("ok");
+        expect(result.json).toMatchObject({status: "ok", agent_text: "Complete answer"});
     });
 });
 
@@ -890,7 +881,8 @@ test.each(["ok", "no-content", "failed-content"])("resume rejects a different th
     const result = runCli(["resume", SESSION_ID], FOLLOW_UP, {CODEX_API_KEY: "fixture", CODEX_SAVE_SESSION: "1",
         FAKE_CODEX_SCENARIO: scenario, FAKE_SESSION_ID: "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90d"});
     expect(result.exitCode).toBe(1);
-    expect(result.json).toMatchObject({status: "failed", session_saved: false, reason: expect.stringContaining("resume")});
+    expect(result.json).toMatchObject({status: "failed", session_saved: false, session_id: "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90d",
+        reason: expect.stringContaining("resume session ID not verified")});
     expect(readFileSync(sessionFile(), "utf8")).toBe(before);
     if (scenario === "failed-content") {
         expect(result.json.exit_code).toBe(9);
@@ -1028,7 +1020,6 @@ test("an empty retry answer does not recover a partial response", () => {
 test("detect uses the local counterpart of a dangling origin HEAD", () => {
     git("branch", "trunk");
     git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
-    git("commit", "--allow-empty", "-qm", "next");
     writeFileSync(join(repo, "README.md"), "changed");
     git("add", "README.md");
     git("commit", "-qm", "changed");

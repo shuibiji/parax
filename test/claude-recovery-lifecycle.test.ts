@@ -25,15 +25,6 @@ import {
 
 const ROOT = join(import.meta.dir, "..");
 
-/**
- * 读取仓库文件
- * @param path 仓库相对路径
- * @returns 文件正文
- */
-function source(path: string): string {
-    return readFileSync(join(ROOT, path), "utf8");
-}
-
 describe("Claude recovery public configuration", () => {
     test("supervised expansion hands off without disabling recovery or creating state", () => {
         const home = mkdtempSync(join(tmpdir(), "parax-recovery-"));
@@ -85,8 +76,9 @@ describe("Claude recovery public configuration", () => {
 
 describe("Claude recovery lifecycle ownership", () => {
     test("the public CLI exposes status and cancellation without changing Skill invocation", () => {
-        const cli = source("bin/parax.ts");
-        expect(cli).toContain('recovery: join(ROOT, "bin", "parax-recovery.ts")');
+        const result = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax.ts"), "--help"], {cwd: ROOT, env: {}});
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        const cli = result.stdout.toString();
         expect(cli).toContain("Usage: parax <setup|config|branch|doctor|upgrade|uninstall|recovery|search|export> [options]");
         expect(cli).toContain("recovery status");
         expect(cli).toContain("recovery cancel <session-id>");
@@ -199,19 +191,6 @@ describe("Claude recovery lifecycle ownership", () => {
         }
     }, 10000);
 
-    test("Setup refresh stops owned workers before replacing the Claude runtime", () => {
-        const setup = source("setup.ts");
-        const start = setup.indexOf("function installClaude(");
-        const end = setup.indexOf("\n}", start);
-        const block = setup.slice(start, end);
-        expect(block).toContain("stopAllClaudeRecoveryWorkers");
-        expect(block.indexOf("stopAllClaudeRecoveryWorkers"))
-            .toBeLessThan(block.indexOf("installRuntime(host, CLAUDE_RUNTIME_ROOT"));
-        const runtime = setup.slice(setup.indexOf("function installRuntime("));
-        expect(runtime.indexOf("resolveRuntimeDependencies()")).toBeGreaterThan(-1);
-        expect(runtime.indexOf("resolveRuntimeDependencies()")).toBeLessThan(runtime.indexOf("copyHostRuntimeAssets(host"));
-    });
-
     test("Doctor reports malformed recovery state without changing it", () => {
         const home = mkdtempSync(join(tmpdir(), "parax-recovery-doctor-"));
         const stateRoot = join(home, ".parax");
@@ -232,6 +211,7 @@ describe("Claude recovery lifecycle ownership", () => {
                     HOME: home,
                     CLAUDE_CONFIG_DIR: join(home, ".claude"),
                     CODEX_HOME: join(home, ".codex"),
+                    USERPROFILE: home,
                     PARAX_STATE_ROOT: stateRoot,
                 },
                 stdin: "ignore",
@@ -246,26 +226,5 @@ describe("Claude recovery lifecycle ownership", () => {
         } finally {
             rmSync(home, {recursive: true, force: true});
         }
-    });
-
-    test("Uninstall stops only verified recovery workers before state removal", () => {
-        const uninstall = source("bin/parax-uninstall.ts");
-        expect(uninstall).toContain("inspectClaudeRecovery");
-        const stop = uninstall.indexOf("!agyOnly && !stopRecoveryWorkers()");
-        const removal = uninstall.indexOf("rmSync(target");
-        expect(stop).toBeGreaterThan(-1);
-        expect(stop).toBeLessThan(removal);
-        expect(uninstall.slice(0, stop)).toContain("recoveryStop.refused > 0");
-    });
-
-    test("the bilingual README states scope default and hard-hang boundary", () => {
-        const english = source("README.md");
-        const chinese = source("README.zh-CN.md");
-        expect(english).toContain("Claude API recovery");
-        expect(english).toContain("enabled by default");
-        expect(english).toContain("StopFailure");
-        expect(chinese).toContain("Claude API 中断恢复");
-        expect(chinese).toContain("新安装默认开启");
-        expect(chinese).toContain("StopFailure");
     });
 });

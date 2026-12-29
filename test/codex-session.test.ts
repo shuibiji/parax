@@ -31,7 +31,7 @@ let codexHome = "";
  * @returns 标准输出
  */
 function git(...args: string[]): string {
-    const result = spawnSync("git", args, {cwd: repo, encoding: "utf8"});
+    const result = spawnSync("git", args, {cwd: repo, encoding: "utf8", env: {HOME: home, TMPDIR: home, PATH: process.env.PATH}});
     expect(result.status, result.stderr).toBe(0);
     return (result.stdout ?? "").trim();
 }
@@ -68,6 +68,7 @@ function runAdapter(sessionId: string, save: boolean): Record<string, unknown> {
         env: {
             ...process.env,
             HOME: home, TMPDIR: home,
+            PARAX_PROJECT_SLUG: undefined, CODEX_API_KEY: undefined, OPENAI_API_KEY: undefined,
             PARAX_STATE_ROOT: join(home, ".parax"),
             CODEX_HOME: codexHome,
             PATH: `${fakeBin}${delimiter}${process.env["PATH"] ?? ""}`,
@@ -113,7 +114,7 @@ function readThroughSkill(extra: NodeJS.ProcessEnv = {}): {status: number | null
     const result = spawnSync("bash", ["-c", sessionReaderBash()], {
         cwd: repo,
         encoding: "utf8",
-        env: {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: join(home, ".parax"), CODEX_SAVE_SESSION: "1", REVIEW_AGENT: "codex", ...extra},
+        env: {...process.env, HOME: home, TMPDIR: home, PARAX_PROJECT_SLUG: undefined, PARAX_STATE_ROOT: join(home, ".parax"), CODEX_SAVE_SESSION: "1", REVIEW_AGENT: "codex", ...extra},
     });
     return {status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? ""};
 }
@@ -160,7 +161,7 @@ describe("codex-session.json production and consumption", () => {
         expect(JSON.parse(read.stdout)).toEqual(record);
     });
 
-    test("does not overwrite the active pointer when pipeline saving is disabled", () => {
+    test("does not overwrite the active pointer when session saving is disabled", () => {
         const first = "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90c";
         const pipeline = "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90d";
         runAdapter(first, true);
@@ -191,14 +192,6 @@ describe("codex-session.json production and consumption", () => {
 
 
 describe("Codex pointer read failures", () => {
-    test("an unreadable pointer is preserved instead of treated as corrupt", () => {
-        mkdirSync(sessionFile(), {recursive: true});
-        const read = readThroughSkill();
-        expect(read.status).not.toBe(0);
-        expect(read.stdout).not.toContain("CORRUPT_SESSION");
-        expect(existsSync(sessionFile())).toBe(true);
-    });
-
     test.each(["read", "cleanup"])("an authorized fresh consultation continues after pointer %s failure without saving", (failure) => {
         const parent = join(sessionFile(), "..");
         mkdirSync(parent, {recursive: true});
@@ -210,7 +203,8 @@ describe("Codex pointer read failures", () => {
         }
         try {
             const read = readThroughSkill();
-            expect(read.status).not.toBe(0);
+            expect(read.status).toBeGreaterThan(0);
+            expect(read.stdout).not.toContain("CORRUPT_SESSION");
             expect(read.stderr).not.toBe("");
             expect(existsSync(sessionFile())).toBe(true);
             const text = readFileSync(join(claudeProductRoot(), "skills/codex/sections/consult-mode.md"), "utf8");
@@ -222,7 +216,7 @@ describe("Codex pointer read failures", () => {
             writeFileSync(prompt, "An explicitly authorized new consultation with complete input.");
             const result = spawnSync("bash", ["-c", command!], {
                 cwd: repo, encoding: "utf8",
-                env: {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: join(home, ".parax"),
+                env: {...process.env, HOME: home, TMPDIR: home, PARAX_PROJECT_SLUG: undefined, PARAX_STATE_ROOT: join(home, ".parax"),
                     CODEX_HOME: codexHome, PARAX_ROOT: ROOT, REPO_ROOT: repo,
                     PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`,
                     CODEX_API_KEY: "", OPENAI_API_KEY: "", REVIEW_AGENT: "codex", CODEX_EFFORT: "",

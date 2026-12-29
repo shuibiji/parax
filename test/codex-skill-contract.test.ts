@@ -13,7 +13,7 @@ const modes = ["review-mode", "challenge-mode", "consult-mode"];
 const source = readFileSync(join(ROOT, "SKILL.md.tmpl"), "utf8");
 const manifest = JSON.parse(readFileSync(join(ROOT, "sections/manifest.json"), "utf8"));
 
-test("Codex connects the existing generators once in the contracted order", () => {
+test("Codex connects the existing generators in the contracted order", () => {
     expect([...source.matchAll(/\{\{(\w+)(?::([\w-]+))?\}\}/g)].map((match) => match[0])).toEqual([
         "{{PREAMBLE}}", "{{BASE_BRANCH_DETECT}}", "{{REVIEW_HOST}}", "{{SECTION_INDEX:codex}}",
         "{{REVIEW_HOST}}", "{{REVIEW_HOST}}", "{{REVIEW_HOST}}",
@@ -30,22 +30,19 @@ describe("Codex generated mode contract", () => {
     test("limits the standalone entry and honors state-write restrictions", () => {
         expect(entry).toContain("Available on Claude, Codex and AGY.");
         for (const host of ["claude", "codex", "agy"]) {
-            const output = renderTemplate(source, "codex", {...getHostConfig("claude"), name: host});
+            const output = renderTemplate(source, "codex", getHostConfig(host));
             expect(output).toContain(`--host ${host} preflight`);
             expect(output).not.toContain("Claude Code only");
         }
-        const startup = source.slice(0, source.indexOf("{{PREAMBLE}}"));
+        const start = entry.indexOf("bun \"${PARAX_ROOT}/bin/parax-preamble-start.ts\" --host claude");
+        expect(start).toBeGreaterThan(0);
+        const startup = entry.slice(0, start);
         expect(startup).toContain("Keep the original `PARAX_STATE_ROOT`");
         expect(startup).toContain("`PARAX_CODEX_NO_PROBE_CACHE=1 PARAX_CODEX_EXPLICIT=1` for `bin/parax-agent.ts` preflight");
         expect(entry).toContain("skip the ledger, timeout learning, Consult pointer changes, Plan report");
         expect(entry).toContain("Ordinary read-only code review retains authorized bookkeeping");
     });
-    test("custom commit review includes cleanly merged changes relative to the first parent", () => {
-        const review = readFileSync(join(claudeProductRoot(), "skills/codex/sections/review-mode.md"), "utf8");
-        const commit = review.split('scope === "commit"')[1]!.split("} else")[0]!;
-        expect(commit).toMatch(/git\(\["show", .*"--diff-merges=first-parent".*ref, "--"\]\)/);
-    });
-    test("the review writer stores the branch in the database", () => {
+    test("documents the database field for the review branch", () => {
         expect(entry).toContain("`parax_reviews.branch`");
         expect(entry).not.toContain("branch file");
     });

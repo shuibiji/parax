@@ -99,6 +99,7 @@ test("the complete installed AGY plugin passes strict native validation", () => 
     expect(complete).toContain(`${skills.replaceAll("\\", "/")}/parax-`);
     expect(complete).toContain("/parax-codex");
     expect(complete).not.toMatch(/\$\{PARAX_(?:SKILLS_)?ROOT[}:]|\/parax:|\$parax-|\{\{/);
+    expect(complete).not.toMatch(/native AskUserQuestion|mcp__[^\s`]*__AskUserQuestion|Dispatch gate/);
     const result = Bun.spawnSync(["agy", "plugin", "validate", "--strict", "--json", plugin], {cwd: root});
     expect(result.exitCode, result.stderr.toString() + result.stdout.toString()).toBe(0);
     const report = JSON.parse(result.stdout.toString());

@@ -57,7 +57,7 @@ test.each([".", "..", "..."])("cold search and export reject the dot-only slug %
 
 test("cold reads search both worktree documents without creating state", () => {
     expect(search("missing")).toEqual([]);
-    expect(run(["parax.ts", "export", "parax_plans", "missing"]).code).toBe(1);
+    expect(run(["parax.ts", "export", "parax_plans", "missing"])).toEqual({code: 1, out: "", err: "Document not found\n"});
     expect(run(["parax-context-recovery.ts"]).code).toBe(0);
     writeFileSync(join(home, "TODOS.md"), "# TODOS\n\n## Completed\n");
     writeFileSync(join(home, "DESIGN.md"), renderDesignSystemInput({
@@ -124,19 +124,20 @@ test("search and export follow replacement, withdrawal and pruning in the index"
     expect(search("quartz").map((row) => row.source_table).sort()).toEqual(["parax_decisions", "parax_learnings"]);
     const replacement = run(["parax-decision.ts", "supersede", id], {decision: "Revised choice"});
     expect(replacement.code, replacement.err).toBe(0);
-    // 模拟迁入的旧索引，检索和导出仍按引用关系排除旧决定
+    // 保留旧索引项，检索和导出仍按引用关系排除旧决定
     withParaxDb(root, db => refreshFts(db, {project_id: ensureProject(db, {slug: "fixture"}).id,
         source_table: "parax_decisions", source_id: id, title: "Quartz choice", content: "Quartz choice", tags: ""}));
-    expect(run(["parax.ts", "export", "parax_decisions", id]).code).toBe(1);
+    expect(run(["parax.ts", "export", "parax_decisions", id])).toEqual({code: 1, out: "", err: "Document not found\n"});
     expect(run(["parax-decision.ts", "redact", JSON.parse(replacement.out).id]).code).toBe(0);
     expect(search("choice")).toEqual([]);
     expect(search("quartz")).toHaveLength(1);
-    expect(run(["parax-learning.ts", "remove"], learning).out).toBe("REMOVED: 1\n");
+    expect(run(["parax-learning.ts", "remove"], learning)).toEqual({code: 0, out: "REMOVED: 1\n", err: ""});
     expect(search("quartz")).toEqual([]);
 });
 
 test("search and export require live QA, design and test plan sources in the indexed project", () => {
-    const tables = ["parax_designs", "parax_qa_runs", "parax_test_plans"];
+    const expected: Record<string, string> = {parax_designs: "Quartz design", parax_qa_runs: "Quartz report", parax_test_plans: "Quartz tests"};
+    const tables = Object.keys(expected);
     withParaxDb(root, db => {
         const project = ensureProject(db, {slug: "fixture"}).id;
         const other = ensureProject(db, {slug: "other"}).id;
@@ -161,8 +162,10 @@ test("search and export require live QA, design and test plan sources in the ind
     expect(search("Quartz", "other")).toEqual([]);
     for (const hit of hits) {
         const args = ["parax.ts", "export", hit.source_table, "doc"];
-        expect(run(args)).toEqual({code: 0, out: hit.content, err: ""});
-        expect(run(args, undefined, "other").code).toBe(1);
+        const content = expected[hit.source_table]!;
+        expect(hit.content).toBe(content);
+        expect(run(args)).toEqual({code: 0, out: content, err: ""});
+        expect(run(args, undefined, "other")).toEqual({code: 1, out: "", err: "Document not found\n"});
     }
     withParaxDb(root, db => db.run(`UPDATE parax_qa_runs SET report = NULL;
         UPDATE parax_designs SET content = ''; DELETE FROM parax_test_plans`));
@@ -187,7 +190,7 @@ test("only the owner can list, read, recover, search or export a checkpoint", ()
         expect(hit!.source_table).toBe("parax_context_checkpoints");
         args = ["parax.ts", "export", hit!.source_table, hit!.source_id];
         expect(run(args)).toEqual({code: 0, out: renderContextCheckpoint(saved.checkpoint), err: ""});
-        expect(run([...args, "import"]).code).toBe(1);
+        expect(run([...args, "import"])).toEqual({code: 1, out: "", err: "Usage: parax export <source_table> <source_id>\n"});
         expect(run(["parax-context-recovery.ts"]).out).toContain("Confidential progress");
         expect(readdirSync(root)).toEqual(before);
     } finally {
@@ -196,8 +199,11 @@ test("only the owner can list, read, recover, search or export a checkpoint", ()
     withParaxDb(root, (db) => db.run("UPDATE parax_local_state SET state_value = 'peer' WHERE state_key = 'current_user_id'"));
     expect(search("confidential")).toEqual([]);
     expect(run(args)).toEqual({code: 1, out: "", err: "Document not found\n"});
-    expect(JSON.parse(run(["parax-context-checkpoint.ts", "list", "--all"]).out).checkpoints).toEqual([]);
-    expect(run(["parax-context-checkpoint.ts", "read", saved.path]).code).toBe(2);
+    const list = run(["parax-context-checkpoint.ts", "list", "--all"]);
+    expect(list.code, list.err).toBe(0);
+    expect(JSON.parse(list.out)).toEqual({branch: "main", checkpoints: [], unreadable: []});
+    expect(run(["parax-context-checkpoint.ts", "read", saved.path]))
+        .toEqual({code: 2, out: "", err: `Context checkpoint not found: ${saved.path}\n`});
     const recovery = run(["parax-context-recovery.ts"]);
     expect(recovery.code, recovery.err).toBe(0);
     expect(recovery.out).not.toContain("Checkpoint:");

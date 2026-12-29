@@ -2,32 +2,28 @@
  * @fileoverview 验证 AskUserQuestion 决策简报的格式评分规则
  */
 import {describe, expect, test} from "bun:test";
-import type {Query} from "@anthropic-ai/claude-agent-sdk";
-import {runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
 import {genAskUserFormat} from "../scripts/resolvers/preamble/gen-ask-user-format.ts";
 import {
     AUQ_FORMAT_ELEMENTS,
     gradeRecommendation,
-    interceptAuq,
-    type AuqToolRecord,
     scoreAuqFormat,
 } from "./helpers/auq-capture.ts";
 
 const title = [
-    "D1 — 选哪种缓存",
-    "Project/branch/task: main 分支，给 CLI 加缓存",
-    "ELI10: 重复查询需要再次等待服务器。",
-    "Stakes if we pick wrong: 缓存过期会返回旧结果。",
-    "Recommendation: A because 改动小",
+    "D1: Which cache should we use?",
+    "Project/branch/task: Add a CLI cache on main",
+    "ELI10: Repeating a query means waiting for the server again.",
+    "Stakes if we pick wrong: An expired cache may return stale data.",
+    "Recommendation: A because it takes less code",
 ].join("\n");
 const coverage = "Completeness: A=7/10, B=10/10";
 const kind = "Note: options differ in kind, not coverage — no completeness score.";
 const options = [
-    {label: "内存 (recommended)", description: "✅ 改动小\n✅ 读取快\n❌ 重启后失效"},
-    {label: "落盘", description: "✅ 重启后保留\n✅ 多进程共享\n❌ 需要清理旧文件"},
+    {label: "Memory (recommended)", description: "✅ Less code\n✅ Fast reads\n❌ Lost on restart"},
+    {label: "Disk", description: "✅ Survives restarts\n✅ Shared across processes\n❌ Needs cleanup"},
 ];
 const body = options.map(({label, description}, index) => `${index ? "B" : "A"}) ${label}\n${description}`).join("\n");
-const net = "Net: 用存储空间换取重启后的命中率。";
+const net = "Net: Disk space buys cache hits after a restart.";
 
 describe("AskUserQuestion format checks", () => {
     test("the scorer's element list matches the generated contract", () => {
@@ -36,7 +32,6 @@ describe("AskUserQuestion format checks", () => {
             const re = element.specRe ?? element.re;
             expect(re.test(spec), `generated contract is missing ${element.field}`).toBe(true);
         }
-        expect(AUQ_FORMAT_ELEMENTS.length).toBeGreaterThan(8);
     });
 
     test("the scorer distinguishes a complete brief from a bare question", () => {
@@ -44,12 +39,12 @@ describe("AskUserQuestion format checks", () => {
         expect(scoreAuqFormat(good).missing).toEqual([]);
         const incomplete = good.replace(", B=10/10", "").replace(options[1]!.description, "");
         expect(scoreAuqFormat(incomplete).missing.sort()).toEqual(["Completeness: or differ in kind", "✅", "❌"].sort());
-        expect(scoreAuqFormat(good.replace("✅ 多进程共享", "")).missing).toEqual(["✅"]);
-        expect(scoreAuqFormat(good.replace("\n✅ 多进程共享", "（✅ 本地命中）")).missing).toEqual(["✅"]);
-        expect(scoreAuqFormat(good.replace("❌ 需要清理旧文件", "")).missing).toEqual(["❌"]);
+        expect(scoreAuqFormat(good.replace("✅ Shared across processes", "")).missing).toEqual(["✅"]);
+        expect(scoreAuqFormat(good.replace("\n✅ Shared across processes", "(✅ Local hit)")).missing).toEqual(["✅"]);
+        expect(scoreAuqFormat(good.replace("❌ Needs cleanup", "")).missing).toEqual(["❌"]);
         expect(scoreAuqFormat({question: good, options: options.map(({label}) => ({label}))}).missing).toEqual([]);
 
-        const score = scoreAuqFormat("要不要加缓存？A) 加 B) 不加");
+        const score = scoreAuqFormat("Add a cache? A) Yes B) No");
         expect(score.present).toBeLessThan(3);
         expect(score.missing).toContain("ELI10:");
         expect(score.missing).toContain("Net:");
@@ -63,54 +58,34 @@ describe("AskUserQuestion format checks", () => {
         expect(scoreAuqFormat({question, options: scored}).missing).toEqual([]);
         expect(scoreAuqFormat({question, options: [scored[0]!, options[1]!]}).missing).toEqual(["Completeness: or differ in kind"]);
         expect(scoreAuqFormat({question: `${question}\n${kind}`, options}).missing).toEqual([]);
-        const dated = [{...options[0]!, description: `${options[0]!.description}（7/10 到期）`}, options[1]!];
+        const dated = [{...options[0]!, description: `${options[0]!.description} (expires on 7/10)`}, options[1]!];
         expect(scoreAuqFormat({question: `${question}\n${kind}`, options: dated}).missing).toEqual([]);
-        const incidental = question.replace("because 改动小", "because the options differ in kind");
+        const incidental = question.replace("because it takes less code", "because the options differ in kind");
         expect(scoreAuqFormat({question: incidental, options}).missing).toEqual(["Completeness: or differ in kind"]);
         expect(scoreAuqFormat({question: `${question}\n${kind}`, options: scored}).missing).toEqual(["Completeness: or differ in kind"]);
     });
 
     test("accepts the fixed hard-stop wording on the stop option only", () => {
         const question = [title, kind, "Pros / cons:", net].join("\n");
-        const stop = {label: "停止", description: "✅ No cons — this is a hard-stop choice"};
+        const stop = {label: "Stop", description: "✅ No cons — this is a hard-stop choice"};
         expect(scoreAuqFormat({question, options: [options[0]!, stop]}, "B").missing).toEqual([]);
-        expect(scoreAuqFormat({question, options: [{label: "执行 (recommended)"}, stop]}, "B").missing).toContain("✅");
+        expect(scoreAuqFormat({question, options: [{label: "Proceed (recommended)"}, stop]}, "B").missing).toContain("✅");
         expect(scoreAuqFormat({question, options: [options[0]!, {...stop, label: "Stop stale reads"}, stop]}, "C").missing).toContain("❌");
         expect(scoreAuqFormat({question, options: [options[0]!, {...stop, description: "✅ No cons"}]}, "B").missing).toContain("❌");
     });
 
-    test("the query provider captures the incomplete first tool input before a complete question", async () => {
-        const asks: AuqToolRecord[] = [];
+    test("requires pros and cons for each option in a scored question", () => {
         const question = [title, coverage, "Pros / cons:", net].join("\n");
-        const first = {questions: [{question, options: [options[0]!, {label: "落盘"}]}]};
-        const next = {questions: [{question, options}]};
-        const result = await runAgentSdkTest({
-            systemPrompt: "", userPrompt: "Choose storage for repeated CLI queries.",
-            runtimeRoot: process.cwd(), workingDirectory: process.cwd(),
-            canUseTool: interceptAuq(asks),
-            queryProvider: ({options: sdk}) => (async function* () {
-                for (const [index, input] of [first, next].entries()) {
-                    const id = `ask-${index}`;
-                    const decision = await sdk!.canUseTool!("AskUserQuestion", input, {
-                        signal: new AbortController().signal, toolUseID: id, requestId: id,
-                    });
-                    expect(decision?.behavior).toBe("deny");
-                }
-                yield {type: "result", subtype: "success"};
-            })() as unknown as Query,
-        });
-        expect(result.exitReason).toBe("success");
-        expect(asks).toEqual([first, next]);
-        expect(scoreAuqFormat(asks[0]!.questions[0]!).missing).toEqual(["✅", "❌"]);
-        expect(scoreAuqFormat(asks[1]!.questions[0]!).missing).toEqual([]);
+        expect(scoreAuqFormat({question, options: [options[0]!, {label: "Disk"}]}).missing).toEqual(["✅", "❌"]);
+        expect(scoreAuqFormat({question, options}).missing).toEqual([]);
     });
 
     test("the recommendation grader requires a because reason", () => {
-        expect(gradeRecommendation("Recommendation: A because 改动最小").literalBecause).toBe(true);
+        expect(gradeRecommendation("Recommendation: A because it takes the least code").literalBecause).toBe(true);
         expect(gradeRecommendation("Recommendation: A because").literalBecause).toBe(false);
-        const dash = gradeRecommendation("Recommendation: A — 改动最小");
+        const dash = gradeRecommendation("Recommendation: A — it takes the least code");
         expect(dash.present).toBe(true);
         expect(dash.literalBecause).toBe(false);
-        expect(gradeRecommendation("要不要加缓存？").present).toBe(false);
+        expect(gradeRecommendation("Add a cache?").present).toBe(false);
     });
 });

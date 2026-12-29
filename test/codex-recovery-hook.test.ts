@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 /**
- * 按宿主顺序逐次调用已安装的命令入口
+ * 按宿主顺序逐次调用仓库中的命令入口
  * @param input 本次事件及覆盖字段
  */
 function send(input: Record<string, unknown>): void {
@@ -126,18 +126,20 @@ test("records transient attempts without starting resume and clears each diagnos
         lastError: failure.error, attemptNumber: 1,
     }]);
     send({...request, hook_event_name: "PreModelRequest", attempt_number: 2});
-    expect(inspectCodexRecovery(env).records[0]).toMatchObject({status: "active", lastError: null});
+    expect(inspectCodexRecovery(env).records[0]).toMatchObject({status: "active", lastError: null, attemptNumber: null});
     send({...failure, attempt_number: 2});
     send({...request, hook_event_name: "PreModelRequest", attempt_number: 3});
     send({...failure, attempt_number: 3});
     send({...request, hook_event_name: "PreModelRequest", attempt_number: 4});
     send({...failure, attempt_number: 4});
-    expect(inspectCodexRecovery(env).records[0]?.failures).toBe(3);
+    expect(inspectCodexRecovery(env).records[0]).toMatchObject({
+        status: "failed", failures: 3, lastError: failure.error, attemptNumber: 4,
+    });
     expect(existsSync(join(dir, "resumed"))).toBe(false);
     send({...request, hook_event_name: "PreModelRequest", attempt_number: 5});
-    expect(inspectCodexRecovery(env).records[0]).toMatchObject({status: "active", failures: 3, lastError: null});
+    expect(inspectCodexRecovery(env).records[0]).toMatchObject({status: "active", failures: 3, lastError: null, attemptNumber: null});
     send({...failure, attempt_number: 5, status: "completed", error: null});
-    expect(inspectCodexRecovery(env).records[0]).toMatchObject({status: "active", failures: 0, lastError: null});
+    expect(inspectCodexRecovery(env).records[0]).toMatchObject({status: "active", failures: 0, lastError: null, attemptNumber: null});
 });
 
 test("ignores unrelated resets and clears diagnostics on cancellation and terminal events", () => {
@@ -160,6 +162,7 @@ test("ignores unrelated resets and clears diagnostics on cancellation and termin
 
 test("disabling API recovery disarms the active turn and prevents new records", () => {
     send(submit);
+    expect(inspectCodexRecovery(env).records).toMatchObject([{sessionId: "session-a", status: "active"}]);
     applyConfigChanges([{
         action: "set", key: "api_recovery_enabled", label: "API failure recovery", previous: "true", value: "false",
     }], env);

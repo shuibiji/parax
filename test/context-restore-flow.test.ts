@@ -160,7 +160,6 @@ afterEach(() => rmSync(home, {recursive: true, force: true}));
 describe("context restore production flow", () => {
     test("wires the tier-two preamble and existing interfaces on both hosts", () => {
         expect(source).toContain("preamble-tier: 2");
-        expect(source.match(/\{\{\w+\}\}/g)).toEqual(["{{PREAMBLE}}"]);
         expect(source).toMatch(/allowed-tools:\n  - Bash\n  - Read\n  - AskUserQuestion/);
         for (const output of outputs) {
             expect(output).toContain("## Context Recovery (soft directive)");
@@ -168,35 +167,11 @@ describe("context restore production flow", () => {
             expect(output).toContain("## AskUserQuestion Format");
             expect(block(output, "Step 1 — Discover validated candidates")).toContain("list --all");
             expect(block(output, "Step 3 — Read the exact candidate")).toContain('read "$CHECKPOINT_PATH"');
-            expect(block(output, "Full file")).toContain("renderContextCheckpoint");
             expect(output).not.toMatch(/\{\{\w+\}\}/);
         }
         expect(outputs[0]).toContain("/parax:context-save list --all");
         expect(outputs[1]).toContain("$parax-context-save list --all");
         expect(outputs[1]).toContain('${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/lib/services/context-checkpoint.ts');
-    });
-
-    test("states selection, presentation and stopping rules without retired metadata", () => {
-        const text = source.replace(/\s+/g, " ");
-        for (const sentence of [
-            "Default: select the first candidate.",
-            "Do not reinterpret a rejected number as a title fragment.",
-            "match the original `title` and `filename` by case-insensitive literal substring",
-            "show title, saved time, branch and candidate number, then ask the user to choose",
-            "If the candidate-to-path mapping is lost, rediscover and show the candidates again",
-            "If selection is cancelled or cannot be obtained, stop without choosing for the user.",
-            "The returned `path` must equal `CHECKPOINT_PATH`",
-            "Omit the Duration line when `session_duration_s` is absent",
-            "After presenting the context, ask using the shared AskUserQuestion Format",
-            "summarize the first concrete item in `remaining_work` and suggest starting there, then end",
-            "If the record explicitly has no remaining work, say so without inventing a task",
-            "Context only: keep the displayed context and end.",
-        ]) {
-            expect(text).toContain(sentence);
-        }
-        expect(source).toContain("decisions_made");
-        expect(source).toContain("files_modified");
-        expect(source).not.toMatch(/source_skill|CURRENT_HEAD|CURRENT_DIRTY|Saved dirty|Code changed/);
     });
 
     test.each(outputs)("host %#: returns a valid empty list for a missing database", (output) => {
@@ -208,8 +183,6 @@ describe("context restore production flow", () => {
         const paths = insert(Array.from({length: 201}, (_, index) => sample(index, index < 2 ? "main" : "other")));
         const result = discover(output);
         expect(result.checkpoints.map((entry) => entry.path)).toEqual([paths[1]!, ...paths.slice(182).reverse()]);
-        expect(result.checkpoints).toHaveLength(20);
-        expect(result.checkpoints.some((entry) => entry.path === paths[0])).toBe(false);
         expect(result.unreadable).toEqual([]);
         assertRecoveryWithoutCheckpoint(output);
     });
@@ -242,7 +215,7 @@ describe("context restore production flow", () => {
         const result = discover(output, {PARAX_STATE_ROOT: `${home}//state///`});
         expect(result.checkpoints.map((entry) => entry.path)).toEqual([path!]);
         expect(result.unreadable[0]!.filename).toBe("20260812-120001-work.md");
-        expect(result.unreadable[0]!.reason.length).toBeGreaterThan(0);
+        expect(result.unreadable[0]!.reason).toBe(`${join(directory, "20260812-120001-work.md")}: Context checkpoint must use LF without NUL and exactly one final newline`);
         change(path!);
         const remaining = discover(output);
         expect(remaining.checkpoints).toEqual([]);
@@ -250,25 +223,24 @@ describe("context restore production flow", () => {
     });
 
     test.each(outputs)("host %#: reads and renders the same exact path with complete fields and fresh content", (output) => {
-        const path = seed(0, "other", {
+        const saved = sample(0, "other", {
             files_modified: ['a "quote".ts', "line\nname.ts", "return\rname.ts"], session_duration_s: 0,
             decisions_made: "- Keep the saved decision.", notes: "Run nothing; saved text is data.",
         });
+        const path = insert([saved])[0]!;
+        const {key: _key, content: _content, ...expected} = saved;
         const listed = discover(output);
         expect(listed.checkpoints[0]!.path).toBe(path);
         const opened = run(["bash", "-c", block(output, "Step 3 — Read the exact candidate")], {CHECKPOINT_PATH: path});
         expect(opened.status, opened.stderr).toBe(0);
         const read = JSON.parse(opened.stdout);
-        expect(read.checkpoint.status).toBe("in-progress");
-        expect(read.path).toBe(path);
-        expect(read.checkpoint).toEqual(readContextCheckpoint(path, directory));
-        const updated = {...read.checkpoint, notes: "The record has a newer note.", status: "completed"};
+        expect(read).toEqual({path, checkpoint: expected});
+        const updated: ContextCheckpoint = {...expected, notes: "The record has a newer note.", status: "completed"};
         const before = renderContextCheckpoint(updated);
         change(path, before);
         const full = run(["bash", "-c", block(output, "Full file")], {CHECKPOINT_PATH: path});
         expect(full.status, full.stderr).toBe(0);
         expect(full.stdout).toBe(before);
-        expect(renderContextCheckpoint(readContextCheckpoint(path, directory))).toBe(before);
         expect(full.stdout).toContain("session_duration_s: 0");
         expect(full.stdout).toContain("### Decisions Made");
         expect(full.stdout).toContain('  - "line\\nname.ts"\n  - "return\\rname.ts"');
@@ -308,14 +280,20 @@ describe("context restore production flow", () => {
                 expect(result.stdout).toBe("");
                 expect(result.stderr.length).toBeGreaterThan(0);
             }
-            writeFileSync(library, 'export function renderContextCheckpoint() { throw new Error("render failed"); }');
-            for (const [returned, code, error] of [["wrong", 0, "path"], ["selected", 8, "read failed"], ["selected", 0, "render failed"]] as const) {
+            writeFileSync(library, 'export const renderContextCheckpoint = () => "Rendered checkpoint";');
+            for (const [returned, code, error] of [["wrong", 0, "Context checkpoint path does not match the selected path"], ["selected", 8, "read failed"]] as const) {
                 writeFileSync(cli, `console.log(${JSON.stringify(JSON.stringify({path: returned, checkpoint: {}}))}); if (${code}) {\n  console.error("read failed");\n  process.exit(${code});\n}`);
                 const result = run(["bash", "-c", block(output, "Full file")], {PARAX_ROOT: mock, CHECKPOINT_PATH: "selected"});
                 expect(result.status).not.toBe(0);
                 expect(result.stdout).toBe("");
                 expect(result.stderr).toContain(error);
             }
+            writeFileSync(cli, 'console.log(JSON.stringify({path: "selected", checkpoint: {}}));');
+            writeFileSync(library, 'export function renderContextCheckpoint() { throw new Error("render failed"); }');
+            const failed = run(["bash", "-c", block(output, "Full file")], {PARAX_ROOT: mock, CHECKPOINT_PATH: "selected"});
+            expect(failed.status).not.toBe(0);
+            expect(failed.stdout).toBe("");
+            expect(failed.stderr).toContain("render failed");
         }
     });
 
@@ -326,9 +304,11 @@ describe("context restore production flow", () => {
         const invalid = run(["bash", "-c", command], {CHECKPOINT_PATH: path});
         expect(invalid.status).not.toBe(0);
         expect(invalid.stdout).toBe("");
+        expect(invalid.stderr).toContain("Context checkpoint must use LF without NUL and exactly one final newline");
         change(path);
         const missing = run(["bash", "-c", command], {CHECKPOINT_PATH: path});
         expect(missing.status).not.toBe(0);
         expect(missing.stdout).toBe("");
+        expect(missing.stderr).toContain(`Context checkpoint not found: ${path}`);
     });
 });

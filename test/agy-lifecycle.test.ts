@@ -88,10 +88,22 @@ test("installs final paths before splitting, passes strict AGY validation and pr
     expect(Buffer.byteLength(installedPart)).toBeLessThanOrEqual(46_080);
     expect(installedPart).toContain(`${longPath}/.parax/runtimes/agy/bin/`);
     expect(expanded.startsWith(installedPart)).toBe(true);
+    const references = join(longGemini, "config/plugins/parax/skills/parax-plan/references");
+    const parts = readdirSync(references).filter(file => /^part-\d+\.md$/.test(file)).sort().slice(1);
+    const remainder = parts.map(file => readFileSync(join(references, file), "utf8")).join("");
+    expect(remainder).toStartWith(expanded.slice(installedPart.length));
     const validation = JSON.parse(run(["agy", "plugin", "validate", plugin, "--strict", "--json"]));
     expect(validation.components).toMatchObject({hooks: 4, rules: 1, skills: 29});
     expect(validation.findings.filter((row: {severity: string}) => ["error", "warning"].includes(row.severity))).toEqual([]);
-    const [listed] = JSON.parse(run(["agy", "plugin", "list", "--json"]));
+    /**
+     * 从已安装插件中取出唯一的 ParaX 记录
+     */
+    function installedPlugin() {
+        const rows = JSON.parse(run(["agy", "plugin", "list", "--json"])).filter((row: {name: string}) => row.name === "parax");
+        expect(rows).toHaveLength(1);
+        return rows[0];
+    }
+    const listed = installedPlugin();
     expect(listed).toMatchObject({name: "parax", enabled: true, path: plugin, rules: ["AGENTS.md"]});
     expect(listed.skills).toHaveLength(29);
     expect(listed.hooks).toHaveLength(4);
@@ -103,7 +115,7 @@ test("installs final paths before splitting, passes strict AGY validation and pr
     expect(existsSync(join(alternate, ".gemini/config/plugins/parax/plugin.json"))).toBe(true);
     run(["agy", "plugin", "disable", "parax"]);
     run([...CLI, "setup", "--host", "agy"]);
-    expect(JSON.parse(run(["agy", "plugin", "list", "--json"]))[0].enabled).toBe(false);
+    expect(installedPlugin().enabled).toBe(false);
     run([...CLI, "uninstall", "--host", "agy", "--force"]);
     expect(existsSync(plugin)).toBe(false);
     expect(existsSync(runtime)).toBe(false);
@@ -221,7 +233,7 @@ test("protects the Gemini home inside a release even with keep-state", () => {
     expect(existsSync(env.GEMINI_HOME)).toBe(true);
 });
 
-test("checks the Codex sign-in file without reading credentials or invoking a version probe", () => {
+test("diagnoses the Codex sign-in file type and default path", () => {
     run([...CLI, "setup", "--host", "agy"]);
     const file = join(env.CODEX_HOME, "auth.json");
     mkdirSync(file);

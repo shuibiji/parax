@@ -244,19 +244,23 @@ describe("branch guard CLI", () => {
     test("reports the Git error instead of detached HEAD outside a repository", () => {
         writeProjectSettings("owner-repo", {base_branch: "main"}, env);
         const result = invoke(["status", "--project", sandbox, "--slug", "owner-repo"], repo);
-        expect(result.exitCode).not.toBe(0);
-        expect(result.stdout).toBe("");
-        expect(result.stderr).toContain("not a git repository");
+        const direct = Bun.spawnSync(["git", "branch", "--show-current"], {
+            cwd: sandbox, env: {...process.env, ...env, PARAX_PROJECT_SLUG: undefined, GIT_TERMINAL_PROMPT: "0"},
+        });
+        expect(direct.exitCode).not.toBe(0);
+        expect(result).toEqual({exitCode: direct.exitCode, stdout: "", stderr: direct.stderr.toString()});
     });
 
-    test("uses origin HEAD and reports the complete protected set", () => {
-        git(repo, "remote", "set-head", "origin", "main");
+    test("uses local origin HEAD ahead of main when the remote is unavailable", () => {
+        git(repo, "remote", "set-url", "origin", join(sandbox, "missing.git"));
+        git(repo, "update-ref", "refs/remotes/origin/trunk", "HEAD");
+        git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
         const result = run("status");
         expect(result.exitCode, result.stderr).toBe(0);
         expect(JSON.parse(result.stdout)).toMatchObject({
             current: "main",
             detached: false,
-            base: "main",
+            base: "trunk",
             protected: true,
             protectedPatterns: [
                 "main",
@@ -270,9 +274,6 @@ describe("branch guard CLI", () => {
         });
     });
 
-    /**
-     * 验证本地远端头缺失时仍从真实远端保护默认分支
-     */
     test("uses the live origin HEAD when the local symbolic ref is missing", () => {
         git(repo, "push", "origin", "main:refs/heads/trunk");
         git(remote, "symbolic-ref", "HEAD", "refs/heads/trunk");
@@ -299,9 +300,6 @@ describe("branch guard CLI", () => {
         });
     });
 
-    /**
-     * 验证无法确定默认分支时按未知状态停止
-     */
     test("fails closed when the default branch cannot be established", () => {
         git(repo, "switch", "-c", "trunk");
         git(repo, "branch", "-D", "main");
@@ -410,7 +408,8 @@ describe("branch guard CLI", () => {
         expect(JSON.parse(reset.stdout).settings).toEqual({version: 1});
         const before = stored();
         const invalid = configure({unexpected: true});
-        expect(invalid.exitCode).not.toBe(0);
+        expect(invalid.exitCode).toBe(2);
+        expect(invalid.stderr).toContain("configure input contains unknown field unexpected");
         expect(invalid.stdout).toBe("");
         expect(stored()).toEqual(before);
     });
@@ -463,14 +462,14 @@ describe("branch guard CLI", () => {
         });
     });
 
-    test("fails closed when the project branch settings artifact is malformed", () => {
+    test("fails closed when the project branch settings database is malformed", () => {
         const {path} = writeProjectSettings("owner-repo", {
             base_branch: "trunk",
         }, env);
         writeFileSync(path, "{broken");
 
         const result = run("status");
-        expect(result.exitCode).not.toBe(0);
+        expect(result.exitCode).toBe(2);
         expect(result.stdout).toBe("");
         expect(result.stderr).toContain("file is not a database");
     });
@@ -509,7 +508,6 @@ describe("branch guard CLI", () => {
     });
 
     test("finds a live remote collision after the tracking ref is removed", () => {
-        configureGlobalMode("smart");
         git(repo, "branch", "feat/checkout-flow");
         git(repo, "push", "origin", "feat/checkout-flow");
         git(repo, "update-ref", "-d", "refs/remotes/origin/feat/checkout-flow");
@@ -539,13 +537,10 @@ describe("branch guard CLI", () => {
         });
     });
 
-    /**
-     * 验证重复探测和校验不会修改仓库或远端状态
-     */
     test("keeps local and remote Git state unchanged across repeated checks", () => {
         configureGlobalMode("smart");
         /**
-         * 捕获本地仓库和远端引用状态
+         * 读取本地仓库和远端引用状态
          * @returns 当前 Git 状态快照
          */
         const snapshot = () => ({
@@ -574,10 +569,13 @@ describe("branch guard CLI", () => {
         env.GIT_TRACE = trace;
         const protection = configure({protected_branches: ["release/*"]});
         expect(protection.exitCode, protection.stderr).toBe(0);
+        const first = [...readFileSync(trace, "utf8").matchAll(/check-ref-format --branch (\S+)/g)];
+        expect(first.map(match => match[1])).toEqual(["trunk"]);
+        writeFileSync(trace, "");
         const base = configure({base_branch: "integration"});
         expect(base.exitCode, base.stderr).toBe(0);
         const checks = [...readFileSync(trace, "utf8").matchAll(/check-ref-format --branch (\S+)/g)];
-        expect(checks.map((match) => match[1])).toEqual(["trunk", "trunk", "integration"]);
+        expect(checks.map((match) => match[1])).toEqual(["trunk", "integration"]);
 
         withParaxDb(env.PARAX_STATE_ROOT!, (db) => db.run("UPDATE parax_project_configs SET base_branch = 'bad name'"));
         const invalid = stored();

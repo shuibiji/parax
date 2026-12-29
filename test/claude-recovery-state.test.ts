@@ -133,7 +133,7 @@ describe("Claude recovery state", () => {
         expect(JSON.parse(readFileSync(lock, "utf8"))).toEqual({pid: worker.pid, token: worker.token});
     });
 
-    test("writes private atomic state and reads the exact schema", () => {
+    test("writes private session files and reads back the stored fields", () => {
         const value = session();
         writeClaudeRecoverySession(value, env);
 
@@ -224,7 +224,7 @@ describe("Claude recovery state", () => {
         }, env)).toThrow(/state/i);
     });
 
-    test("reports active stale and malformed session records separately", () => {
+    test("reports active sessions and counts a waiting session without a worker as stale", () => {
         const value = session();
         writeClaudeRecoverySession(value, env);
         expect(inspectClaudeRecovery(env)).toMatchObject({
@@ -280,7 +280,7 @@ describe("Claude recovery state", () => {
         });
         writeClaudeRecoverySession(value, env);
         expect(stopAllClaudeRecoveryWorkers(env)).toEqual({refused: 0, stale: 0});
-        expect(readClaudeRecoverySession(value.sessionId, env)).toBeNull();
+        expect(existsSync(recoveryPaths(env, value.sessionId).sessionFile!)).toBe(false);
     });
 
     test("recognizes a Windows worker through CIM and falls back to WMIC on query failure", () => {
@@ -346,6 +346,6 @@ describe("Claude recovery state", () => {
             cancelled: true,
             reason: "stale worker state removed",
         });
-        expect(readClaudeRecoverySession(value.sessionId, env)).toBeNull();
+        expect(existsSync(recoveryPaths(env, value.sessionId).sessionFile!)).toBe(false);
     });
 });

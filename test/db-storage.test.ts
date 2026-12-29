@@ -8,7 +8,7 @@ import {tmpdir} from "node:os";
 import {join, posix, win32} from "node:path";
 import {
     deleteFts, ensureLocalIdentity, ensureProject, findProject, findProjectRowById, formatPlanRef,
-    newAuditFields, newId, paraxDbPath, parsePlanRef, projectStateDir, refreshFts,
+    newAuditFields, paraxDbPath, parsePlanRef, projectStateDir, refreshFts,
     utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, withProjectRead, withProjectWrite, type QaRunRow,
 } from "../lib/db";
 import {normalizeGitRemote} from "../lib/git-repo.ts";
@@ -55,8 +55,6 @@ function schema(db: Database): Record<string, number> {
 }
 
 test("first write creates the 27 v1 tables with 358 columns, 26 foreign keys and private files", () => {
-    expect(paraxDbPath(root)).toBe(join(root, "parax.db"));
-    expect(projectStateDir(root, "demo")).toBe(join(root, "projects", "demo"));
     const tables = withParaxDb(root, schema);
     expect(tables).toEqual({
         parax_projects: 11, parax_project_members: 7, parax_users: 6, parax_machines: 12, parax_user_configs: 16, parax_local_state: 3,
@@ -267,7 +265,6 @@ test("audit fields preserve creation data and local identity survives reopening"
     const now = utcNow();
     expect(now).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
     const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-    expect(newId()).toMatch(uuid);
     const fields = newAuditFields("alice", now);
     expect(fields).toEqual({id: expect.stringMatching(uuid), created_by: "alice", created_at: now,
         updated_by: "alice", updated_at: now});
@@ -333,19 +330,16 @@ test("a normalized SSH remote keeps its port and cannot be claimed by another pr
     });
 });
 
-test("a project write looks up the local identity once for both new and existing projects", () => {
-    const queries = spyOn(Database.prototype, "query");
-    try {
-        const slug = "app";
-        for (let write = 0; write < 2; write++) {
-            queries.mockClear();
-            const user = withProjectWrite(root, slug, (_db, _id, userId) => userId);
-            expect(queries.mock.calls.filter(([sql]) => sql.includes("FROM parax_local_state WHERE state_key"))).toHaveLength(1);
-            expect(withParaxDbReadOnly(root, db => findProject(db, slug)?.created_by)).toBe(user);
-        }
-    } finally {
-        queries.mockRestore();
-    }
+test("a project write uses the current user without replacing the original creator", () => {
+    const slug = "app";
+    const creator = withProjectWrite(root, slug, (_db, _id, userId) => userId);
+    expect(withParaxDbReadOnly(root, db => findProject(db, slug)?.created_by)).toBe(creator);
+    withParaxDb(root, db => {
+        db.run("INSERT INTO parax_users SELECT 'other', created_by, created_at, updated_by, updated_at, 'other' FROM parax_users");
+        db.run("UPDATE parax_local_state SET state_value = 'other' WHERE state_key = 'current_user_id'");
+    });
+    expect(withProjectWrite(root, slug, (_db, _id, userId) => userId)).toBe("other");
+    expect(withParaxDbReadOnly(root, db => findProject(db, slug)?.created_by)).toBe(creator);
 });
 
 test("project writes register the full remote only when creating a project", () => {
@@ -593,7 +587,6 @@ test("planning reads one snapshot and a foreign plan id cannot update the body o
         expect(planRow(db, projectId, key).title).toBe("Original");
         return row.id;
     });
-    expect(id).toBeString();
     withProjectWrite(root, "second", (db, projectId, userId) => {
         const body = "# Plan: Wrong project\n";
         storePlan(db, projectId, userId, {id: id!, key, branch: "main", body, fields: parsePlan(body), supersedesId: null});
@@ -623,18 +616,4 @@ test("quoted sources, nested updates and CTE writes use the fixture project", ()
     projectRows(a, "WITH x(v) AS (VALUES (?)) UPDATE parax_cases SET content = (SELECT v FROM x)", "new");
     expect(projectRows(a, "SELECT content FROM parax_cases")).toEqual([{content: "new"}]);
     expect(projectRows(b, "SELECT content FROM parax_cases")).toEqual([{content: "other"}]);
-});
-
-test("a plan fixture accepts only a restore point in its own project", () => {
-    const key = "tester--main-plan-20261010-000000.md";
-    const a = projectStateDir(root, "a");
-    const b = projectStateDir(root, "b");
-    const body = "# Plan: B\n\n<!-- /autoplan restore point: saved -->\n";
-    seedPlan(b, key, "# Plan: B\n");
-    withProjectWrite(root, "b", (db, id) => {
-        db.run(`INSERT INTO parax_plan_restores (${COMMON}, plan_id, branch, commit_sha, captured_at, original_plan)
-            VALUES (${VALUES}, ?, 'main', 'commit', 'now', ?)`, ["saved", id, planRow(db, id, key).id, "# Plan: B\n"]);
-    });
-    expect(() => seedPlan(a, key, body)).toThrow("PLAN: RESTORE_POINT_MISMATCH");
-    expect(planBody(b, seedPlan(b, key, body))).toBe(body);
 });

@@ -5,7 +5,6 @@ import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
     existsSync,
     lstatSync,
-    mkdirSync,
     mkdtempSync,
     readFileSync,
     readdirSync,
@@ -23,7 +22,6 @@ import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecyc
 const ROOT = join(import.meta.dir, "..");
 const CLAUDE = Bun.which("claude");
 
-type Result = {exitCode: number; stdout: string; stderr: string};
 type PluginRow = {
     enabled?: boolean;
     id?: string;
@@ -37,23 +35,19 @@ let home = "";
 let configDir = "";
 let pluginRoot = "";
 let env: LifecycleEnvironment;
-let setupResult: Result = {exitCode: -1, stdout: "", stderr: "setup did not run"};
-let validateResult: Result = {exitCode: -1, stdout: "", stderr: "validation did not run"};
-let detailsResult: Result = {exitCode: -1, stdout: "", stderr: "plugin details did not run"};
-let listResult: Result = {exitCode: -1, stdout: "", stderr: "plugin list did not run"};
-let disableResult: Result = {exitCode: -1, stdout: "", stderr: "plugin disable did not run"};
-let disabledListResult: Result = {exitCode: -1, stdout: "", stderr: "disabled plugin list did not run"};
-let repairResult: Result = {exitCode: -1, stdout: "", stderr: "repair did not run"};
-let repairedListResult: Result = {exitCode: -1, stdout: "", stderr: "repaired plugin list did not run"};
-let enableResult: Result = {exitCode: -1, stdout: "", stderr: "plugin enable did not run"};
-let enabledListResult: Result = {exitCode: -1, stdout: "", stderr: "enabled plugin list did not run"};
+let validation: string;
+let details: string;
+let installed: PluginRow;
+let disabled: PluginRow;
+let repaired: PluginRow;
+let enabled: PluginRow;
 
 /**
  * 在隔离环境中运行命令
  * @param command 命令及参数
- * @returns 子进程结果
+ * @returns 子进程标准输出
  */
-function run(command: string[]): Result {
+function run(command: string[]): string {
     const child = Bun.spawnSync(command, {
         cwd: sandbox,
         env,
@@ -61,11 +55,19 @@ function run(command: string[]): Result {
         stdout: "pipe",
         stderr: "pipe",
     });
-    return {
-        exitCode: child.exitCode,
-        stdout: child.stdout.toString(),
-        stderr: child.stderr.toString(),
-    };
+    const stdout = child.stdout.toString();
+    expect(child.exitCode, `${command.join(" ")}\n${stdout}\n${child.stderr}`).toBe(0);
+    return stdout;
+}
+
+/**
+ * 按插件标识读取唯一的安装记录
+ */
+function pluginRow(): PluginRow {
+    const rows = JSON.parse(run([CLAUDE!, "plugin", "list", "--json"])) as PluginRow[];
+    const matches = rows.filter(row => row.id === "parax@skills-dir");
+    expect(matches).toHaveLength(1);
+    return matches[0]!;
 }
 
 describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
@@ -74,7 +76,6 @@ describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
         home = join(sandbox, "home");
         configDir = join(home, ".claude");
         pluginRoot = join(configDir, "skills", "parax");
-        mkdirSync(home, {recursive: true});
         env = lifecycleEnvironment(sandbox, {
             HOME: home,
             PARAX_BROWSER_EXECUTABLE_PATH: resolveBrowserExecutablePath() ?? chromium.executablePath(),
@@ -83,53 +84,29 @@ describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
             CODEX_HOME: join(sandbox, "codex"),
         });
 
-        setupResult = run([
-            process.execPath,
-            join(ROOT, "setup.ts"),
-            "--host",
-            "claude",
-            "--quiet",
-        ]);
-        if (setupResult.exitCode !== 0) {
-            return;
-        }
-        validateResult = run([CLAUDE!, "plugin", "validate", pluginRoot]);
-        detailsResult = run([CLAUDE!, "plugin", "details", "parax@skills-dir"]);
-        listResult = run([CLAUDE!, "plugin", "list", "--json"]);
-        disableResult = run([
-            CLAUDE!, "plugin", "disable", "parax@skills-dir", "--scope", "user",
-        ]);
-        disabledListResult = run([CLAUDE!, "plugin", "list", "--json"]);
-        repairResult = run([
-            process.execPath,
-            join(ROOT, "setup.ts"),
-            "--repair",
-            "--quiet",
-        ]);
-        repairedListResult = run([CLAUDE!, "plugin", "list", "--json"]);
-        enableResult = run([
-            CLAUDE!, "plugin", "enable", "parax@skills-dir", "--scope", "user",
-        ]);
-        enabledListResult = run([CLAUDE!, "plugin", "list", "--json"]);
+        run([process.execPath, join(ROOT, "setup.ts"), "--host", "claude", "--quiet"]);
+        validation = run([CLAUDE!, "plugin", "validate", pluginRoot]);
+        details = run([CLAUDE!, "plugin", "details", "parax@skills-dir"]);
+        installed = pluginRow();
+        run([CLAUDE!, "plugin", "disable", "parax@skills-dir", "--scope", "user"]);
+        disabled = pluginRow();
+        run([process.execPath, join(ROOT, "setup.ts"), "--repair", "--quiet"]);
+        repaired = pluginRow();
+        run([CLAUDE!, "plugin", "enable", "parax@skills-dir", "--scope", "user"]);
+        enabled = pluginRow();
     }, 120_000);
 
     afterAll(() => {
-        if (sandbox) {
+        if (sandbox !== UNINITIALIZED_DIR) {
             rmSync(sandbox, {recursive: true, force: true});
         }
     });
 
     test("Setup creates one valid enabled parax@skills-dir plugin", () => {
-        expect(setupResult.exitCode, `${setupResult.stdout}\n${setupResult.stderr}`).toBe(0);
-        expect(validateResult.exitCode, `${validateResult.stdout}\n${validateResult.stderr}`).toBe(0);
-        expect(validateResult.stdout).toContain("Validation passed");
-        expect(detailsResult.exitCode, `${detailsResult.stdout}\n${detailsResult.stderr}`).toBe(0);
-        expect(detailsResult.stdout).toContain("Skills (29)");
-        expect(detailsResult.stdout).toContain("Hooks (7)");
-        expect(listResult.exitCode, `${listResult.stdout}\n${listResult.stderr}`).toBe(0);
-
-        const rows = JSON.parse(listResult.stdout) as PluginRow[];
-        expect(rows).toContainEqual({
+        expect(validation).toContain("Validation passed");
+        expect(details).toContain("Skills (29)");
+        expect(details).toContain("Hooks (7)");
+        expect(installed).toEqual({
             id: "parax@skills-dir",
             version: "1.0.0",
             scope: "user",
@@ -139,17 +116,9 @@ describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
     });
 
     test("Claude owns enablement and Repair preserves the disabled state", () => {
-        expect(disableResult.exitCode, `${disableResult.stdout}\n${disableResult.stderr}`).toBe(0);
-        expect(disabledListResult.exitCode, disabledListResult.stderr).toBe(0);
-        expect((JSON.parse(disabledListResult.stdout) as PluginRow[])[0]?.enabled).toBe(false);
-
-        expect(repairResult.exitCode, `${repairResult.stdout}\n${repairResult.stderr}`).toBe(0);
-        expect(repairedListResult.exitCode, repairedListResult.stderr).toBe(0);
-        expect((JSON.parse(repairedListResult.stdout) as PluginRow[])[0]?.enabled).toBe(false);
-
-        expect(enableResult.exitCode, `${enableResult.stdout}\n${enableResult.stderr}`).toBe(0);
-        expect(enabledListResult.exitCode, enabledListResult.stderr).toBe(0);
-        expect((JSON.parse(enabledListResult.stdout) as PluginRow[])[0]?.enabled).toBe(true);
+        expect(disabled.enabled).toBe(false);
+        expect(repaired.enabled).toBe(false);
+        expect(enabled.enabled).toBe(true);
     });
 
     test("the plugin exposes all internal Skill names without flat Claude registrations", () => {
@@ -166,8 +135,6 @@ describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
         for (const name of skills) {
             const prose = readFileSync(join(pluginRoot, "skills", name, "SKILL.md"), "utf8");
             expect(prose).toMatch(new RegExp(`^name:\\s*${name}$`, "m"));
-        }
-        for (const name of ["plan", "review", "implement", "autoplan"]) {
             expect(existsSync(join(configDir, "skills", `parax-${name}`))).toBe(false);
         }
     });

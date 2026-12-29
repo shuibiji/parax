@@ -30,8 +30,10 @@ describe("parax-config closed and unknown keys", () => {
         expect(validateSet("external_reviews", "disabled")).toBeNull();
     });
 
-    test("rejects an unknown key", () => {
-        expect(validateSet("nonexistent_key", "x")).not.toBeNull();
+    test("rejects unknown and retired keys", () => {
+        for (const key of ["nonexistent_key", "claude_api_recovery", "codex_reviews"]) {
+            expect(validateSet(key, "x")).not.toBeNull();
+        }
     });
 });
 
@@ -207,22 +209,28 @@ esac`, {mode: 0o755});
     test("user, route and project business columns match the configuration inventory", () => {
         return fixture(({state, run}) => {
             run(0, "review", "claude", "codex");
-            withParaxDbReadOnly(state, db => {
+            const inventory = withParaxDbReadOnly(state, db => {
                 /**
-                 * 去掉身份、审计和显式来源列后核对配置字段
+                 * 去掉身份、审计和显式来源列后读取配置字段
                  * @param table 受测表名
                  */
                 function columns(table: string) {
                     return db.query<{name: string}, []>(`PRAGMA table_info(${table})`).all().map(row => row.name)
                         .filter(name => !["id", "created_by", "created_at", "updated_by", "updated_at", "user_id", "project_id", "explicit_keys_json"].includes(name));
                 }
-                expect(columns("parax_user_configs")).toEqual(["routing_declined", "branch_naming_default", "update_check",
-                    "api_recovery_enabled", "external_reviews", "skip_eng_review", "careful_patterns", "max_concurrency", "monitor_enabled"]);
-                expect(columns("parax_agents")).toEqual(["code", "display_name", "review_target_agent_id", "review_model_id", "review_effort", "catalog_initialized"]);
-                expect(db.query("SELECT code FROM parax_agents ORDER BY code").values()).toEqual([["agy"], ["claude"], ["codex"]]);
-                expect(columns("parax_project_configs")).toEqual(["base_branch", "branch_naming_mode", "branch_naming_pattern",
-                    "protected_branches_json", "no_test_bootstrap", "careful_patterns"]);
+                return {
+                    user: columns("parax_user_configs"),
+                    agent: columns("parax_agents"),
+                    codes: db.query("SELECT code FROM parax_agents ORDER BY code").values(),
+                    project: columns("parax_project_configs"),
+                };
             });
+            expect(inventory?.user).toEqual(["routing_declined", "branch_naming_default", "update_check",
+                "api_recovery_enabled", "external_reviews", "skip_eng_review", "careful_patterns", "max_concurrency", "monitor_enabled"]);
+            expect(inventory?.agent).toEqual(["code", "display_name", "review_target_agent_id", "review_model_id", "review_effort", "catalog_initialized"]);
+            expect(inventory?.codes).toEqual([["agy"], ["claude"], ["codex"]]);
+            expect(inventory?.project).toEqual(["base_branch", "branch_naming_mode", "branch_naming_pattern",
+                "protected_branches_json", "no_test_bootstrap", "careful_patterns"]);
         });
     });
 
@@ -246,7 +254,7 @@ esac`, {mode: 0o755});
     test("syntax and self-review errors precede probes, pulls and database creation", () => {
         return fixture(({run, state, calls}) => {
             for (const argv of [["model", "add", "agy", "m"], ["model", "remove", "agy", "m"],
-                ["review", "claude", "codex", "--effort", "high"], ["review", "agy", "claude", "--effort", "too high"], ["3"], ["update_check"], ["max_concurrency", "8"], ["review", "claude"], ["get", "base_branch"],
+                ["review", "claude", "codex", "--effort", "low"], ["review", "agy", "claude", "--effort", "too high"], ["3"], ["update_check"], ["max_concurrency", "8"], ["review", "claude"], ["get", "base_branch"],
                 ["set", "careful_patterns", "rule"], ["unknown"], ["show", "--bad"], ["show", "--agent"], ["show", "--agent", "x"], ["show", "a"],
                 ["show", "--agent", "agy", "--agent", "codex"], ["review", "agy", "agy"], ["review", "agy", "unknown"],
                 ["review", "claude", "codex", "--effort"], ["review", "claude", "--reset", "extra"], ["refresh", "x"], ["refresh", "all", "agy"],

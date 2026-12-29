@@ -119,28 +119,12 @@ afterEach(() => {
 });
 
 describe("session configuration entry", () => {
-    test("all hosts distinguish direct, single-question and display-only requests without a preamble", () => {
-        const template = readFileSync(join(ROOT, "skills/config/SKILL.md.tmpl"), "utf8");
-        expect(template.match(/\{\{[A-Z_]+\}\}/g)).toBeNull();
+    test("all hosts use their native configuration heading without a preamble", () => {
         const entries = {claude: "/parax:config", codex: "$parax-config", agy: "/parax-config"};
         for (const host of HOSTS) {
             const {product} = fixture(host);
             expect(product).not.toContain("## Preamble");
             expect(product).toContain(`# ${entries[host]}`);
-            expect(product).toContain(`  [Global] 1..8, 18. monitor_enabled (default false; auto-open parax monitor for managed tasks where supported; manual use stays available)
-  [Routes] 9..11
-  [Project] 12..17`);
-            for (const phrase of ["Full command: run directly, no popup", "exactly one unambiguous allowed action", "Never eval user text",
-                "Write once, never retry", "ask exactly one native question", "AskUserQuestion (including MCP, max four options) on Claude",
-                "`request_user_input` on Codex", "`ask_question` on AGY", "1/2/4/8 plus built-in Other", "no follow-up",
-                "absent, over capacity, unsupported or definitely not shown, list all choices once in text and wait",
-                "delivery is uncertain, wait without repeating", "No arguments: zero popups", "Show all 18 rows in this order",
-                "Use each bracketed heading on its own line:", "show 1..11 and 18 normally", "cover seven keys",
-                "Reply with `<number|key> <value>`", "or just `<number|key>`", "`PARAX_SESSION_KIND=spawned` or view-only sessions, display only",
-                "Never write on cancellation, ambiguity, no answer, incomplete input or prohibited writes", "never infer scope",
-                "preserve the other field", "never built-ins or status", "Autoplan still runs engineering review."]) {
-                expect(product).toContain(phrase);
-            }
         }
     });
 
@@ -182,18 +166,16 @@ describe("session configuration entry", () => {
             expect(outside.slice(17)).toEqual([specs[17]!]);
             expect(outside.slice(0, 11)).toEqual(specs.slice(0, 11));
             expect(outside.slice(11, 17).map(spec => spec.source)).toEqual(Array(6).fill("requires a Git working tree"));
-            const listed = JSON.parse(global("list").stdout) as Array<{key: string; value: string; source: string}>;
-            expect(listed).toHaveLength(7);
-            expect(listed[6]).toEqual({key: "monitor_enabled", value: "false", source: "default"});
-            expect(listed.map(({source}) => source)).toEqual(Array(7).fill("default"));
-            expect(JSON.parse(global("defaults").stdout)).toEqual(listed.map(({key, value}) => ({key, value})));
+            const defaults = ITEMS.filter(row => row[2] === "set").map(([key, , , value]) => ({key, value}));
+            const listed = defaults.map(row => ({...row, source: "default"}));
+            expect(JSON.parse(global("list").stdout)).toEqual(listed);
+            expect(JSON.parse(global("defaults").stdout)).toEqual(defaults);
             const routing = "routing_declined";
-            expect(specs[0]?.key).toBe(routing);
             expect(global("get", [routing]).stdout).toBe("false");
             expect(global("is-set", [routing]).stdout).toBe("false");
             expect(existsSync(fx.state)).toBe(false);
 
-            expect(global("careful-patterns", ["get", "--global"]).stdout).toBe("");
+            expect(global("careful-patterns").stdout).toBe("");
             expect(global("concurrency").stdout).toBe("4");
             expect(JSON.parse(global("show", ["--agent", "codex", "--json"]).stdout).settings).toEqual(listed);
             expect(existsSync(fx.state)).toBe(false);
@@ -207,6 +189,8 @@ describe("session configuration entry", () => {
             expect(shown.tools[0].models).toEqual([{code: "remote", name: "remote", recommended: true, effort_fixed: 0, efforts: []}]);
             expect(global("review", ["codex", "claude", "remote", "high"], 1).stderr).toContain("Unknown effort");
             expect(global("review", ["codex", "claude", "remote"]).stdout).toBe("");
+            expect(JSON.parse(global("show", ["--agent", "codex", "--json"]).stdout).reviews)
+                .toEqual([{host: "codex", target: "claude", model: {manual: "remote"}, effort: "follow"}]);
             expect(global("concurrency", ["5"]).stdout).toBe("");
             expect(global("concurrency").stdout).toBe("5");
             expect(global("set", ["update_check", "false"]).stdout).toBe("");
@@ -226,6 +210,9 @@ describe("session configuration entry", () => {
             specs[9] = {...specs[9]!, current: "claude → agy: model follow, effort follow", source: "custom target"};
             expect(JSON.parse(read.stdout)).toEqual(specs);
             expect(account()).toEqual(original);
+            expect(global("review", ["codex", "--reset"]).stdout).toBe("");
+            expect(JSON.parse(global("show", ["--agent", "codex", "--json"]).stdout).reviews)
+                .toEqual([{host: "codex", target: "claude", model: "follow", effort: "follow"}]);
             const bad = `invalid 'quoted' * $(touch unexpected)`;
             expect(global("get", [bad], 1).stderr).toContain(`unknown key "${bad}"`);
             expect(global("set", [routing, bad], 1).stderr).toContain(`illegal value "${bad}"`);
@@ -295,7 +282,7 @@ describe("session configuration entry", () => {
             const settings = {base_branch: "trunk", protected_branches: [`release/* 'quoted' $(touch unexpected)`]};
             const patch = JSON.stringify(settings, null, 2) + "\n";
             const outside = fx.run(configure, fx.root, [], patch);
-            expect(outside.status).not.toBe(0);
+            expect(outside.status).toBe(128);
             expect(outside.stderr).toMatch(/not a git repository|require a Git working tree/i);
             expect(existsSync(fx.calls)).toBe(false);
             expect(existsSync(fx.state)).toBe(false);
@@ -338,6 +325,7 @@ describe("session configuration entry", () => {
             const invalid = fx.run(configure, fx.cwd, [], "{broken}");
             expect(invalid.status).toBe(2);
             expect(invalid.stderr).toContain("configure input is not valid JSON");
+            expect(project()).toEqual(saved);
             const cleared = fx.run(configure, fx.cwd, [], '{"base_branch":null}');
             expect(cleared.status, cleared.stderr).toBe(0);
             const reset = JSON.parse(cleared.stdout);

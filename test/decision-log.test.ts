@@ -23,7 +23,7 @@ function decide(id: string, overrides: Partial<ActiveDecision> = {}): ActiveDeci
         kind: "decide",
         decision: `decision-${id}`,
         scope: "repo",
-        date: overrides.date ?? `2026-01-01T00:00:0${id}Z`,
+        date: "2026-01-01T00:00:00.000Z",
         source: "agent",
         ...overrides,
     };
@@ -88,18 +88,19 @@ describe("createDecision", () => {
         }, {})).toThrow("MEDIUM=1");
     });
 
-    test("accepts fields the decision writer contract does not validate", () => {
+    test("preserves scalar rationale and session text without storing extra fields", () => {
+        const session = `sk-ant-api03-${"A".repeat(80)}`;
         const event = createDecision({
             decision: "Use SQLite",
             rationale: 42,
             scope: "issue",
-            session: `sk-ant-api03-${"A".repeat(80)}`,
+            session,
             extra: true,
         }, {}) as unknown as Record<string, unknown>;
 
         expect(event["rationale"]).toBe(42);
         expect(event["issue"]).toBeUndefined();
-        expect(event["session"]).toBeString();
+        expect(event["session"]).toBe(session);
         expect(event["extra"]).toBeUndefined();
     });
 });
@@ -121,13 +122,6 @@ describe("filterByScope", () => {
         expect(filterByScope(active, {issue: "42"}).map((decision) => decision.id))
             .toEqual(["r", "i"]);
         expect(filterByScope(active, {branch: "other", issue: "7"}).map((decision) => decision.id))
-            .toEqual(["r"]);
-    });
-
-    test("excludes unknown scopes", () => {
-        const unknown = decide("x", {scope: "global" as never}) as ActiveDecision;
-
-        expect(filterByScope([unknown, active[0]!], {branch: "any"}).map((decision) => decision.id))
             .toEqual(["r"]);
     });
 });

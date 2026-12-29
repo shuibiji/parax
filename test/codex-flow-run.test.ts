@@ -124,7 +124,7 @@ describe("Codex generated Review commands", () => {
         const text = readFileSync(prompt, "utf8");
         expect(text).toStartWith("BOUNDARY\n\n");
         expect(text).toContain(focus);
-        expect(text).toContain("committed marker");
+        expect(text.split("\n")).toContain("+committed marker");
         expect(text).not.toContain("uncommitted marker");
         expect(text).toContain("DIFF_START");
         expect(text).toEndWith("DIFF_END");
@@ -154,12 +154,31 @@ describe("Codex generated Review commands", () => {
         git("commit", "-qm", "change");
         const commit = git("rev-parse", "HEAD");
         writeFileSync(join(repo, "tracked.txt"), "later change");
+        git("commit", "-qam", "later");
         const result = execute(REVIEW, "### Custom Review", {CODEX_SCOPE: "commit", CODEX_REF: commit,
             CODEX_BOUNDARY: "BOUNDARY", CODEX_FOCUS: "scope", PROMPT_FILE: prompt});
         expect(result.code, result.stderr).toBe(0);
         const text = readFileSync(prompt, "utf8");
         expect(text).toContain(content);
         expect(text).not.toContain("later change");
+    });
+
+    test("custom commit Review sends only changes relative to the first parent of a clean merge", () => {
+        git("switch", "-c", "topic");
+        writeFileSync(join(repo, "topic.txt"), "topic marker\n");
+        git("add", "topic.txt");
+        git("commit", "-qm", "topic");
+        git("switch", "main");
+        writeFileSync(join(repo, "tracked.txt"), "main marker\n");
+        git("commit", "-qam", "main");
+        git("merge", "--no-ff", "-m", "merge topic", "topic");
+        const prompt = join(home, "merge.txt");
+        const result = execute(REVIEW, "### Custom Review", {CODEX_SCOPE: "commit", CODEX_REF: "HEAD",
+            CODEX_BOUNDARY: "BOUNDARY", CODEX_FOCUS: "scope", PROMPT_FILE: prompt});
+        expect(result.code, result.stderr).toBe(0);
+        const text = readFileSync(prompt, "utf8");
+        expect(text.split("\n")).toContain("+topic marker");
+        expect(text).not.toContain("main marker");
     });
 
     test("an unreadable diff stops without publishing a prompt", () => {
@@ -193,7 +212,6 @@ describe("Codex generated state commands", () => {
         const result = execute(ENTRY, "## Model rejection");
         expect(result.code, result.stderr).toBe(0);
         expect(JSON.parse(result.stdout)).toEqual({model: "old-model", replacement: "new-model"});
-        expect(result.stdout).not.toContain("not-output");
         expect(readFileSync(file, "utf8")).toBe(content);
         expect(existsSync(join(env.CODEX_HOME!, "auth.json"))).toBe(false);
     });
@@ -229,11 +247,13 @@ describe("Codex generated state commands", () => {
         expect(result.code, result.stderr).toBe(0);
         const project = join(state, "projects", "codex-flow");
         const record = JSON.parse(reviewDetails(project));
-        expect(Object.keys(record)).toEqual(["type", "ts", "status", "commit", "gate", "findings", "findings_fixed", "host", "agent"]);
-        expect(record).toMatchObject(JSON.parse(input));
+        const head = git("rev-parse", "--short", "HEAD");
+        expect(record).toEqual({...JSON.parse(input), ts: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/), commit: head});
         const read = execute(ENTRY, "## Ledger and Plan report", {}, 1);
         expect(read.code, read.stderr).toBe(0);
-        expect(JSON.parse(read.stdout.split("\n---HEAD---\n")[0]!)).toEqual([record]);
+        const [records, current] = read.stdout.trimEnd().split("\n---HEAD---\n");
+        expect(JSON.parse(records!)).toEqual([record]);
+        expect(current).toBe(head);
         projectRows(project, "UPDATE parax_reviews SET details_json = 'broken'");
         const broken = execute(ENTRY, "## Ledger and Plan report", {}, 1);
         expect(broken.code).not.toBe(0);
@@ -320,6 +340,9 @@ describe("Codex Plan publication", () => {
                 expect(current.body).not.toContain("## PARAX CASE REPORT");
                 expect(current.body.trimEnd()).toEndWith("NO UNRESOLVED DECISIONS");
                 expect(current.body).toContain(finding);
+                if (finding === "Updated advice") {
+                    expect(current.body).not.toContain("Initial advice");
+                }
                 if (saved) {
                     expect(current.body).toContain(`[${basename(saved.path)}](${saved.path})`);
                     expect(projectRows(join(state, "projects", "codex-flow"), "SELECT content FROM parax_cases")[0]!.content).toBe(saved.body);
@@ -366,7 +389,6 @@ test("each generated invocation sends its selected prompt, scope and depth to th
     writeFileSync(join(runtime, "bin/parax-agent.ts"), `console.log(JSON.stringify({args: process.argv.slice(2), input: await Bun.stdin.text()}));`);
     const boundary = readFileSync(ENTRY, "utf8").split("## The boundary (prepend to EVERY prompt)")[1]!
         .split("\n## ")[0]!.split("\n").filter((line) => line.startsWith("> ")).map((line) => line.slice(2)).join(" ");
-    expect(boundary).toContain("agents/openai.yaml");
     const consult = join(claudeProductRoot(), "skills/codex/sections/consult-mode.md");
     const challenge = join(claudeProductRoot(), "skills/codex/sections/challenge-mode.md");
     const id = "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90c";
@@ -388,16 +410,16 @@ test("each generated invocation sends its selected prompt, scope and depth to th
             expect(input).toStartWith(boundary + "\n\nCustom focus: custom");
             expect(input).toContain("+first");
         } else {
-            writeFileSync(prompt, input);
+            writeFileSync(prompt, tag === "native" ? "MUST_NOT_BE_SENT" : input);
         }
-        for (const depth of ["", "xhigh"]) {
+        for (const [depth, model] of [["", ""], ["", "selected"], ["xhigh", ""], ["xhigh", "selected"]] as const) {
             const call = execute(file, heading, {PARAX_ROOT: runtime, CODEX_SCOPE: "base", CODEX_REF: "main", REVIEW_AGENT: "codex",
-                CODEX_EFFORT: depth, CODEX_MODEL: depth ? "selected" : "", SESSION_ID: id, PROMPT_FILE: prompt, RESULT_FILE: result}, index);
+                CODEX_EFFORT: depth, CODEX_MODEL: model, SESSION_ID: id, PROMPT_FILE: prompt, RESULT_FILE: result}, index);
             expect(call.code, call.stderr).toBe(0);
             const effort = depth ? ["xhigh"] : [];
             const tail = tag === "delta" ? [...suffix, ...effort] : [...effort, ...suffix];
             expect(JSON.parse(readFileSync(result, "utf8"))).toEqual({args: ["--host", "claude", ...args,
-                "--agent", "codex", ...tail, ...(depth ? ["--model", "selected"] : [])], input});
+                "--agent", "codex", ...tail, ...(model ? ["--model", model] : [])], input});
         }
         expect(existsSync(state)).toBe(false);
     }

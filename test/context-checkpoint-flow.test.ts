@@ -62,6 +62,8 @@ function input(overrides: Partial<ContextCheckpointInput> = {}): ContextCheckpoi
  */
 function environment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     return {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: stateRoot,
+        GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined,
+        GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null",
         PARAX_PROJECT_SLUG: SLUG, SLUG: undefined, FIXTURE_TIME: INSTANT, FIXTURE_FAULT: undefined, ...overrides};
 }
 
@@ -204,10 +206,6 @@ describe("Context Save entry", () => {
             expect(positions.every((position) => position > 0)).toBe(true);
             expect(positions).toEqual([...positions].sort((a, b) => a - b));
             expect(output).toContain("## Context Recovery (soft directive)");
-            expect(output).toContain("Reject nonzero exits, invalid JSON, missing or");
-            expect(output).toContain("contradictory fields and paths for another project");
-            expect(output).toContain("Only when a title genuinely cannot be inferred");
-            expect(output).toContain("including when no readable rows exist");
             expect(output).not.toContain("source_skill");
         }
         expect(claude).toContain("/parax:context-restore");
@@ -308,7 +306,6 @@ describe("Context Save entry", () => {
     });
 
     test("prepares private input and cleans it after real publication through a spaced installation path", () => {
-        expect(script("### Step 4 — Prepare private input")).toContain('parax-context-save.XXXXXX")');
         const prepared = execute("### Step 4 — Prepare private input");
         expect(prepared.status, prepared.stderr).toBe(0);
         const path = prepared.stdout.replace("CONTEXT_INPUT=", "");
@@ -320,14 +317,20 @@ describe("Context Save entry", () => {
         symlinkSync(ROOT, runtime, process.platform === "win32" ? "junction" : "dir");
         const result = execute("### Step 5 — Publish and report", {PARAX_ROOT: runtime, CONTEXT_INPUT: path});
         expect(result.status, result.stderr).toBe(0);
-        expect(JSON.parse(result.stdout)).toMatchObject({changed: true, checkpoint: input()});
+        const saved: SaveResult = JSON.parse(result.stdout);
+        expect(saved).toMatchObject({changed: true, checkpoint: input()});
+        expect(dirname(saved.path)).toBe(checkpointDir());
+        expect(basename(saved.path)).toMatch(/^\d{8}-\d{6}-authentication-refactor\.md$/);
+        const read = run(["read", saved.path]);
+        expect(read.status, read.stderr).toBe(0);
+        expect(JSON.parse(read.stdout)).toEqual({path: saved.path, checkpoint: saved.checkpoint});
         expect(existsSync(path)).toBe(false);
     });
 
     test("keeps publication failure separate from temporary cleanup", () => {
         const path = inputFile({invalid: true});
         const result = execute("### Step 5 — Publish and report", {CONTEXT_INPUT: path});
-        expect(result.status).not.toBe(0);
+        expect(result.status).toBe(2);
         expect(result.stdout).toBe("");
         expect(existsSync(path)).toBe(false);
         const bin = join(home, "bin");
@@ -346,9 +349,12 @@ describe("Context Save entry", () => {
         mkdirSync(bin);
         writeFileSync(join(bin, "ps"), "#!/bin/sh\nprintf 'Fixture process start\\n'\n", {mode: 0o700});
         writeFileSync(join(bin, "date"), "#!/bin/sh\ncase \"$1\" in\n-d|-j) printf '100\\n' ;;\n*) printf '%s\\n' \"$FIXTURE_NOW\" ;;\nesac\n", {mode: 0o700});
-        const env = {PATH: `${bin}${delimiter}${process.env.PATH}`, FIXTURE_NOW: "160"};
-        expect(execute("### Step 3 — Try to determine session duration", env).stdout).toContain("SESSION_DURATION_S=60");
-        expect(execute("### Step 3 — Try to determine session duration", {...env, FIXTURE_NOW: "99"}).stdout).toContain("SESSION_DURATION_S=unknown");
+        const env = {PATH: `${bin}${delimiter}${process.env.PATH}`};
+        for (const [now, duration] of [["160", "60"], ["99", "unknown"]]) {
+            const result = execute("### Step 3 — Try to determine session duration", {...env, FIXTURE_NOW: now});
+            expect(result.status, result.stderr).toBe(0);
+            expect(result.stdout.split("\n").at(-1)).toBe(`SESSION_DURATION_S=${duration}`);
+        }
     });
 
     test("reports unknown duration when process start is unavailable", () => {
@@ -356,7 +362,8 @@ describe("Context Save entry", () => {
         mkdirSync(bin);
         writeFileSync(join(bin, "ps"), "#!/bin/sh\nexit 1\n", {mode: 0o700});
         const result = execute("### Step 3 — Try to determine session duration", {PATH: `${bin}${delimiter}${process.env.PATH}`});
-        expect(result.stdout).toContain("SESSION_DURATION_S=unknown");
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout.split("\n").at(-1)).toBe("SESSION_DURATION_S=unknown");
     });
 });
 
@@ -380,7 +387,7 @@ describe("Context checkpoint writer", () => {
         const result = save(input(), {FIXTURE_TIME: undefined});
         expect(Date.parse(result.checkpoint.timestamp)).toBeGreaterThanOrEqual(before);
         expect(Date.parse(result.checkpoint.timestamp)).toBeLessThanOrEqual(Date.now());
-        expect(result.path).toMatch(/\/\d{8}-\d{6}-authentication-refactor\.md$/);
+        expect(basename(result.path)).toMatch(/^\d{8}-\d{6}-authentication-refactor\.md$/);
     });
 
     test.each([
@@ -392,7 +399,6 @@ describe("Context checkpoint writer", () => {
         const result = save(input({title}));
         expect(basename(result.path)).toBe(`20260812-120000-${slug}.md`);
         expect(result.checkpoint.title).toBe(title);
-        expect(existsSync(join(workdir, "injected"))).toBe(false);
     });
 
     test("appends identical and different saves in the same second without changing earlier rows", () => {
@@ -421,31 +427,42 @@ describe("Context checkpoint writer", () => {
     });
 
     test("serializes concurrent saves into distinct complete records", async () => {
-        /**
-         * 启动独立的存档进程
-         */
-        const start = () => Bun.spawn([process.execPath, "--preload", preload, CLI, "save", inputFile(input())], {
+        const inputs = [input({summary: "First save"}), input({summary: "Second save"})];
+        const children = inputs.map(body => Bun.spawn([process.execPath, "--preload", preload, CLI, "save", inputFile(body)], {
             cwd: workdir, env: environment(), stdin: "ignore", stdout: "pipe", stderr: "pipe",
-        });
-        const children = [start(), start()];
+        }));
         const results = await Promise.all(children.map(async (child) => ({status: await child.exited, stdout: await new Response(child.stdout).text(), stderr: await new Response(child.stderr).text()})));
         expect(results.map((result) => result.status), results.map((result) => result.stderr).join("\n")).toEqual([0, 0]);
-        const paths = results.map((result) => (JSON.parse(result.stdout) as SaveResult).path);
-        expect(new Set(paths).size).toBe(2);
+        const receipts = results.map(result => JSON.parse(result.stdout) as SaveResult);
+        expect(new Set(receipts.map(saved => saved.path)).size).toBe(2);
         expect(JSON.parse(run(["list"]).stdout).checkpoints).toHaveLength(2);
-        expect(run(["read", paths[0]!]).status).toBe(0);
-        expect(run(["read", paths[1]!]).status).toBe(0);
+        for (const [index, saved] of receipts.entries()) {
+            expect(saved.checkpoint).toEqual({...inputs[index]!, status: "in-progress", timestamp: INSTANT});
+            const read = run(["read", saved.path]);
+            expect(read.status, read.stderr).toBe(0);
+            expect(JSON.parse(read.stdout)).toEqual({path: saved.path, checkpoint: saved.checkpoint});
+        }
     });
 
     test("rejects invalid input bytes types and sizes without publishing", () => {
         const path = join(home, "bad.json");
-        for (const content of ["{}\n", `﻿${JSON.stringify(input())}\n`, "{bad}\n", Buffer.from([0xff, 0x0a]), "x".repeat(262145)]) {
+        const json = JSON.stringify(input());
+        const invalid = Buffer.from(json);
+        invalid[invalid.indexOf("Authentication")] = 0xff;
+        for (const [content, error] of [
+            ["{}\n", "Context checkpoint input is missing required field: title"],
+            [`\uFEFF${json}\n`, "JSON Parse error:"],
+            ["{bad}\n", "JSON Parse error:"],
+            [invalid, `Context checkpoint input is not valid UTF-8: ${path}`],
+            [json.padEnd(262145), "Context checkpoint input exceeds the 256 KiB limit"],
+        ] as const) {
             writeFileSync(path, content);
             const result = run(["save", path]);
-            expect(result.status).not.toBe(0);
+            expect(result.status).toBe(2);
             expect(result.stdout).toBe("");
+            expect(result.stderr).toStartWith(error);
         }
-        expect(run(["save", home]).status).not.toBe(0);
+        expect(run(["save", home])).toEqual({status: 2, stdout: "", stderr: `Context checkpoint input is not a regular file: ${home}`});
         expect(existsSync(stateRoot)).toBe(false);
     });
 
@@ -595,16 +612,15 @@ describe("Context checkpoint list and read", () => {
         const saved = save();
         const outside = join(home, basename(saved.path));
         for (const path of [outside, `${checkpointDir()}${sep}..${sep}${SLUG}${sep}${basename(saved.path)}`]) {
-            expect(run(["read", path]).status).not.toBe(0);
+            expect(run(["read", path])).toEqual({status: 2, stdout: "",
+                stderr: `Context checkpoint path is outside the current project directory: ${path}`});
         }
-        expect(run(["read", saved.path], undefined, {PARAX_PROJECT_SLUG: "other"}).status).not.toBe(0);
+        expect(run(["read", saved.path], undefined, {PARAX_PROJECT_SLUG: "other"})).toEqual({status: 2, stdout: "",
+            stderr: `Context checkpoint path is outside the current project directory: ${saved.path}`});
         withParaxDb(stateRoot, (db) => db.run("UPDATE parax_context_checkpoints SET content = 'invalid'"));
-        let result = run(["read", saved.path]);
-        expect(result.status).not.toBe(0);
-        expect(result.stdout).toBe("");
+        expect(run(["read", saved.path])).toEqual({status: 2, stdout: "",
+            stderr: "Context checkpoint must use LF without NUL and exactly one final newline"});
         withParaxDb(stateRoot, (db) => db.run("DELETE FROM parax_context_checkpoints"));
-        result = run(["read", saved.path]);
-        expect(result.status).not.toBe(0);
-        expect(result.stdout).toBe("");
+        expect(run(["read", saved.path])).toEqual({status: 2, stdout: "", stderr: `Context checkpoint not found: ${saved.path}`});
     });
 });

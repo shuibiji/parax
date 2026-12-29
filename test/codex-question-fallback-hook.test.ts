@@ -45,7 +45,7 @@ test.each(["recovery", "question-fallback"])("%s ignores only empty or malformed
 
 test("accepts a complete answer and stays silent on interruption and unrelated tools", () => {
     expect(run({...event, tool_response: JSON.stringify(answer)})).toBe("");
-    expect(run({hook_event_name: "Interrupt"})).toBe("");
+    expect(run({...event, hook_event_name: "Interrupt"})).toBe("");
     expect(run({...event, tool_name: "Bash"})).toBe("");
 });
 
@@ -69,5 +69,5 @@ test("detects omitted question IDs and respects spawned session boundaries", () 
     const output = JSON.parse(run({...event, tool_input, tool_response: JSON.stringify(answer)}, "spawned"));
     expect(output.hookSpecificOutput.additionalContext).toContain("SESSION_KIND=spawned. Do not ask in chat.");
     const complete = {answers: {...answer.answers, second: {answers: ["Red"]}}};
-    expect(run({...event, tool_input, tool_response: JSON.stringify(complete)})).toBe("");
+    expect(run({...event, tool_input, tool_response: JSON.stringify(complete)}, "spawned")).toBe("");
 });

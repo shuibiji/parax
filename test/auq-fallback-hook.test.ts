@@ -195,7 +195,7 @@ mock.module("node:os", () => ({...os, homedir: () => process.env.USERPROFILE}));
     });
 });
 
-test("Codex needs an answer to every question", () => {
+test("Codex detects empty answers among the returned questions", () => {
     const answered = {answers: ["Option A"]};
     expect(isEmptyCodexAnswerResponse({answers: {first: answered}})).toBe(false);
     expect(isEmptyCodexAnswerResponse({answers: {first: answered, second: {answers: []}}})).toBe(true);

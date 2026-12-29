@@ -78,6 +78,7 @@ afterEach(() => {
  * @param exit 预期退出码
  */
 function call(args: string[], exit = 0) {
+    rmSync(join(repo, "argv"), {force: true});
     const result = Bun.spawnSync([process.execPath, join(bin, "parax-agent.ts"), ...args],
         {cwd: repo, env, stdin: Buffer.from("question")});
     expect(result.exitCode, result.stderr.toString() + result.stdout.toString()).toBe(exit);
@@ -361,7 +362,6 @@ test("an explicit Codex target inherits only matching overrides and probes the e
     }));
     call(review);
     expectOverrides("codex", "codex-model", "ultra");
-    rmSync(join(repo, "argv"));
     const args = ["preflight", "--host", "claude"];
     expect(call(args)).toMatchObject({agent: "codex", model: "codex-model", effort: "ultra"});
     expect(existsSync(join(repo, "argv"))).toBe(false);

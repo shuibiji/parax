@@ -108,7 +108,7 @@ describe("user config storage", () => {
         expect(run(["careful-patterns", "get", "--global"]).stdout).toBe(rules);
         expect(run(["careful-patterns", "get", "--project"]).stdout).toBe("local");
         expect(run(["careful-patterns", "clear", "--project"]).exitCode).toBe(0);
-        expect(run(["careful-patterns", "get", "--project"]).stdout).toBe("");
+        expect(run(["careful-patterns", "get", "--project"])).toEqual({exitCode: 0, stdout: "", stderr: ""});
         expect(stored()).toMatchObject({careful_patterns: rules, update_check: 0});
         expect(run(["careful-patterns", "clear", "--global"]).exitCode).toBe(0);
         expect(stored()).toMatchObject({careful_patterns: "", update_check: 0, explicit_keys_json: '["update_check"]'});
@@ -156,6 +156,13 @@ describe("user config storage", () => {
         expect(result.exitCode).toBe(1);
         expect(result.stderr.toString()).toContain("file is not a database");
         expect(readFileSync(path, "utf8")).toBe("broken");
+    });
+
+    test.each([["codex_reviews", "disabled"], ["claude_api_recovery", "false"]] as const)("rejects %s without creating a database", (key, value) => {
+        const result = run(["set", key, value]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain(`unknown key "${key}"`);
+        expect(existsSync(state)).toBe(false);
     });
 
     test("rejects keys outside the CLI set even when they name a real column", () => {

@@ -9,15 +9,6 @@ const ROOT = join(import.meta.dir, "..");
 const WORKFLOWS = ["implement", "review", "ship"] as const;
 
 /**
- * 读取工作流模板
- * @param skill Skill 名称
- * @returns 模板正文
- */
-function template(skill: typeof WORKFLOWS[number]): string {
-    return readFileSync(join(ROOT, "skills", skill, "SKILL.md.tmpl"), "utf8");
-}
-
-/**
  * 读取工作流生成产物
  * @param skill Skill 名称
  * @returns 生成正文
@@ -31,8 +22,8 @@ describe("shared branch guard wiring", () => {
         + "Never query or patch `~/.parax/parax.db` directly or recover partial settings with shell text tools.";
 
     test("Implement keeps the selected requirement before branch preflight and production writes", () => {
-        const text = template("implement");
-        const selection = text.indexOf("{{PLAN_SELECTION_POLICY");
+        const text = generated("implement");
+        const selection = text.indexOf("# PARAX_PLAN_DEFAULT_SELECTION_BEGIN");
         const policy = text.indexOf('parax-branch-guard.ts" status');
         expect(selection).toBeGreaterThan(-1);
         expect(policy).toBeGreaterThan(selection);
@@ -45,16 +36,16 @@ describe("shared branch guard wiring", () => {
     });
 
     test("Review checks branch policy before plan selection", () => {
-        const text = template("review");
+        const text = generated("review");
         const policy = text.indexOf('parax-branch-guard.ts" status');
         expect(policy).toBeGreaterThan(-1);
-        expect(text.indexOf("{{PLAN_SELECTION_POLICY")).toBeGreaterThan(policy);
+        expect(text.indexOf("# PARAX_PLAN_DEFAULT_SELECTION_BEGIN")).toBeGreaterThan(policy);
         expect(text).toContain("Use exit 0 and the closed JSON; exit 3 or `base: null` means no known base");
         expect(text).toContain("On an unknown base, detached HEAD or malformed policy, report the diagnostic and stop before review");
     });
 
     test("Ship stops when the default branch is unknown", () => {
-        const normalized = template("ship").replace(/\s+/g, " ");
+        const normalized = generated("ship").replace(/\s+/g, " ");
         expect(normalized).toContain("Exit 3 or `base: null` → STOP");
         expect(normalized).toContain("Use the JSON only after exit 0, or after exit 3 with the command's closed status JSON");
         expect(normalized).toContain("Any other non-zero exit: STOP and report the actual settings or Git diagnostic.");
@@ -67,7 +58,7 @@ describe("shared branch guard wiring", () => {
 
 describe("Implement protected branch decision", () => {
     test("uses ask without a suggestion and smart with project inference", () => {
-        const text = template("implement");
+        const text = generated("implement");
         expect(text).toContain("`ask` → do not generate or imply a suggestion");
         expect(text).toContain("`smart` → classify the work");
         expect(text).toContain("A) Create that exact branch (recommended)");
@@ -81,7 +72,7 @@ describe("Implement protected branch decision", () => {
 
 describe("Review protected branch worktree", () => {
     test("reviews dirty protected branches but stops on an empty diff", () => {
-        const text = template("review");
+        const text = generated("review");
         expect(text).toContain("Both protected and feature branches can have work");
         expect(text).toContain("Only `none / none / complete` means nothing to review: finish without checklists, outside review or a review row");
         expect(text).toContain("Do not create a branch or worktree, commit, push");
@@ -90,8 +81,8 @@ describe("Review protected branch worktree", () => {
 
 describe("Ship protected branch boundary", () => {
     test("requires a validated non-protected branch and blocks unknown remotes", () => {
-        const source = template("ship");
-        const text = source.slice(source.indexOf("## Step 1: Pre-flight"), source.indexOf("{{BASE_BRANCH_DETECT}}"));
+        const source = generated("ship");
+        const text = source.slice(source.indexOf("## Step 1: Pre-flight"), source.indexOf("### Detect platform and base branch"));
         expect(text).toContain("`ask` → do not generate or imply a suggestion");
         expect(text).toContain("`smart` → classify the work");
         const suggest = text.indexOf("parax-branch-guard.ts suggest");
@@ -114,16 +105,16 @@ describe("Ship protected branch boundary", () => {
     });
 
     test("Ship freezes the Plan before branch admission and resolves the delivery base once before comparison", () => {
-        const text = template("ship");
-        const detector = "{{BASE_BRANCH_DETECT}}";
+        const text = generated("ship");
+        const detector = 'bun "${PARAX_ROOT}/bin/parax-base-branch.ts" --fallback-base "$SHIP_POLICY_BASE"';
         expect(text.split(detector)).toHaveLength(2);
         const switched = "On the admitted branch, after any approved switch succeeds:";
         const lastSwitch = Math.max(text.indexOf("git switch <name>"), text.indexOf("git switch -c <name>"));
         expect(text.indexOf(switched)).toBeGreaterThan(lastSwitch);
         const stages = [
-            "`PLAN_BASE=none`", "{{SECTION_INDEX:ship}}", "## Step 1: Pre-flight", 'parax-branch-guard.ts" status',
+            "`PLAN_BASE=none`", "## Section index", "## Step 1: Pre-flight", 'parax-branch-guard.ts" status',
             `SHIP_POLICY_BASE=$(jq -r '.base' <<<"$BRANCH_STATUS")`, switched, detector, "`git status -uall`",
-            "git diff <comparison-ref>...HEAD", "git log <comparison-ref>..HEAD", "{{REVIEW_DASHBOARD}}", "git fetch origin <base>",
+            "git diff <comparison-ref>...HEAD", "git log <comparison-ref>..HEAD", "## Review Status", "git fetch origin <base>",
         ];
         let previous = -1;
         for (const stage of stages) {
@@ -131,36 +122,18 @@ describe("Ship protected branch boundary", () => {
             expect(position).toBeGreaterThan(previous);
             previous = position;
         }
-        const comparison = text.slice(text.indexOf("`git status -uall`"), text.indexOf("{{REVIEW_DASHBOARD}}"));
+        const comparison = text.slice(text.indexOf("`git status -uall`"), text.indexOf("## Review Status"));
         expect(comparison).toContain("Use `refs/heads/<base>` as `<comparison-ref>` when the local branch exists, otherwise use `refs/remotes/origin/<base>`.");
         expect(comparison).toContain("If neither ref is available, report the Git error without fetching ahead of Step 3.");
     });
 
     test("rechecks protection immediately before push", () => {
-        const text = template("ship");
+        const text = generated("ship");
         const guard = text.indexOf("**Hard branch guard:**");
         const push = text.indexOf("git push -u origin <branch-name>");
         expect(guard).toBeGreaterThan(-1);
-        expect(push).toBeGreaterThan(-1);
         expect(guard).toBeLessThan(push);
         expect(text.slice(guard, push)).toContain("exits 3 or reports `base: null`, STOP");
         expect(text.slice(guard, push)).toContain("`protected: true`, STOP");
     });
-});
-
-describe("generated workflow parity", () => {
-    for (const skill of WORKFLOWS) {
-        test(`${skill} generated output carries the branch guard command`, () => {
-            expect(generated(skill)).toMatch(/parax-branch-guard\.ts"? status/);
-        });
-    }
-
-    for (const skill of ["implement", "ship"] as const) {
-        test(`${skill} generated output carries ask smart and unknown-remote handling`, () => {
-            const text = generated(skill);
-            expect(text).toContain("`ask` → do not generate or imply a suggestion");
-            expect(text).toContain("`smart` → classify the work");
-            expect(text).toContain("Exit 3 or `remote: \"unknown\"`");
-        });
-    }
 });

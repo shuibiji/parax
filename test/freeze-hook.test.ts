@@ -214,7 +214,7 @@ describe("Claude freeze hook wrapper", () => {
         }
     });
 
-    test("rejects state symlinks without reading their target", () => {
+    test("rejects a symlink to a valid boundary file", () => {
         mkdirSync(join(marker(), ".."), {recursive: true});
         const foreign = join(home, "foreign");
         writeFileSync(foreign, `${boundary}/\n`);
@@ -253,7 +253,7 @@ describe("Claude freeze hook wrapper", () => {
         }
     });
 
-    test("rejects invalid JSON and unknown event shapes before reading state", () => {
+    test("rejects invalid JSON and unknown event shapes", () => {
         for (const input of ["", "bad-json", null, [], 42, {}, {hook_event_name: 42},
             {hook_event_name: "PreToolUse", tool_name: []},
             {...editInput("file"), tool_input: []}]) {

@@ -240,9 +240,7 @@ afterEach(() => {
 
 describe("Claude recovery Hook wiring", () => {
     test("registers one global handler for every recovery lifecycle event", () => {
-        const config = JSON.parse(readFileSync(HOOKS_CONFIG, "utf8")) as {
-            hooks: Record<string, Array<{hooks: Array<{command: string; timeout?: number}>}>>;
-        };
+        const config = JSON.parse(readFileSync(HOOKS_CONFIG, "utf8"));
         for (const event of [
             "UserPromptExpansion",
             "UserPromptSubmit",
@@ -250,12 +248,9 @@ describe("Claude recovery Hook wiring", () => {
             "StopFailure",
             "SessionEnd",
         ]) {
-            const commands = config.hooks[event]
-                ?.flatMap((entry) => entry.hooks.map((hook) => hook.command))
-                .filter((command) => command.endsWith("/hooks/claude/recovery-hook"));
-            expect(commands, event).toEqual([
-                '"${PARAX_ROOT}"/hooks/claude/recovery-hook',
-            ]);
+            expect(config.hooks[event], event).toEqual([{
+                hooks: [{type: "command", command: '"${PARAX_ROOT}"/hooks/claude/recovery-hook', timeout: 5}],
+            }]);
         }
     });
 
@@ -275,11 +270,14 @@ describe("Claude recovery Hook wiring", () => {
     });
 
     test("fails open on empty malformed and unrelated inputs", () => {
-        for (const input of ["", "not-json", JSON.stringify({hook_event_name: "PostToolUse"})]) {
+        arm();
+        const before = state();
+        for (const input of ["", "not-json", payload({hook_event_name: "PostToolUse"})]) {
             const result = runHook(input);
             expect(result.status, result.stderr).toBe(0);
             expect(result.stdout).toBe("");
         }
+        expect(state()).toEqual(before);
     });
 });
 
@@ -289,15 +287,18 @@ describe("Claude recovery Skill lifetime", () => {
         expect(state()).toMatchObject({skill: "implement", status: "active", failures: 0});
 
         const foreign = "33333333-3333-4333-8333-333333333333";
-        runHook(payload({
-            session_id: foreign,
-            hook_event_name: "UserPromptExpansion",
-            expansion_type: "slash_command",
-            command_name: "other:implement",
-            command_source: "plugin",
-            prompt: "/other:implement",
-        }));
-        expect(readClaudeRecoverySession(foreign, env)).toBeNull();
+        for (const [name, source] of [["other:implement", "plugin"], ["parax:implement", "project"]]) {
+            const result = runHook(payload({
+                session_id: foreign,
+                hook_event_name: "UserPromptExpansion",
+                expansion_type: "slash_command",
+                command_name: name,
+                command_source: source,
+                prompt: `/${name}`,
+            }));
+            expect(result.status, result.stderr).toBe(0);
+            expect(existsSync(recoveryPaths(env, foreign).sessionFile!)).toBe(false);
+        }
     });
 
     test("defaults on without a config and fails closed for malformed config", () => {
@@ -311,20 +312,20 @@ describe("Claude recovery Skill lifetime", () => {
 
         writeFileSync(join(home, ".parax", "parax.db"), "{broken\n");
         arm();
-        expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
+        expect(existsSync(recoveryPaths(env, SESSION_ID).sessionFile!)).toBe(false);
     });
 
     test("does not write session state while recovery is disabled", () => {
         writeConfig(false);
         arm();
-        expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
+        expect(existsSync(recoveryPaths(env, SESSION_ID).sessionFile!)).toBe(false);
     });
 
     test("clears completed and unclassified normal stops", () => {
-        for (const message of ["**DONE**\nAll requested work passed.", "Ordinary response without a workflow status"] ) {
+        for (const message of ["**DONE**\nAll requested work passed.", "Ordinary response without a workflow status"]) {
             arm();
             runHook(payload({hook_event_name: "Stop", last_assistant_message: message}));
-            expect(readClaudeRecoverySession(SESSION_ID, env), message).toBeNull();
+            expect(existsSync(recoveryPaths(env, SESSION_ID).sessionFile!), message).toBe(false);
         }
     });
 
@@ -354,7 +355,7 @@ describe("Claude recovery Skill lifetime", () => {
         const other = "44444444-4444-4444-8444-444444444444";
         arm(other);
         runHook(payload({hook_event_name: "SessionEnd"}));
-        expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
+        expect(existsSync(recoveryPaths(env, SESSION_ID).sessionFile!)).toBe(false);
         expect(readClaudeRecoverySession(other, env)).not.toBeNull();
     });
 
@@ -375,7 +376,7 @@ describe("Claude recovery Skill lifetime", () => {
         }));
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).toBe("");
-        expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
+        expect(existsSync(recoveryPaths(env, SESSION_ID).sessionFile!)).toBe(false);
         expect(calls()).toEqual([]);
     });
 
@@ -444,6 +445,7 @@ describe("Claude recovery Skill lifetime", () => {
         expect(state()).toMatchObject({skill: "implement", status: "resuming"});
         await waitFor(() => state().status === "resumed", "completed recovery worker");
     });
+
     test.each(["parax.db", "parax.db-wal"])("disabling recovery through %s stops a waiting worker", async (file) => {
         const dbPath = join(env.PARAX_STATE_ROOT!, "parax.db");
         const reader = file === "parax.db-wal" ? new Database(dbPath, {readonly: true}) : null;
@@ -468,7 +470,7 @@ describe("Claude recovery Skill lifetime", () => {
                 renameSync(join(replacement, "parax.db"), dbPath);
             }
             await Bun.sleep(500);
-            expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
+            expect(existsSync(recoveryPaths(env, SESSION_ID).sessionFile!)).toBe(false);
             await Bun.sleep(2_100);
             expect(calls()).toEqual([]);
         } finally {
@@ -492,7 +494,7 @@ describe("Claude recovery Skill lifetime", () => {
         const lock = recoveryPaths(env, SESSION_ID).lockFile!;
         await waitFor(() => !existsSync(lock), "disabled worker exit");
         expect(calls()).toHaveLength(1);
-        expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
+        expect(existsSync(recoveryPaths(env, SESSION_ID).sessionFile!)).toBe(false);
     });
 
     test("turning recovery off stops recovered Claude before allowing a prompt", async () => {
@@ -515,7 +517,7 @@ describe("Claude recovery Skill lifetime", () => {
 
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).toBe("");
-        expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
+        expect(existsSync(recoveryPaths(env, SESSION_ID).sessionFile!)).toBe(false);
         expect(isProcessAlive(pid)).toBe(false);
     });
 });
@@ -549,7 +551,7 @@ describe("Claude recovery failure handling", () => {
                 error,
                 error_details: "temporary provider failure",
                 last_assistant_message: "API Error",
-            }));
+            }), {CLAUDECODE: "1"});
             expect(result.status, result.stderr).toBe(0);
         }
         await waitFor(() => calls().length === 3, "three recovery calls");
@@ -564,6 +566,7 @@ describe("Claude recovery failure handling", () => {
             expect(argv[argv.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
             expect(argv).toContain("--print");
             expect(argv).toContain("--output-format");
+            expect(argv[argv.indexOf("--output-format") + 1]).toBe("json");
             expect(call.cwd).toBe(project);
             expect(call.claudeCode).toBeNull();
             expect(typeof call.workerToken).toBe("string");
@@ -632,7 +635,7 @@ describe("Claude recovery failure handling", () => {
             expect(isProcessAlive(descendant)).toBe(true);
             if (action === "cancel") {
                 expect(cancelClaudeRecovery(SESSION_ID, env)).toEqual({cancelled: true, reason: "worker stopped"});
-                expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
+                expect(existsSync(recoveryPaths(env, SESSION_ID).sessionFile!)).toBe(false);
             } else {
                 await waitFor(() => !existsSync(paths.lockFile!), "worker lock release");
                 expect(state()).toMatchObject({status: "failed", worker: null});
@@ -727,7 +730,7 @@ describe("Claude recovery failure handling", () => {
                 hook_event_name: "StopFailure",
                 error: "server_error",
             }));
-            expect(state(sessionId).status).toBe("failed");
+            expect(state(sessionId)).toMatchObject({status: "failed", lastError: "unsafe_permission_mode"});
         }
 
         const remote = "77777777-7777-4777-8777-777777777773";
@@ -737,14 +740,16 @@ describe("Claude recovery failure handling", () => {
             hook_event_name: "StopFailure",
             error: "server_error",
         }), {CLAUDE_CODE_REMOTE: "true"});
-        expect(state(remote).status).toBe("failed");
+        expect(state(remote)).toMatchObject({status: "failed", lastError: "remote_session"});
 
+        const missing = "77777777-7777-4777-8777-777777777774";
         runHook(payload({
-            session_id: "77777777-7777-4777-8777-777777777774",
+            session_id: missing,
             hook_event_name: "StopFailure",
             error: "server_error",
         }));
         await Bun.sleep(100);
+        expect(existsSync(recoveryPaths(env, missing).sessionFile!)).toBe(false);
         expect(calls()).toEqual([]);
     });
 
@@ -754,8 +759,8 @@ describe("Claude recovery failure handling", () => {
         runHook(failure, {PARAX_FAKE_CLAUDE_DELAY_MS: "400"});
         runHook(failure, {PARAX_FAKE_CLAUDE_DELAY_MS: "400"});
 
-        await waitFor(() => calls().length >= 1, "first recovery call");
-        await Bun.sleep(600);
+        const lock = recoveryPaths(env, SESSION_ID).lockFile!;
+        await waitFor(() => state().status === "resumed" && !existsSync(lock), "recovery completion and lock release");
         expect(calls()).toHaveLength(1);
     });
 
@@ -793,6 +798,9 @@ describe("Claude recovery failure handling", () => {
         await waitFor(() => calls().length === 2, "second recovery attempt");
         await waitFor(() => state().status === "resumed", "recovered retry chain");
         expect(state()).toMatchObject({failures: 2, lastError: "server_error", worker: null});
+        const [first, second] = calls();
+        expect(first!.workerToken).toMatch(/\S/);
+        expect(second!.workerToken).toBe(first!.workerToken);
     });
 
     test("stops scheduling after three failed recovery catches", async () => {

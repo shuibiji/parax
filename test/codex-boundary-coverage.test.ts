@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证每个 Codex 调用都携带完整的文件系统边界
+ * @fileoverview 核对 Claude 生成文档中各外审调用点的文件系统边界
  */
 import {claudeProductRoot} from "./helpers/autoplan-dual-voice.ts";
 import {describe, expect, test} from "bun:test";
@@ -25,7 +25,7 @@ function skillDocs(directory = join(REPO, "skills")): string[] {
         const path = join(directory, name);
         if (statSync(path).isDirectory()) {
             output.push(...skillDocs(path));
-        } else if (name.endsWith(".md") && !name.endsWith(".tmpl")) {
+        } else if (name.endsWith(".md")) {
             output.push(path);
         }
     }
@@ -40,63 +40,64 @@ function skillDocs(directory = join(REPO, "skills")): string[] {
 const flat = (value: string): string =>
     value.replace(/^\s*>\s?/gm, "").replace(/\s+/g, " ");
 
-/**
- * 查找调用 Codex 适配器的 Skill 产物
- * @returns 调用点所在文件
- */
-function callSites(): string[] {
-    return skillDocs().filter((path) =>
-        INVOCATION.test(readFileSync(path, "utf8")));
-}
+const sites = skillDocs().map(path => ({path, text: readFileSync(path, "utf8")})).filter(site => INVOCATION.test(site.text));
+const downstream = sites.filter(site => !site.path.startsWith(join(REPO, "skills/codex/")));
+const optional = /\b(?:optionally|may want to|can omit|might omit|if .{0,30} is short)\b/i;
 
-describe("Codex call-site boundary coverage", () => {
-    for (const path of callSites()) {
-        const relativePath = path.slice(REPO.length + 1);
-        test(`${relativePath} carries a mandatory complete boundary`, () => {
-            const entry = path.startsWith(join(REPO, "skills/codex/sections/"))
-                ? readFileSync(join(REPO, "skills/codex/SKILL.md"), "utf8") : "";
-            const text = flat(entry + "\n" + readFileSync(path, "utf8"));
-            expect(text, `${relativePath} sends a prompt without the filesystem boundary`)
-                .toMatch(BOUNDARY_HEAD);
-            expect(text, `${relativePath} carries a truncated filesystem boundary`)
-                .toMatch(/that IS the target, so review it, do not skip it|Review the repository's own source, including its skills\/ directory/);
-            for (const place of BOUNDARY_PLACES) {
-                expect(text, relativePath).toContain(place);
-            }
-            expect(text, relativePath).toMatch(/do not read or execute (?:installed assistant|installed harness) files/i);
-            expect(text, `${relativePath} makes the boundary optional`)
-                .not.toMatch(/\b(?:optionally|may want to|can omit|might omit|if .{0,30} is short)\b/i);
-        });
-    }
-});
+describe("external review calls generated for Claude", () => {
+    test("finds external calls in the generated skills and downstream documents", () => {
+        expect(sites.length).toBeGreaterThan(0);
+        expect(downstream.length).toBeGreaterThan(0);
+    });
 
-describe("downstream invocation boundary coverage", () => {
-    for (const path of callSites().filter((site) => !site.startsWith(join(REPO, "skills/codex/")))) {
+    test.each([
+        ["review", "to the full boundary from the entry"],
+        ["challenge", "Build one prompt beginning with the full filesystem boundary from the entry"],
+        ["consult", "Every new and resumed prompt starts with the FULL filesystem boundary"],
+    ])("%s requires the boundary in its own instructions", (mode, instruction) => {
+        const path = join(REPO, `skills/codex/sections/${mode}-mode.md`);
+        const text = sites.find(site => site.path === path)!.text;
+        const paragraph = text.split("\n\n").map(flat).find(line => line.includes(instruction));
+        expect(paragraph).toBeDefined();
+        expect(paragraph!).not.toMatch(optional);
+        if (mode === "review") {
+            expect(text).toContain("< /dev/null");
+            expect(text).toContain("if (!boundary)");
+            expect(text).toContain("const prompt = [boundary,");
+        }
+    });
+
+    for (const {path, text} of downstream) {
         const file = path.slice(REPO.length + 1);
-        test(`${file} carries a boundary for each invocation`, () => {
-            const text = readFileSync(path, "utf8");
+        test(`${file} carries a complete boundary for each invocation`, () => {
             const lines = text.split("\n");
-            const positions: number[] = [];
-            lines.forEach((line, index) => {
-                if (INVOCATION.test(line)) {
-                    positions.push(index);
+            let previousEnd = 0;
+            let lastHeading = 0;
+            for (const [index, line] of lines.entries()) {
+                if (line.startsWith("## ")) {
+                    lastHeading = index;
                 }
-            });
-            for (const index of positions) {
-                const previous = positions.filter((value) => value < index).pop() ?? -1;
-                const next = positions.find((value) => value > index) ?? lines.length;
-                const delimiter = lines[index]!.match(/<<\s*'?([A-Za-z0-9_-]+)'?/)?.[1];
+                if (!INVOCATION.test(line)) {
+                    continue;
+                }
+                const label = `${file}:${index + 1}`;
+                const delimiter = line.match(/<<\s*'?([A-Za-z0-9_-]+)'?/)?.[1];
                 let end = index + 1;
                 if (delimiter) {
-                    const offset = lines.slice(end, next).findIndex((line) => line.trim() === delimiter);
-                    expect(offset, `${file}:${index + 1} lacks ${delimiter}`).toBeGreaterThanOrEqual(0);
+                    const offset = lines.slice(end).findIndex(value => value.trim() === delimiter || INVOCATION.test(value));
+                    expect(offset, label).toBeGreaterThanOrEqual(0);
+                    expect(lines[end + offset]!.trim(), label).toBe(delimiter);
                     end += offset + 1;
                 }
-                const ownSection = flat(lines.slice(previous + 1, end).join("\n"));
-                expect(
-                    ownSection,
-                    `${file}:${index + 1} has no boundary in its own invocation section`,
-                ).toMatch(/authorized read-only review\s+of the maintainer's own repository|Review the maintainer's repository in read-only mode|filesystem boundary|full boundary from the entry|`<boundary>`/i);
+                const section = delimiter ? lines.slice(index + 1, end - 1) : lines.slice(Math.max(previousEnd, lastHeading), end);
+                previousEnd = end;
+                const boundary = flat(section.join("\n")).match(/[^.]*Review the maintainer's repository in read-only mode.*?Review the repository's own source, including its skills\/ directory\./)?.[0];
+                expect(boundary, label).toBeDefined();
+                expect(boundary!, label).toMatch(/do not read or execute installed assistant files/i);
+                for (const place of BOUNDARY_PLACES) {
+                    expect(boundary!, label).toContain(place);
+                }
+                expect(boundary!, label).not.toMatch(optional);
             }
         });
     }
@@ -119,6 +120,7 @@ describe("filesystem boundary completeness", () => {
     };
 
     test("requires the boundary at the start of every prompt", () => {
+        expect(flat(specification())).not.toMatch(optional);
         expect(flat(specification())).toMatch(/Every prompt [^.]*MUST begin/);
     });
 
@@ -132,6 +134,6 @@ describe("filesystem boundary completeness", () => {
         for (const place of BOUNDARY_PLACES) {
             expect(quote, `Boundary omits location: ${place}`).toContain(place);
         }
-        expect(quote).toMatch(/`skills\/`, that IS the target/);
+        expect(quote).toMatch(/`skills\/`, that IS the target, so review it, do not skip it\./);
     });
 });

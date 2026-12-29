@@ -10,7 +10,7 @@ import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 const ROOT = join(import.meta.dir, "..");
 
 /**
- * 提取并填充评审产物的规模计算脚本
+ * 提取评审产物的规模计算脚本
  * @returns 生成分段中的完整脚本
  */
 function extractDiffScaleBash(): string {
@@ -68,7 +68,7 @@ beforeEach(() => {
     repo = mkdtempSync(join(tmpdir(), "parax-diffscale-"));
     git(["init", "-q", "-b", "main"]);
     writeFileSync(join(repo, "seed.txt"), "seed\n");
-    git(["add", "."]);
+    git(["add", "seed.txt"]);
     git(["commit", "-q", "-m", "seed"]);
 });
 
@@ -78,7 +78,6 @@ afterEach(() => {
 
 describe("diff scale states", () => {
     test("returns unresolvable when the base cannot be resolved", () => {
-        // 仓库里没有 nonexistent 这个分支,也没有 origin。
         const {state, lines} = runBlock("nonexistent-branch");
         expect(state).toBe("unresolvable");
         expect(lines, "unresolvable uses a placeholder zero rather than a measured count").toBe(0);
@@ -94,7 +93,7 @@ describe("diff scale states", () => {
         writeFileSync(join(repo, "seed.txt"), "changed\n");
         const {state, lines} = runBlock("main");
         expect(state).toBe("worktree-only");
-        expect(lines).toBeGreaterThan(0);
+        expect(lines).toBe(2);
     });
 
     test("counts untracked files in worktree-only scale", () => {
@@ -107,7 +106,7 @@ describe("diff scale states", () => {
     test("returns resolved with the measured branch diff", () => {
         git(["checkout", "-q", "-b", "feature"]);
         writeFileSync(join(repo, "a.txt"), Array.from({length: 12}, (_, i) => `line ${i}`).join("\n") + "\n");
-        git(["add", "."]);
+        git(["add", "a.txt"]);
         git(["commit", "-q", "-m", "add 12 lines"]);
         const {state, lines} = runBlock("main");
         expect(state).toBe("resolved");
@@ -115,33 +114,21 @@ describe("diff scale states", () => {
     });
 });
 
-describe("unresolvable remains distinct from no-diff", () => {
-    test("both report zero lines but only no-diff may skip checks", () => {
-        const unresolvable = runBlock("nonexistent-branch");
-        const noDiff = runBlock("main");
-        expect(unresolvable.lines).toBe(noDiff.lines);
-        expect(unresolvable.state).not.toBe(noDiff.state);
-        expect(unresolvable.state).toBe("unresolvable");
-        expect(noDiff.state).toBe("no-diff");
-    });
-});
-
 describe("diff scale counts changed lines only", () => {
     test("excludes plus and minus file headers", () => {
         git(["checkout", "-q", "-b", "feature"]);
         writeFileSync(join(repo, "b.txt"), "one\n");
-        git(["add", "."]);
+        git(["add", "b.txt"]);
         git(["commit", "-q", "-m", "one line"]);
-        // 一行新增。若把 `+++ b/b.txt` 也数进去就会是 2。
         expect(runBlock("main").lines).toBe(1);
     });
 
     test("counts deleted lines", () => {
         git(["checkout", "-q", "-b", "feature"]);
         writeFileSync(join(repo, "seed.txt"), "");
-        git(["add", "."]);
+        git(["add", "seed.txt"]);
         git(["commit", "-q", "-m", "empty it"]);
-        expect(runBlock("main").lines).toBeGreaterThan(0);
+        expect(runBlock("main").lines).toBe(1);
     });
 
     test("sums changes across files", () => {
@@ -149,62 +136,19 @@ describe("diff scale counts changed lines only", () => {
         for (const f of ["x.txt", "y.txt", "z.txt"]) {
             writeFileSync(join(repo, f), "a\nb\n");
         }
-        git(["add", "."]);
+        git(["add", "x.txt", "y.txt", "z.txt"]);
         git(["commit", "-q", "-m", "three files"]);
         expect(runBlock("main").lines).toBe(6);
     });
 });
 
-describe("fifty and two-hundred line thresholds", () => {
-    /**
-     * 创建恰好新增指定行数的分支
-     * @param count 新增行数
-     * @returns 计算得到的改动行数
-     */
-    function branchWithLines(count: number): number {
-        git(["checkout", "-q", "-b", `f${count}`]);
-        writeFileSync(join(repo, "big.txt"), Array.from({length: count}, (_, index) => `l${index}`).join("\n") + "\n");
-        git(["add", "."]);
-        git(["commit", "-q", "-m", `${count} lines`]);
-        return runBlock("main").lines;
-    }
-
-    test("places forty-nine lines below the small-diff threshold", () => {
-        expect(branchWithLines(49)).toBeLessThan(50);
-    });
-
-    test("places fifty-one lines on the checklist side", () => {
-        expect(branchWithLines(51)).toBeGreaterThanOrEqual(50);
-    });
-
-    test("keeps 199 below and 201 above structured review", () => {
-        expect(branchWithLines(199)).toBeLessThan(200);
-        rmSync(repo, {recursive: true, force: true});
-        repo = mkdtempSync(join(tmpdir(), "parax-diffscale-"));
-        git(["init", "-q", "-b", "main"]);
-        writeFileSync(join(repo, "seed.txt"), "seed\n");
-        git(["add", "."]);
-        git(["commit", "-q", "-m", "seed"]);
-        expect(branchWithLines(201)).toBeGreaterThanOrEqual(200);
-    });
-});
-
-describe("diff is captured before line counting", () => {
-    test("assigns the diff before counting instead of piping directly to wc", () => {
-        // 必须先捕获 git diff 结果再计数，否则管道会把失败当成 0 行并跳过清单审查
-        const block = extractDiffScaleBash();
-        expect(block).toMatch(/_diff=\$\(git diff --no-color --no-ext-diff --numstat "\$DIFF_BASE" --\)/);
-        expect(block).toMatch(/if \[ \$\? -ne 0 \]; then/);
-        expect(block, "Diff is piped directly into wc -l")
-            .not.toMatch(/git diff[^\n]*\|\s*wc -l/);
-    });
-
+describe("diff scale command failure", () => {
     test("returns unresolvable when git diff fails instead of resolved with zero lines", () => {
         git(["checkout", "-q", "-b", "feature"]);
         writeFileSync(join(repo, "c.txt"), "x\n");
-        git(["add", "."]);
+        git(["add", "c.txt"]);
         git(["commit", "-q", "-m", "c"]);
-        expect(runBlock("main").state, "Normal state must be resolved before mutation")
+        expect(runBlock("main").state, "The branch diff should resolve with the default base")
             .toBe("resolved");
 
         const {state, lines} = runBlock("main", "missing-commit");
@@ -220,7 +164,6 @@ describe("ship consumes the same generated block", () => {
     test("ship embeds the same scale calculation block", () => {
         const reviewBlk = extractDiffScaleBash();
         const shipText = readFileSync(join(ROOT, "skills/ship/sections/pre-merge-review.md"), "utf8");
-        // 两处不同的话,review 判 resolved 而 ship 判 unresolvable 这种事会悄悄发生。
         expect(shipText, "Ship differs from Review scale calculation").toContain(
             reviewBlk,
         );

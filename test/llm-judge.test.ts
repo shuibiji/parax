@@ -125,6 +125,7 @@ describe("Agent SDK judge terminal states", () => {
         }});
         expect(received?.env?.MAX_STRUCTURED_OUTPUT_RETRIES).toBe("0");
         expect(received?.env?.PARAX_STATE_ROOT).toBe("/tmp/judge-fixture-state");
+        expect(received?.model).toBeUndefined();
         expect(received?.maxTurns).toBe(1);
         expect(received?.tools).toEqual([]);
         expect(score).toMatchObject({calledModel: true, passed, score: expectedScore});
@@ -141,6 +142,7 @@ describe("Agent SDK judge terminal states", () => {
     test.each(["success", "error_max_turns", "error_during_execution", "timeout"])(
         "honors terminal state %s when the text contains high-scoring JSON", async (subtype) => {
             const reply = JSON.stringify({passed: true, score: 5, issues: [], reasoning: "Fixture reply"});
+            const model = "fixture-judge-route";
             let observed: Options | undefined;
             let calls = 0;
             /**
@@ -156,10 +158,11 @@ describe("Agent SDK judge terminal states", () => {
                     yield {type: "result", subtype} as SDKMessage;
                 })() as Query;
             };
-            const call = await makeAgentSdkCaller({runtimeRoot: "/tmp", workingDirectory: "/tmp",
+            const call = await makeAgentSdkCaller({model, runtimeRoot: "/tmp", workingDirectory: "/tmp",
                 env: {PARAX_STATE_ROOT: "/tmp/judge-fixture-state"}, queryProvider: provider});
             const score = await judgeArtifactQuality({artifactKind: "Fixture", intendedContract: "Fixture",
                 artifact: "A nonempty fixture"}, call);
+            expect(observed?.model).toBe(model);
             expect(observed?.tools).toEqual([]);
             expect(observed?.strictMcpConfig).toBe(true);
             expect(observed?.settingSources).toEqual([]);

@@ -14,6 +14,7 @@ const KEYS = ["FRONTEND", "BACKEND", "TESTS", "DOCS", "CONFIG", "MIGRATIONS", "A
 
 interface ScopeResult {
     exitCode: number;
+    stdout: string;
     scope: Record<string, string>;
     stderr: string;
 }
@@ -54,7 +55,7 @@ function createRepo(files: string[]): string {
     writeFileSync(join(dir, "baseline"), "base\n");
     writeFileSync(join(dir, "README.md"), "base\n");
     writeFileSync(join(dir, "settings.json"), "{}\n");
-    git(dir, "add", ".");
+    git(dir, "add", "baseline", "README.md", "settings.json");
     git(dir, "commit", "-m", "base");
     git(dir, "checkout", "-b", "feature/test");
     for (const file of files) {
@@ -63,7 +64,7 @@ function createRepo(files: string[]): string {
         writeFileSync(path, "fixture\n");
     }
     if (files.length > 0) {
-        git(dir, "add", ".");
+        git(dir, "add", ...files);
         git(dir, "commit", "-m", "feature");
     }
     return dir;
@@ -82,14 +83,15 @@ function run(cwd: string, base = "main"): ScopeResult {
         stdout: "pipe",
         stderr: "pipe",
     });
+    const stdout = result.stdout.toString();
     const scope: Record<string, string> = {};
-    for (const line of result.stdout.toString().trim().split("\n")) {
+    for (const line of stdout.trim().split("\n")) {
         const [key, value] = line.split("=");
         if (key && value) {
             scope[key] = value;
         }
     }
-    return {exitCode: result.exitCode, scope, stderr: result.stderr.toString()};
+    return {exitCode: result.exitCode, stdout, scope, stderr: result.stderr.toString()};
 }
 
 afterAll(() => {
@@ -112,10 +114,7 @@ describe("parax-diff-scope", () => {
         ]));
         expect(result.exitCode).toBe(0);
         expect(result.stderr).toBe("");
-        expect(Object.keys(result.scope)).toEqual(KEYS.map((key) => `SCOPE_${key}`));
-        for (const key of KEYS) {
-            expect(result.scope[`SCOPE_${key}`]).toBe("true");
-        }
+        expect(result.stdout).toBe(KEYS.map(key => `SCOPE_${key}=true\n`).join(""));
     });
 
     test("classifies every explicit ESM and CJS extension as backend", () => {
@@ -220,16 +219,14 @@ describe("parax-diff-scope", () => {
         const result = run(createRepo([]));
         expect(result.exitCode).toBe(0);
         expect(result.stderr).toBe("");
-        expect(result.scope).toEqual(
-            Object.fromEntries(KEYS.map((key) => [`SCOPE_${key}`, "false"])),
-        );
+        expect(result.stdout).toBe(KEYS.map(key => `SCOPE_${key}=false\n`).join(""));
     });
 
     test.each(["missing-base", "--independent"])("reports the Git diagnostic for invalid base %s", (base) => {
         const result = run(createRepo([]), base);
-        expect(result.exitCode).not.toBe(0);
+        expect(result.exitCode).toBe(1);
         expect(result.stderr).toContain(base);
-        expect(result.scope).toEqual({});
+        expect(result.stdout).toBe("");
     });
 
     test("includes root-level untracked files when called from a subdirectory", () => {

@@ -296,7 +296,7 @@ describe("valid Freeze paths", () => {
             cwd: workdir,
             env: {
                 ...process.env,
-                HOME: home,
+                HOME: home, TMPDIR: home,
                 SLUG,
                 PARAX_STATE_ROOT: customState,
             },
@@ -449,8 +449,10 @@ describe("Freeze context and input", () => {
         }
         writeFileSync(join(workdir, "package.json"), '{"name":"standalone"}\n');
         const template = readFileSync(join(ROOT, "skills/unfreeze/SKILL.md.tmpl"), "utf8");
-        const commands = [...template.matchAll(/```bash\n([\s\S]*?)```/g)];
-        expect(commands).toHaveLength(2);
+        const [clear, read] = [...template.matchAll(/```bash\n([\s\S]*?)```/g)]
+            .map(match => match[1]!).filter(cmd => /parax-freeze\.ts" (?:clear|read)\b/.test(cmd));
+        expect(clear).toBeDefined();
+        expect(read).toBeDefined();
         const env = {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: join(home, "custom state"),
             SLUG: undefined, PARAX_PROJECT_SLUG: undefined, PARAX_ROOT: installation};
         const seeded = Bun.spawnSync([process.execPath, CLI, "set", workdir], {
@@ -458,7 +460,7 @@ describe("Freeze context and input", () => {
         });
         expect(seeded.exitCode, seeded.stderr.toString()).toBe(0);
         const previous = JSON.parse(seeded.stdout.toString());
-        const result = Bun.spawnSync(["/bin/bash", "-c", commands[0]![1]!], {
+        const result = Bun.spawnSync(["/bin/bash", "-c", clear!], {
             cwd: workdir, env, stdout: "pipe", stderr: "pipe",
         });
         expect(result.exitCode, result.stderr.toString()).toBe(0);
@@ -466,14 +468,14 @@ describe("Freeze context and input", () => {
             changed: true, path: previous.path, removed: "valid", boundary: `${workdir}/`,
         });
         expect(existsSync(previous.path)).toBe(false);
-        const inspected = Bun.spawnSync(["/bin/bash", "-c", commands[1]![1]!], {
+        const inspected = Bun.spawnSync(["/bin/bash", "-c", read!], {
             cwd: workdir, env, stdout: "pipe", stderr: "pipe",
         });
         expect(inspected.exitCode, inspected.stderr.toString()).toBe(0);
         expect(JSON.parse(inspected.stdout.toString())).toEqual({
             active: false, path: previous.path, boundary: null,
         });
-        const invalid = Bun.spawnSync(["/bin/bash", "-c", commands[0]![1]!], {
+        const invalid = Bun.spawnSync(["/bin/bash", "-c", clear!], {
             cwd: workdir, env: {...env, PARAX_STATE_ROOT: "relative-state"}, stdout: "pipe", stderr: "pipe",
         });
         expect(invalid.exitCode).toBe(1);

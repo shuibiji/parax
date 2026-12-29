@@ -168,7 +168,6 @@ describe("context checkpoint artifact", () => {
             source.replace("status: in-progress", "status: unknown"),
             source.replace("status: in-progress", "status: in-progress\nhead: obsolete"),
             source.replace('branch: "feature/auth"', 'branch: ""'),
-            source.replace('timestamp: "2026-08-12T12:00:00.000Z"', 'timestamp: "2026-02-30T12:00:00.000Z"'),
             source.replace("files_modified: []", "files_modified: null"),
             source.replace("files_modified: []", "session_duration_s: -1\nfiles_modified: []"),
             source.replace("files_modified: []", "session_duration_s: 1.5\nfiles_modified: []"),
@@ -188,10 +187,8 @@ describe("context checkpoint artifact", () => {
             source.replace("- None.\n", "```text\nunclosed\n"),
             source.replace("Authentication refactor", "Authentication\0refactor"),
         ];
-        for (const [index, content] of mutations.entries()) {
-            expect(content, `Mutation ${index} did not change the checkpoint`).not.toBe(source);
-        }
         rejectedBodies(mutations);
+        expect(() => read(source.replace("2026-08-12", "2026-02-30"))).toThrow("valid UTC ISO timestamp");
     });
 
     const fields = ["summary", "decisions_made", "remaining_work", "notes"] as const;
@@ -261,14 +258,19 @@ describe("context checkpoint artifact", () => {
     test("validates the seven inputs and optional duration without accepting retired fields", () => {
         expect(save(input()).checkpoint).toMatchObject(input());
         expect(save({...input(), session_duration_s: 125}).checkpoint).toHaveProperty("session_duration_s", 125);
-        for (const body of [
-            {...input(), source_skill: "implement"}, {...input(), head: "obsolete"},
-            {...input(), branch: "bad\nbranch"}, {...input(), title: "x".repeat(241)},
-            {...input(), files_modified: ["bad\0path"]}, {...input(), files_modified: ["/outside"]},
-            {...input(), files_modified: ["../outside"]}, {...input(), summary: "x".repeat(65537)},
-            {...input(), session_duration_s: null}, {...input(), session_duration_s: -1},
-        ]) {
-            expect(() => save(body)).toThrow();
+        for (const [patch, error] of [
+            [{source_skill: "implement"}, "input contains unknown field: source_skill"],
+            [{head: "obsolete"}, "input contains unknown field: head"],
+            [{branch: "bad\nbranch"}, "branch must be non-empty single-line text"],
+            [{title: "x".repeat(241)}, "title exceeds 240 characters"],
+            [{files_modified: ["bad\0path"]}, "files_modified must contain repository-relative paths without NUL"],
+            [{files_modified: ["/outside"]}, "files_modified must contain repository-relative paths without NUL"],
+            [{files_modified: ["../outside"]}, "files_modified must contain repository-relative paths without NUL"],
+            [{summary: "x".repeat(65537)}, "summary must contain valid non-empty text"],
+            [{session_duration_s: null}, "session_duration_s must be a non-negative integer"],
+            [{session_duration_s: -1}, "session_duration_s must be a non-negative integer"],
+        ] as const) {
+            expect(() => save({...input(), ...patch})).toThrow(`Context checkpoint ${error}`);
         }
     });
 });

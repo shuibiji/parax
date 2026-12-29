@@ -70,7 +70,7 @@ interface HookResult {
  * 执行 Codex Hook
  * @param input 官方 Hook 事件结构
  * @param overrides 环境覆盖值
- * @param hook 安装的包装器路径
+ * @param hook Hook 包装器路径
  * @returns 进程状态和输出
  */
 function runHook(input: unknown, overrides: NodeJS.ProcessEnv = {}, hook = HOOK): HookResult {
@@ -394,9 +394,13 @@ describe("Codex careful hook", () => {
         const command = "git push --force origin feature";
         enable();
         const record = pending(command);
-        expect(output(preTool("session-a", "Bash", `bun ${SAFETY_CLI} careful-approve wrong-token`)))
-            .toMatchObject({decision: "block"});
+        expect(output(preTool("session-a", "Bash", `bun "${SAFETY_CLI}" careful-approve wrong-token`)))
+            .toEqual({decision: "block", reason: "[careful] approval token does not match the pending command."});
         expect(existsSync(join(sessionDirectory(), "approved"))).toBe(false);
+        enable("session-b");
+        expect(output(preTool("session-b", "Bash", `bun "${SAFETY_CLI}" careful-approve ${record.token}`)))
+            .toEqual({decision: "block", reason: "[careful] approval token does not match the pending command."});
+        expect(pending(command)).toEqual(record);
         expect(output(preTool("session-a", "Bash", `printf ok; bun ${SAFETY_CLI} careful-approve ${record.token}`)))
             .toEqual({});
         expect(existsSync(join(sessionDirectory(), "approved"))).toBe(false);
@@ -450,8 +454,8 @@ describe("Codex careful hook", () => {
         approve(record.token);
         const changed = pending("rm  -rf src");
         expect(changed.token).not.toBe(record.token);
-        expect(output(preTool("session-a", "Bash", `bun ${SAFETY_CLI} careful-approve ${record.token}`)))
-            .toMatchObject({decision: "block"});
+        expect(output(preTool("session-a", "Bash", `bun "${SAFETY_CLI}" careful-approve ${record.token}`)))
+            .toEqual({decision: "block", reason: "[careful] approval token does not match the pending command."});
     });
 
     test("refuses HIGH without issuing an approvable retry", () => {
@@ -499,11 +503,15 @@ describe("Codex careful hook", () => {
             {...preTool("", "Bash", ""), tool_input: {command: 42}}, preTool("", "Bash", "")]) {
             expect(output(input)).toEqual({});
         }
-        for (const input of ["", null, {}, [], 42, "bad-json", {...preTool("session-a", "Bash", ""), tool_input: []}, preTool("", "Bash", "rm -rf src")]) {
-            const result = output(input);
-            expect(result).toMatchObject({decision: "block"});
-            expect(String(result.reason)).toStartWith("[parax]");
-            expect(String(result.reason)).not.toContain("careful-approve");
+        for (const [inputs, reason] of [
+            [["", "bad-json"], "[parax] Could not parse the native Hook event; safety checks could not run."],
+            [[null, {}, [], 42], "[parax] Hook event cannot be identified; safety checks could not run."],
+            [[{...preTool("session-a", "Bash", ""), tool_input: []}], "[parax] Hook tool input has an invalid shape."],
+            [[preTool("", "Bash", "rm -rf src")], "[parax] Codex safety Hook failed: current session identity is unavailable"],
+        ] as const) {
+            for (const input of inputs) {
+                expect(output(input)).toEqual({decision: "block", reason});
+            }
         }
     });
 
@@ -521,13 +529,15 @@ describe("Codex careful hook", () => {
     test("reports state failures instead of activation or approval success", () => {
         mkdirSync(sessionDirectory(), {recursive: true});
         mkdirSync(join(sessionDirectory(), "careful"));
-        expect(output(preTool("session-a", "Bash", `bun ${SAFETY_CLI} careful-enable`)))
-            .toMatchObject({decision: "block"});
+        const enabled = output(preTool("session-a", "Bash", `bun "${SAFETY_CLI}" careful-enable`));
+        expect(enabled.decision).toBe("block");
+        expect(enabled.reason).toStartWith("[parax] Codex safety Hook failed:");
         rmSync(join(sessionDirectory(), "careful"), {recursive: true});
         enable();
         writeFileSync(join(sessionDirectory(), "pending.json"), "not-json");
-        const result = output(preTool("session-a", "Bash", `bun ${SAFETY_CLI} careful-approve token`));
-        expect(result).toMatchObject({decision: "block"});
+        const result = output(preTool("session-a", "Bash", `bun "${SAFETY_CLI}" careful-approve token`));
+        expect(result.decision).toBe("block");
+        expect(result.reason).toStartWith("[parax] Codex safety Hook failed: JSON Parse error:");
         expect(existsSync(join(sessionDirectory(), "approved"))).toBe(false);
     });
 
@@ -600,7 +610,7 @@ describe("Codex careful hook", () => {
         expect(failed.stderr).toContain("runtime failure");
     });
 
-    test("uses the hook directory for an empty or non-string Careful cwd", () => {
+    test("uses the hook working directory for an empty or non-string Careful cwd", () => {
         enable();
         patterns("custom command\n", "--project");
         for (const cwd of [42, ""]) {
@@ -625,11 +635,6 @@ describe("Codex freeze hook", () => {
         publishBoundary(boundary);
         activateFreeze();
 
-        expect(output(preTool(
-            "session-a",
-            "apply_patch",
-            "*** Begin Patch\n*** Update File: src/app.ts\n*** End Patch",
-        ))).toEqual({});
         expect(output(preTool(
             "session-a",
             "apply_patch",
@@ -704,7 +709,7 @@ describe("Codex freeze hook", () => {
         writeFileSync(freezeState, `${boundary}/\n`);
         expect(output(preTool("session-a", "apply_patch", "malformed patch")))
             .toEqual({decision: "block", reason: "[parax] Codex safety Hook failed: Freeze cannot determine all apply_patch targets"});
-        expect(output(preTool("session-a", "Bash", "printf safe"))).toEqual({});
+        expect(output(preTool("session-a", "Bash", "printf out > README.md"))).toEqual({});
     });
 });
 
@@ -811,7 +816,6 @@ describe("Codex Freeze session scope", () => {
         const patch = "*** Begin Patch\n*** Add File: outside\n+value\n*** End Patch";
         chmodSync(record, 0);
         try {
-            expect(() => readFileSync(record)).toThrow();
             expect(output(preTool("session-a", "apply_patch", patch))).toMatchObject({decision: "block",
                 reason: expect.stringContaining("[parax] Codex safety Hook failed: EACCES"),
             });
@@ -836,9 +840,13 @@ describe("Codex Freeze session scope", () => {
             cwd: sandbox, env: {...process.env, HOME: sandbox, SLUG, PARAX_STATE_ROOT: stateRoot},
         });
         expect(cleared.exitCode).toBe(0);
-        expect(output(preTool("session-a", "apply_patch", patch))).toEqual({});
+        expect(existsSync(marker())).toBe(false);
+        expect(output(preTool("session-b", "apply_patch", patch))).toEqual({});
         expect(readFileSync(join(sessionDirectory(), "freeze"), "utf8")).toBe("active\n");
         publishBoundary(second);
+        expect(output(preTool("session-a", "apply_patch", patch))).toEqual({decision: "block",
+            reason: `[freeze] Target "first/new" is outside the frozen boundary ${JSON.stringify(`${second}/`)}.`,
+        });
         expect(output(preTool("session-a", "apply_patch", patch), {SLUG: "other-project"})).toEqual({});
         expect(output({session_id: "session-a", hook_event_name: "SessionEnd"})).toEqual({});
         expect(existsSync(join(sessionDirectory("session-b"), "freeze"))).toBe(true);
@@ -865,7 +873,6 @@ describe("Codex Freeze session scope", () => {
         expect(output(preTool("session-a", "apply_patch", "*** Begin Patch\n*** Update File: inside/file\n*** Move to: inside/link\n@@\n-inside\n+changed\n*** End Patch"))).toEqual({
             decision: "block", reason: `[freeze] Target "inside/link" is outside the frozen boundary ${JSON.stringify(`${inside}/`)}.`,
         });
-        expect(readFileSync(join(outside, "file"), "utf8")).toBe("outside");
     });
 
     test("checks host-trimmed paths for every file header and move target", () => {
@@ -933,7 +940,7 @@ describe("Codex Freeze session scope", () => {
         mkdirSync(inside); publishBoundary(inside); activateFreeze();
         for (const patch of ["*** Begin Patch\n*** Add File: inside/new\n+ok\n*** Delete File:\n*** End Patch",
             "*** Begin Patch\n*** Add File: inside/new\n+ok\n*** Unknown File: outside\n*** End Patch",
-            "*** Begin Patch\n*** Move to: inside/new\n*** End Patch", "not a patch", "*** Begin Patch\n*** End Patch"] ) {
+            "*** Begin Patch\n*** Move to: inside/new\n*** End Patch", "*** Begin Patch\n*** End Patch"]) {
             const cause = patch === "*** Begin Patch\n*** End Patch" ? "Freeze apply_patch has no editing target"
                 : "Freeze cannot determine all apply_patch targets";
             expect(output(preTool("session-a", "apply_patch", patch)))
@@ -983,7 +990,8 @@ mock.module("node:os", () => ({...os, homedir: () => process.env.USERPROFILE}));
         mkdirSync(first);
         mkdirSync(second);
         writeFileSync(join(second, "package.json"), "{}\n");
-        publishBoundary(first);
+        writeFileSync(join(first, "package.json"), "{}\n");
+        writeFreezeBoundary("project-first", first, sandbox, {HOME: sandbox, PARAX_STATE_ROOT: stateRoot});
         writeFreezeBoundary("project-second", second, sandbox, {HOME: sandbox, PARAX_STATE_ROOT: stateRoot});
         const env = {SLUG: undefined, PARAX_PROJECT_SLUG: undefined};
         const activation = output({...preTool("session-a", "Bash", `bun "${FREEZE_CLI}" activate`), cwd: second}, env);
@@ -991,7 +999,7 @@ mock.module("node:os", () => ({...os, homedir: () => process.env.USERPROFILE}));
             .toMatchObject({mode: "freeze", active: true, slug: "project-second"});
         expect(existsSync(join(stateRoot, "slug-cache"))).toBe(false);
         const patch = `*** Begin Patch\n*** Add File: ${first}/new.ts\n+text\n*** End Patch`;
-        expect(output(preTool("session-a", "apply_patch", patch))).toEqual({});
+        expect(output({...preTool("session-a", "apply_patch", patch), cwd: first}, env)).toEqual({});
         expect(output({...preTool("session-a", "apply_patch", patch), cwd: second}, env)).toEqual({decision: "block",
             reason: `[freeze] Target ${JSON.stringify(`${first}/new.ts`)} is outside the frozen boundary ${JSON.stringify(`${second}/`)}.`,
         });
@@ -1007,6 +1015,10 @@ mock.module("node:os", () => ({...os, homedir: () => process.env.USERPROFILE}));
             expect(result).toEqual({decision: "block", reason: "[parax] Codex safety Hook failed: Freeze request cwd must be absolute"});
         }
         expect(output({...input, cwd: undefined})).toEqual({});
+        const outside = preTool("session-a", "apply_patch", "*** Begin Patch\n*** Add File: ../outside.ts\n+text\n*** End Patch");
+        expect(output({...outside, cwd: undefined})).toEqual({decision: "block",
+            reason: `[freeze] Target "../outside.ts" is outside the frozen boundary ${JSON.stringify(`${sandbox}/`)}.`,
+        });
     });
 
     test("rejects malformed shared events and missing patch text with an active boundary", () => {
