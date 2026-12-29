@@ -17,7 +17,8 @@ for (const [host, path] of [
         expect(doc).toContain("One final business approval gate");
         expect(doc).toContain("Ask permission at the first applicable external search");
         expect(doc).toContain("Choices that change the user's direction stay proposals until explicitly accepted");
-        expect(doc).toContain("### Decision Audit Trail");
+        expect(doc).not.toMatch(/(?<!#)## Decision Audit Trail/);
+        expect(doc).toContain("In `planBase.reviewerConcerns`, preserve previous concerns and append to `### Decision Audit Trail`");
         expect(doc).toContain("# | Phase | Decision | Classification | Principle | Rationale | Rejected");
         expect(doc).not.toContain("present the premises to the user for confirmation");
     });

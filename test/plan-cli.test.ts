@@ -89,21 +89,7 @@ function fixture(fields: Record<string, string> = {}): PlanFixture {
  * @returns 子进程结果
  */
 function run(...args: string[]): {status: number; stdout: string; stderr: string} {
-    const fx = fixtures.findLast((candidate) => args.some((arg) => arg.startsWith(`${candidate.root}${sep}`)))
-        ?? fixtures.findLast((candidate) => args.includes(candidate.plan));
-    const result = Bun.spawnSync(["bun", CLI, ...args], {
-        cwd: fx?.repo ?? ROOT,
-        env: fx
-            ? {...process.env, HOME: fx.home, PARAX_STATE_ROOT: join(fx.home, ".parax")}
-            : process.env,
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    return {
-        status: result.exitCode ?? -1,
-        stdout: result.stdout.toString(),
-        stderr: result.stderr.toString(),
-    };
+    return runWithInput(undefined, ...args);
 }
 
 /**
@@ -113,7 +99,7 @@ function run(...args: string[]): {status: number; stdout: string; stderr: string
  * @returns 子进程结果
  */
 function runWithInput(
-    input: string,
+    input: string | undefined,
     ...args: string[]
 ): {status: number; stdout: string; stderr: string} {
     const fx = fixtures.findLast((candidate) => args.some((arg) => arg.startsWith(`${candidate.root}${sep}`)))
@@ -123,7 +109,7 @@ function runWithInput(
         env: fx
             ? {...process.env, HOME: fx.home, PARAX_STATE_ROOT: join(fx.home, ".parax")}
             : process.env,
-        stdin: Buffer.from(input),
+        stdin: input === undefined ? "ignore" : Buffer.from(input),
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -136,8 +122,8 @@ function runWithInput(
 
 /**
  * 通过生产命令捕获规范恢复点
- * @param plan 规范计划路径
- * @returns 恢复点路径
+ * @param plan 正式计划引用
+ * @returns 恢复点 ID
  */
 function captureRestore(plan: string): string {
     const fx = fixtures.findLast((candidate) => candidate.plan === plan)!;
@@ -148,14 +134,16 @@ function captureRestore(plan: string): string {
         stderr: "pipe",
     });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
-    return result.stdout.toString().trim().slice("RESTORE_FILE=".length);
+    const receipt = result.stdout.toString().trim();
+    expect(receipt).toStartWith("RESTORE_FILE=");
+    return receipt.slice("RESTORE_FILE=".length);
 }
 
 /**
  * 创建完整计划修订的生产暂存文件
- * @param plan 当前计划路径
+ * @param plan 正式计划引用
  * @param content 修订正文
- * @returns 修订正文路径
+ * @returns 工作稿路径
  */
 function stageRevision(plan: string, content?: string): {body: string} {
     const prepared = run("prepare-revision", plan);
@@ -388,7 +376,7 @@ describe("plan artifact CLI", () => {
         expect(right.stdout.toString()).toStartWith("PHASE_TASKS_PUBLISHED=");
     });
 
-    test("reports permission errors from reading a regular Plan", () => {
+    test("reports permission errors when parax.db is unreadable", () => {
         const {plan, home} = fixture();
         const db = join(home, ".parax", "parax.db");
         chmodSync(db, 0);
@@ -627,7 +615,6 @@ describe("plan artifact CLI", () => {
             },
             independentReviewEvidence: "The outside review challenged the failure path.",
         };
-        writeFileSync(input, JSON.stringify(replacement));
 
         expect(run("set-restore-point", staged.body, restore)).toEqual({
             status: 0,
@@ -648,7 +635,9 @@ describe("plan artifact CLI", () => {
             stdout: "PLAN_BASE_REPLACED\n",
             stderr: "",
         });
-        expect(JSON.parse(run("read-revision", staged.body).stdout).planBase).toEqual({
+        const read = run("read-revision", staged.body);
+        expect(read.status, read.stderr).toBe(0);
+        expect(JSON.parse(read.stdout).planBase).toEqual({
             ...replacement,
             title: "Build it",
             reviewerConcerns: "Keep the deployment concern.",
@@ -666,7 +655,6 @@ describe("plan artifact CLI", () => {
         expect(rendered).toContain(
             "## Independent Review Evidence\n\nThe outside review challenged the failure path.",
         );
-        expect(run("read-revision", staged.body).status).toBe(0);
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
         expect(durableBody(plan)).toBe(rendered);
     });
@@ -726,8 +714,9 @@ describe("plan artifact CLI", () => {
             "The independent check confirmed the boundary.",
         );
         expect(revised.body).not.toContain("Build the original behavior.");
-        expect(revised.body.indexOf("## Constraints"))
-            .toBeLessThan(revised.body.indexOf("## Implementation Tasks"));
+        const constraintsIndex = revised.body.indexOf("## Constraints");
+        expect(constraintsIndex).toBeGreaterThan(-1);
+        expect(constraintsIndex).toBeLessThan(revised.body.indexOf("## Implementation Tasks"));
         expect(revised.implementationTasks).toEqual({
             tasks: [],
             placeholder: "No new tasks from plan-review.",
@@ -780,23 +769,16 @@ describe("plan artifact CLI", () => {
         expect(readFileSync(staged.body, "utf8")).toBe(original);
     });
 
-    test("rejects invalid restore metadata paths without changing either Plan copy", () => {
-        const {root, dir, plan} = fixture();
+    test("rejects an unknown restore ID without changing the revision or published Plan", () => {
+        const {plan} = fixture();
         const staged = stageRevision(plan);
-        const outside = join(root, "tester-main-autoplan-restore-20260820-000001.md");
-        const wrongName = join(dir, "restore.md");
-        const missing = join(dir, "tester-main-autoplan-restore-20260820-000002.md");
-        writeFileSync(outside, "restore\n");
-        writeFileSync(wrongName, "restore\n");
         const durableBefore = durableBody(plan);
         const stagedBefore = readFileSync(staged.body, "utf8");
 
-        for (const restore of [outside, wrongName, missing]) {
-            const result = run("set-restore-point", staged.body, restore);
-            expect(result.status, restore).toBe(2);
-            expect(result.stderr, restore).toContain("PLAN: INVALID_RESTORE_POINT_PATH");
-            expect(readFileSync(staged.body, "utf8"), restore).toBe(stagedBefore);
-        }
+        const result = run("set-restore-point", staged.body, crypto.randomUUID());
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain("PLAN: INVALID_RESTORE_POINT_PATH");
+        expect(readFileSync(staged.body, "utf8")).toBe(stagedBefore);
         expect(durableBody(plan)).toBe(durableBefore);
     });
 
@@ -1357,13 +1339,14 @@ describe("plan artifact CLI", () => {
             {exitCode: 0, stdout: "PLAN_BASE_REPLACED\n", stderr: ""},
             {exitCode: 0, stdout: "FAILURE_MODES_REPLACED\n", stderr: ""},
         ]);
-        const concurrentSnapshot = JSON.parse(run("read-revision", staged.body).stdout);
+        const read = run("read-revision", staged.body);
+        expect(read.status, read.stderr).toBe(0);
+        const concurrentSnapshot = JSON.parse(read.stdout);
         expect(concurrentSnapshot.planBase.sections).toMatchObject({
             problemStatement: "Build the concurrent behavior.",
             recommendedApproach: "Serialize every staged writer.",
         });
         expect(concurrentSnapshot.failureModes).toHaveLength(1);
-        expect(run("read-revision", staged.body).status).toBe(0);
         expect(planBody(fx.dir, fx.plan)).toBe("# Plan: Build it\n\n## Problem Statement\n\nBuild it.\n");
     });
 

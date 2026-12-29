@@ -73,4 +73,4 @@ Plan 的适用后续步骤及返回位置见 [Capture Decisions](../../plan-doc.
 
 ## Tests
 
-`test/decision-log-plan-wiring.test.ts` 核对 Plan 模板的发布、读回、记录和交接顺序。`test/gen-capture-decisions.test.ts` 覆盖 20 个二级入口单份写入示例与 `plan` 分段位置指引、`plan-review` 与三个计划评审及四个设计入口在决定段载入即时规则、长期决定形成后立即记录（用户确认记 `user`，模型自定记 `agent`）、无 Plan 或未发布产物、新决定与改口、非长期决定和已由提问规则记录完整的同一决定跳过写入、写入失败点明受影响决定并继续当前步骤、`plan-review` 方向摘要写入及失败保留已发布 Plan、`plan` 发布后记录与写入失败处理。
+`test/plan-common-mechanisms.test.ts` 核对 Plan 模板的发布、读回、记录和交接顺序。`test/gen-capture-decisions.test.ts` 覆盖 20 个二级入口单份写入示例与 `plan` 分段位置指引、`plan-review` 与三个计划评审及四个设计入口在决定段载入即时规则、长期决定形成后立即记录（用户确认记 `user`，模型自定记 `agent`）、无 Plan 或未发布产物、新决定与改口、非长期决定和已由提问规则记录完整的同一决定跳过写入、写入失败点明受影响决定并继续当前步骤、`plan-review` 方向摘要写入及失败保留已发布 Plan、`plan` 发布后记录与写入失败处理。

@@ -72,7 +72,6 @@ test("real Browser measures Pretext at four widths and observes the primary acti
             await cli(root, browserTmp, "parax-browser.ts", "viewport", String(width), "900");
             const image = join(screenshots, `${width}.png`);
             await cli(root, browserTmp, "parax-browser.ts", "screenshot", image);
-            expect(existsSync(image)).toBe(true);
             expect(readImageMetadata(image)).toMatchObject({mimeType: "image/png", width, height: 900});
             const measure = await cli(root, browserTmp, "parax-browser.ts", "js", "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => { const p = document.querySelector('#copy'); resolve(JSON.stringify({lines:p.dataset.lineCount,measured:p.dataset.measureWidth,current:p.clientWidth})); })))");
             const dimensions = JSON.parse((measure.result as {value: string}).value);

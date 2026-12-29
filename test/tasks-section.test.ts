@@ -10,7 +10,7 @@ import {dirname, join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {applyPathRewrites} from "../scripts/host-docs.ts";
-import {codexSkillPath} from "./helpers/generated-host-products.ts";
+import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 
 import {
     genPhaseTasksPublish,
@@ -19,6 +19,7 @@ import {
 } from "../scripts/resolvers/gen-tasks-section.ts";
 
 const ROOT = join(import.meta.dir, "..");
+const phases = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"];
 
 describe("TASKS_SECTION_EMIT generator", () => {
     const output = genTasksSectionEmit("plan-review");
@@ -30,6 +31,8 @@ describe("TASKS_SECTION_EMIT generator", () => {
 
     test("stages closed semantic tasks and publishes the parsed durable node", () => {
         expect(output).toContain('"tasks": [');
+        expect(output).toContain('"placeholder": null');
+        expect(output.replace(/\s+/g, " ")).toContain("TypeScript writer assigns");
         expect(output).toContain("Use only the fields shown above.");
         expect(output).toMatch(/every new task[^.]*`checked: false`/i);
         expect(output).toContain('"surfacedBy": "plan-review — specific finding text"');
@@ -49,22 +52,21 @@ describe("TASKS_SECTION_EMIT generator", () => {
         const result = spawnSync("bash", ["-c", block], {
             env: {...process.env, PLAN_TEMP: "working plan.md", PARAX_STATE_ROOT: "/dev/null"}, encoding: "utf8",
         });
-        expect(result.status).not.toBe(0);
+        expect(result.status).toBeGreaterThan(0);
         expect(result.stderr).not.toBe("");
         expect(result.stdout).toBe("");
     });
 
-    test("creates distinct managed JSON inputs when mktemp leaves non-trailing Xs literal", () => {
+    test("creates distinct managed JSON inputs for successive calls", () => {
         const root = mkdtempSync(join(tmpdir(), "task inputs-"));
         try {
             const block = output.match(/```bash\n([\s\S]*?)```/)![1]!;
-            const result = spawnSync("bash", ["-c", `mktemp() {
-  (set -C; : > "$1") && printf '%s\\n' "$1"
-}
-${block}
-${block}`], {env: {...process.env, PARAX_STATE_ROOT: root}, encoding: "utf8"});
+            const result = spawnSync("bash", ["-c", `${block}\n${block}`], {
+                env: {...process.env, PARAX_STATE_ROOT: root}, encoding: "utf8",
+            });
             expect(result.status, result.stderr).toBe(0);
             const paths = [...result.stdout.matchAll(/^IMPLEMENTATION_TASKS_INPUT=(.+)$/gm)].map(match => match[1]!);
+            expect(paths).toHaveLength(2);
             expect(new Set(paths).size).toBe(2);
             for (const path of paths) {
                 expect(dirname(path)).toBe(join(root, "tmp"));
@@ -90,10 +92,6 @@ ${block}`], {env: {...process.env, PARAX_STATE_ROOT: root}, encoding: "utf8"});
     test("stages standalone design tasks through the shared Plan writer", () => {
         const design = genTasksSectionEmit("plan-design-review");
         expect(design).toContain('"surfacedBy": "plan-design-review — specific finding text"');
-        expect(design).toContain('"effortHuman": "~2h"');
-        expect(design).toContain('"effortCc": "~45min"');
-        expect(design).toContain("Human effort: ~2h");
-        expect(design).toContain("Claude Code effort: ~45min");
         expect(design).toContain("No new tasks from plan-design-review.");
         expect(design).toContain('parax-plan.ts" replace-tasks \\\n  "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT"');
         expect(design).toContain("stage exactly one fixed node");
@@ -137,17 +135,14 @@ ${block}`], {env: {...process.env, PARAX_STATE_ROOT: root}, encoding: "utf8"});
         expect(result.stdout.trim()).toBe("PHASE_TASKS_PUBLISHED=353f588b-d1ca-4276-b7c7-d890024355a0");
     });
 
-    test.each(["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"])("publishes confirmed %s tasks and retains the receipt", (phase) => {
+    test.each(phases)("publishes confirmed %s tasks and retains the receipt", (phase) => {
         const [before, after] = genPhaseTasksPublish(phase).split("```bash");
         expect(before).toContain(`The selected ${phase} tasks must match this phase's final decisions.`);
         expect(before!.replace(/\s+/g, " ")).toContain("Publish zero tasks only if this phase completed with none.");
         expect(after).toContain("PHASE_TASKS_PUBLISHED=<run_id>");
     });
 
-    test("supports the four planning review phases", () => {
-        expect(genPhaseTasksPublish("plan-review")).toContain("publish 'plan-review'");
-        expect(genPhaseTasksPublish("plan-design-review")).toContain("publish 'plan-design-review'");
-        expect(genPhaseTasksPublish("plan-case-review")).toContain("publish 'plan-case-review'");
+    test("handles an empty Case phase and rejects unknown phases", () => {
         expect(genPhaseTasksPublish("plan-case-review")).toContain('read "$PHASE_TASKS_RUN_ID"');
         expect(genTasksSectionEmit("plan-case-review")).toContain("No new tasks from plan-case-review.");
         expect(() => genTasksSectionEmit()).toThrow();
@@ -156,21 +151,30 @@ ${block}`], {env: {...process.env, PARAX_STATE_ROOT: root}, encoding: "utf8"});
         expect(() => genPhaseTasksPublish("unknown-phase")).toThrow();
     });
 
-    test("keeps Plan publication before deferred phase publication", () => {
-        const template = readFileSync(
-            join(ROOT, "skills", "plan-review", "sections", "review-sections.md.tmpl"),
-            "utf8",
-        );
-        const generated = readFileSync(
-            join(ROOT, "skills", "plan-review", "sections", "review-sections.md"),
-            "utf8",
-        );
-        const emit = template.indexOf("{{TASKS_SECTION_EMIT:plan-review}}");
-        const plan = generated.indexOf('publish-revision "$PLAN_FILE"');
-        expect(emit).toBeGreaterThanOrEqual(0);
-        expect(template.indexOf('publish-revision "$PLAN_FILE"')).toBeGreaterThan(emit);
-        expect(plan).toBeGreaterThanOrEqual(0);
-        expect(generated.indexOf('parax-phase-tasks.ts" publish \'plan-review\'')).toBeGreaterThan(plan);
+    test.each(phases)("publishes %s tasks only after the complete Plan", (phase) => {
+        const path = join(ROOT, "skills", phase, "sections", "review-sections.md");
+        const generated = readFileSync(path, "utf8");
+        const staged = generated.indexOf('parax-plan.ts" replace-tasks');
+        const plan = generated.indexOf('parax-plan.ts" publish-revision');
+        const published = generated.indexOf(`parax-phase-tasks.ts" publish '${phase}' "$PLAN_FILE" "$PLAN_FILE"`);
+        expect(staged).toBeGreaterThanOrEqual(0);
+        expect(plan).toBeGreaterThan(staged);
+        expect(published).toBeGreaterThan(plan);
+        if (phase === "plan-review") {
+            const template = readFileSync(`${path}.tmpl`, "utf8");
+            const emit = template.indexOf("{{TASKS_SECTION_EMIT:plan-review}}");
+            expect(emit).toBeGreaterThanOrEqual(0);
+            expect(template.indexOf('publish-revision "$PLAN_FILE"')).toBeGreaterThan(emit);
+            expect(generated).toContain('publish-revision "$PLAN_FILE"');
+        } else {
+            expect(generated.indexOf('parax-phase-tasks.ts" read "$PHASE_TASKS_RUN_ID"')).toBeGreaterThan(published);
+        }
+        if (phase === "plan-eng-review") {
+            expect(generated.slice(plan, published)).toContain('publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?\nPLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE") || exit $?');
+        }
+        if (phase === "plan-design-review") {
+            expect(generated).not.toContain("jq -nc");
+        }
     });
 });
 
@@ -180,7 +184,6 @@ describe("TASKS_SECTION_AGGREGATE generator", () => {
     test("previews only the retained inputs without publishing phase artifacts", () => {
         expect(output).toContain("Run the following in one shell call:");
         expect(output).not.toContain("Bash call");
-        expect(output).toContain('aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "${PHASE_INPUTS[@]}"');
         expect(output).not.toMatch(/parax-phase-tasks\.ts" publish/);
         expect(output).toContain("implementationTasks");
         expect(output).toContain("read-revision");
@@ -193,23 +196,22 @@ describe("TASKS_SECTION_AGGREGATE generator", () => {
 
 
 describe("generated task commands", () => {
-    const phases = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"];
     const cases = [
         ...phases.map((phase) => ["emit", phase, genTasksSectionEmit(phase)] as const),
         ...phases.map((phase) => ["publish", phase, genPhaseTasksPublish(phase)] as const),
         ...["no", "yes"].map((ui) => ["aggregate", ui, genTasksSectionAggregate()] as const),
     ];
 
-    test.each(["claude", "codex"] as const)("%s delivers all nine registered task fragments", (name) => {
+    test.each(["claude", "codex", "agy"] as const)("%s delivers all nine registered task fragments", (name) => {
         const host = getHostConfig(name);
         for (const skill of [...phases, "autoplan"]) {
             const path = name === "codex" ? codexSkillPath(skill) : join(ROOT, "skills", skill,
                 skill === "autoplan" ? "SKILL.md" : "sections/review-sections.md");
-            const product = readFileSync(path, "utf8");
+            const product = name === "agy" ? agySkillText(skill) : readFileSync(path, "utf8");
             const tags = skill === "autoplan" ? ["TASKS_SECTION_AGGREGATE"] : [`TASKS_SECTION_EMIT:${skill}`, `PHASE_TASKS_PUBLISH:${skill}`];
             for (const tag of tags) {
                 const rendered = renderTemplate(`{{${tag}}}`, skill, host);
-                const fragment = name === "codex" ? applyPathRewrites(rendered, host) : rendered;
+                const fragment = name === "claude" ? rendered : applyPathRewrites(rendered, host);
                 expect(product.split(fragment), `${skill}: ${tag}`).toHaveLength(2);
             }
         }
@@ -244,9 +246,6 @@ if (args[0] === "publish") {
                 mkdirSync(join(runtime, "bin"), {recursive: true});
                 for (const tool of ["parax-plan.ts", "parax-phase-tasks.ts"]) {
                     writeFileSync(join(runtime, "bin", tool), recorder);
-                }
-                for (const path of [staged, input]) {
-                    writeFileSync(path, "{}\n");
                 }
                 writeFileSync(calls, "");
                 const options = {

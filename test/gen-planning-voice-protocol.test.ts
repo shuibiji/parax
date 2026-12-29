@@ -8,6 +8,7 @@ import {join} from "node:path";
 import type {BuildContext} from "../scripts/resolvers";
 import {FILESYSTEM_BOUNDARY, genPlanningVoicePass, genPlanningVoicePreflight, reviewParticipants} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
+import {ENGINEERING_PROBES, PHASE1_PROBES} from "./helpers/autoplan-dual-voice.ts";
 import {LEGACY_AGENT_LEVEL} from "./helpers/test-contract-patterns.ts";
 
 const phases: Parameters<typeof genPlanningVoicePass>[1][] = ["plan-review", "plan-eng-review", "plan-case-review"];
@@ -47,25 +48,46 @@ describe("planning voice protocol", () => {
         }
     });
 
+    const caseProbes = ["Does every Then make a testable claim",
+        "Does every scenario faithfully express a requirement from the plan doc", "Are there gaps a fresh reader would spot"];
+    const dispatch = {claude: "Agent tool, foreground", codex: 'spawn_agent with fork_turns: "none"', agy: "invoke_subagent"};
     test.each([
-        ["autoplan", "SKILL.md", "CONTEXTUAL", ["plan review", "engineering plan review"]],
-        ["plan-review", "sections/review-sections.md", "OUTSIDE_VOICE", ["Plan Review outside voice"]],
-        ["plan-eng-review", "sections/review-sections.md", "OUTSIDE_VOICE", ["Engineering outside voice"]],
-        ["plan-case-review", "SKILL.md", "CONTEXTUAL", ["plan case review"]],
+        ["autoplan", "SKILL.md", "CONTEXTUAL", [["plan review", PHASE1_PROBES], ["engineering plan review", ENGINEERING_PROBES]]],
+        ["plan-review", "sections/review-sections.md", "OUTSIDE_VOICE", [["Plan Review outside voice", PHASE1_PROBES]]],
+        ["plan-eng-review", "sections/review-sections.md", "OUTSIDE_VOICE", [["Engineering outside voice", ENGINEERING_PROBES]]],
+        ["plan-case-review", "SKILL.md", "CONTEXTUAL", [["plan case review", caseProbes]]],
     ] as const)("%s routes each generated review phase to its own host", (skill, file, prompt, phases) => {
         const products = {
             claude: readFileSync(join(import.meta.dir, "../skills", skill, file), "utf8"),
             codex: readFileSync(codexSkillPath(skill), "utf8"),
             agy: agySkillText(skill),
         };
-        for (const [host, product] of Object.entries(products)) {
-            const passes = product.split(/(?=^#{1,3} )/m).filter(section => section.includes(" run review --agent "));
+        for (const host of ["claude", "codex", "agy"] as const) {
+            const product = products[host];
+            const passes = product.split(/(?=^#{1,3} )/m).filter(section => /parax-agent\.ts["']?\s+[^`\n<]*\brun\s+review\b/.test(section));
             expect(passes, host).toHaveLength(phases.length);
-            for (const [index, phase] of phases.entries()) {
+            for (const [index, [phase, probes]] of phases.entries()) {
                 const pass = passes[index]!;
                 expect(pass, host).toStartWith(`### ${phase} `);
-                expect(pass.match(/parax-agent\.ts" --host \w+ run review --agent "\$REVIEW_AGENT" < "\$\w+"/g), phase)
-                    .toEqual([`parax-agent.ts" --host ${host} run review --agent "$REVIEW_AGENT" < "$${prompt}_PROMPT_FILE"`]);
+                const commands = [...pass.matchAll(/parax-agent\.ts["']?\s+([^`\n<]*?\brun\s+review\b[^`\n]*)/g)];
+                expect(commands.map(match => match[1]), phase)
+                    .toEqual([`--host ${host} run review --agent "$REVIEW_AGENT" < "$${prompt}_PROMPT_FILE"`]);
+                const text = flat(pass);
+                for (const probe of probes) {
+                    expect(text).toContain(`${probe}?`);
+                }
+                expect(text).toContain(dispatch[host]);
+                if (host !== "claude") {
+                    expect(text).not.toContain("Agent tool");
+                }
+                const dual = prompt === "CONTEXTUAL";
+                expect(text.includes("perspective: blind")).toBe(dual);
+                expect(text.includes("perspective: contextual")).toBe(dual);
+                if (dual) {
+                    expect(text).toContain("`[external-unavailable]`, `source: subagent-only`");
+                    expect(text).toContain('mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"');
+                    expect(text).toContain("absolute blind-prompt path and require it to read that file in full");
+                }
             }
         }
     });

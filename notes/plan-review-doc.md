@@ -611,7 +611,7 @@ Implementation Tasks 只承接本轮用户接受的可实施工作；Plan 节点
 | Design system input | 只在 Section 11 适用时引用既有 consumer，传入最新同次快照，将返回的项目设计规范和两项 Plan 设计内容用于一致性检查；核对调用位置、同次输入、结果用途及只读边界，读取状态和失败处理沿公共合同 |
 | Plan entry | 选用 plan-review 模式；无适用 Plan 停止；成功后保留准备命令返回的正式引用和工作稿路径，再严格读取唯一修订并保持身份 |
 | Requirement clarification | 前提挑战时完整重梳，适用 Independent Review 与 Spec Review 不被跳过；各自许可、宿主、次数与不可用出口不变；候选决定后才回写当前 Plan，不新建或提前发布，不启动下一 Skill |
-| Plan updates | 局部基础修改、七列失败模式、整节替换与空数组移除；重梳有对应真实结果才改独立证据或顾虑，合并有效原文和决定审计；无结果保留旧节点且不冒充本轮；工程失败表、设计节点和独立 CASE 不变。`test/plan-review-interruption-recovery.test.ts` 验证真实命令拒写后保留工作稿；`test/gen-plan-review-requirement-clarification.test.ts` 验证写入或读回失败后保留输入并停止依赖步骤 |
+| Plan updates | 局部基础修改、七列失败模式、整节替换与空数组移除；重梳有对应真实结果才改独立证据或顾虑，合并有效原文和决定审计；无结果保留旧节点且不冒充本轮；工程失败表、设计节点和独立 CASE 不变。`test/plan-cli.test.ts` 验证真实命令拒写后保留工作稿，`test/review-log-project-plan.test.ts` 验证评审记录拒收非法 Plan 路径；`test/gen-plan-review-requirement-clarification.test.ts` 验证写入或读回失败后保留输入并停止依赖步骤 |
 | Clarification statistics | 重梳公共步骤按实际复核结果记录，不等待候选采用或父流程发布；父流程不重复调用，不混入方向或阶段外审记录 |
 | Plan Direction integration | 所有模式在 Phase 1 保留历史 latest/read：none 继续，查询或读取错误报原错，只略过依赖该历史证据的判断；生成步骤只在扩展模式、提案决定后和实现决定前调用；本轮严格结果用于主审和外部意见 |
 | Tasks and TODO integration | 输入本轮接受与延期的真实工作（含 Phase 5 选 D 的已批准项）；阶段发布从正式 Plan 取任务，与保留的最终输入核对，成功后清理输入；非扩展模式不因 TODO 决定读写方向产物；已定事项不再问 |

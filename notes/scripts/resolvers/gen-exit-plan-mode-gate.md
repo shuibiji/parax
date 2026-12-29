@@ -50,8 +50,7 @@ codex 本次无需发布报告 → 跳过；应发布但失败或结果不明 �
 
 ## Tests
 
-- `test/gen-exit-plan-mode-gate.test.ts` 检查六个入口生成的指令和补读命令的实际参数。
-- `test/exit-plan-mode-gate.test.ts` 检查 各宿主消费产物的门禁位置、末行阻断及宿主改写。
+- `test/gen-exit-plan-mode-gate.test.ts` 检查六个入口生成的指令和补读命令的实际参数，核对三家宿主产物的门禁位置、五个报告入口的写入规则和报告末行要求。
 - `test/resolver-sections-contract.test.ts` 对照四个规划评审的写入与报告交接。
 - `test/review-log-project-plan.test.ts` 调用报告 CLI，检查无未决、本轮条目和历史汇总的实际末行。
 - `test/skill-e2e-dynamic-generators.test.ts` 的两个付费用例区分台账失败、报告无效、历史汇总和无 Plan 咨询。模型判定需单独运行付费测试。

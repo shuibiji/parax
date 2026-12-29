@@ -27,7 +27,7 @@ function product(skill: string): string {
             const path = join(directory, name);
             if (statSync(path).isDirectory()) {
                 walk(path);
-            } else if (path.endsWith(".md") && !path.endsWith(".tmpl")) {
+            } else if (path.endsWith(".md")) {
                 files.push(path);
             }
         }
@@ -56,13 +56,7 @@ function reviewProblems(review: string): string[] {
         "parax-design.ts audit bootstrap-clear",
         "parax-design.ts audit baseline-list",
         "parax-design.ts audit bootstrap-decline",
-        "write-design-outside-voices",
         "parax-design.ts system write",
-        "**Full:** 5–8 relevant pages, all dimensions, responsive checks and key flows",
-        "**Quick:** homepage plus two key pages, first impression, inferred system and a reduced checklist",
-        "**Deep:** 10–15 pages and every in-scope interaction flow",
-        "**Diff-aware:** changed routes plus shared-system impact, when reviewing a feature branch",
-        "**Regression:** complete current audit plus comparison against a selected old baseline",
     ]) {
         if (!review.includes(marker)) {
             problems.push(`design-review lacks ${marker}`);
@@ -75,7 +69,6 @@ describe("full Design review artifact consumption", () => {
     test("browser evidence reaches the audit, report readback, and TODO paths", () => {
         const review = product("design-review");
         expect(reviewProblems(review)).toEqual([]);
-        expect(review).not.toContain("parax-visual-compare.ts init");
         expect(review).not.toContain("parax-visual-target");
         expect(review).toContain("A running real page is required");
         expect(review).toContain("A Plan and a prototype are optional");

@@ -386,6 +386,9 @@ describe("standalone Plan Review records", () => {
         }));
         expect(negative.status).toBe(1);
         expect(negative.stderr).toContain("review-log write: outside-voice findings must be a non-negative integer");
+        const invalidPath = writePlanReview(repo, home, "../plan.md", planReviewInput({issues_found: 0}));
+        expect(invalidPath.status).toBe(1);
+        expect(invalidPath.stderr).toContain("INVALID_PLAN_PATH");
         expect(readReviews(repo, home)).toEqual([]);
     });
 

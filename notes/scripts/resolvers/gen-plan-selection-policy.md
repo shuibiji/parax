@@ -55,7 +55,7 @@
 
 ## Tests
 
-`test/gen-plan-selection-policy.test.ts` 验证非法参数，核对七种模式的无计划出口，比较六种默认模式的 Bash 块，并核对 `explicit` 只使用获准目标或列选，并在真实夹具中执行发现、列选和正式引用读取，核对所选引用、快照、错误输出和退出码。`test/plan-selection-prose.test.ts` 比较六种模式的公共正文，分别核对六个无计划出口和两类引用交接。`test/plan-discovery.test.ts` 验选择优先级，并通过公共渲染接口核对全部 14 处模板及其模式：
+`test/gen-plan-selection-policy.test.ts` 验证非法参数，核对七种模式的无计划出口，比较六种默认模式的 Bash 块，并核对 `explicit` 只使用获准目标或列选，并在真实夹具中执行发现、列选和正式引用读取，核对所选引用、快照、错误输出和退出码。同一测试还比较六种默认模式的公共正文，核对两类引用交接。`test/plan-discovery.test.ts` 验选择优先级，并通过公共渲染接口核对全部 14 处模板及其模式：
 
 | Mode | Consumers |
 |---|---|

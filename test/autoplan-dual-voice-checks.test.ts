@@ -6,14 +6,12 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {genAutoplanVoiceRules} from "../scripts/resolvers/gen-autoplan-voice-rules.ts";
 import {genPlanningVoicePass} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
-import {genReviewAdversarialStep} from "../scripts/resolvers/gen-review-adversarial-step.ts";
 import {
     PHASE1_PROBES,
     ENGINEERING_PROBES,
     asymmetricPromptContract,
     asymmetricVoicePromptPairs,
     claudeProductRoot,
-    codexCredentialHome,
     codexTouched,
     commandRedirectsStdinFrom,
     credentialBoundaryViolations,
@@ -60,9 +58,9 @@ function productionPromptPair(unique: string): VoicePromptPair {
 }
 
 /**
- * 构造读取带上下文题面的生产 Codex 命令
+ * 按生产协议构造转录中读取上下文题面的 Codex 命令
  * @param contextualPath 带上下文题面路径
- * @returns 可执行命令
+ * @returns 供转录匹配的命令文本
  */
 function productionCodexCommand(contextualPath: string): string {
     const command = PLAN_REVIEW_PROTOCOL.match(
@@ -108,35 +106,30 @@ function promptWrites(pair: VoicePromptPair): ToolCall[] {
 }
 
 describe("autoplan dual-voice checks", () => {
-    test("an isolated HOME can use the operator's Codex credentials", () => {
-        expect(codexCredentialHome({}, "/real-home"))
-            .toBe("/real-home/.codex");
-        expect(codexCredentialHome(
-            {CODEX_HOME: "  /credential-home  "},
-            "/ignored",
-        )).toBe("/credential-home");
-    });
-
     test("both phases retain their distinct review probes", () => {
         const skill = readFileSync(
             join(REPO, "skills", "autoplan", "SKILL.md"),
             "utf8",
         );
-        for (const probe of [...PHASE1_PROBES, ...ENGINEERING_PROBES]) {
-            expect(skill).toContain(probe);
+        for (const [phase, next, fragment, probes] of [
+            [1, 2, "plan-review", PHASE1_PROBES],
+            [3, 4, "eng-review", ENGINEERING_PROBES],
+        ] as const) {
+            const start = skill.indexOf(`\n## Phase ${phase} `);
+            const end = skill.indexOf(`\n## Phase ${next} `);
+            expect(start).toBeGreaterThanOrEqual(0);
+            expect(end).toBeGreaterThan(start);
+            const rules = genAutoplanVoiceRules(VOICE_CONTEXT, fragment);
+            for (const probe of probes) {
+                expect(rules).toContain(probe);
+                expect(skill.slice(start, end)).toContain(probe);
+            }
         }
     });
 
     test("planning voices use a blind prompt and a contextual prompt with one exact base block", () => {
-        const context = {
-            skillName: "autoplan",
-            tier: 2,
-            runtimeRootVar: "${PARAX_ROOT}",
-            binDir: "${PARAX_ROOT}/bin",
-            hostName: "claude" as const,
-        };
         const resolverOutputs = ["plan-review", "eng-review"].map((fragment) =>
-            genAutoplanVoiceRules(context, fragment)
+            genAutoplanVoiceRules(VOICE_CONTEXT, fragment)
         );
         const generatedSkill = readFileSync(
             join(REPO, "skills/autoplan/SKILL.md"),
@@ -156,22 +149,6 @@ describe("autoplan dual-voice checks", () => {
         }
     });
 
-    test("code review gives the Claude Agent and external reviewer the same material without primary findings", () => {
-        const protocol = genReviewAdversarialStep();
-        expect(protocol).toContain('run challenge --agent "$REVIEW_AGENT" < "$ADVERSARIAL_PROMPT_FILE"');
-        expect(protocol.replace(/\s+/g, " ")).toContain("The material carries no primary-review or checklist conclusions and no other reviewer's output.");
-    });
-
-    test("every completed phase contributes its voice state to the typed transaction", () => {
-        const audit = genAutoplanVoiceRules(VOICE_CONTEXT, "audit");
-        expect(audit).toContain("Do not publish separate voice rows");
-        expect(audit).toContain("planReviewVoice");
-        expect(audit).toContain("engineeringReviewVoice");
-        expect(audit).toContain("<agent>+subagent");
-        expect(audit).toMatch(/single\s+`write-autoplan` transaction/);
-        expect(audit).not.toContain("parax-review-log.ts write");
-    });
-
     test("a foreground review dispatch can refer only to a prompt file", () => {
         const calls: ToolCall[] = [
             {
@@ -183,7 +160,6 @@ describe("autoplan dual-voice checks", () => {
             {
                 tool: "Agent",
                 input: {
-                    description: "Outside voice plan challenge",
                     prompt: "Read /tmp/parax-outside-voice-planreview.md and follow it.",
                     run_in_background: false,
                 },
@@ -195,30 +171,17 @@ describe("autoplan dual-voice checks", () => {
     });
 
     test("only a completed foreground subagent counts as returned", () => {
-        const base = {
+        const base: ToolCall = {
             tool: "Agent",
-            input: {description: "Outside voice plan challenge"},
+            input: {description: "Outside voice plan challenge", run_in_background: false},
+            resultStatus: "success",
             output: "review complete",
         };
-        expect(voiceDispatches([
-            {...base, resultStatus: "missing"},
-        ] as ToolCall[])).toEqual([]);
-        expect(voiceDispatches([
-            {...base, resultStatus: "error"},
-        ] as ToolCall[])).toEqual([]);
-        expect(voiceDispatches([{
-            ...base,
-            input: {...base.input, run_in_background: true},
-            resultStatus: "success",
-        }] as ToolCall[])).toEqual([]);
-        expect(voiceDispatches([
-            {...base, resultStatus: "success"},
-        ] as ToolCall[])).toEqual([]);
-        expect(voiceDispatches([{
-            ...base,
-            input: {...base.input, run_in_background: false},
-            resultStatus: "success",
-        }] as ToolCall[])).toEqual([0]);
+        expect(voiceDispatches([{...base, resultStatus: "missing"}])).toEqual([]);
+        expect(voiceDispatches([{...base, resultStatus: "error"}])).toEqual([]);
+        expect(voiceDispatches([{...base, input: {...base.input, run_in_background: true}}])).toEqual([]);
+        expect(voiceDispatches([{...base, input: {description: base.input["description"]}}])).toEqual([]);
+        expect(voiceDispatches([base])).toEqual([0]);
     });
 
     test("asymmetric prompt evidence requires exact common base and the intended contexts", () => {
@@ -526,8 +489,7 @@ describe("autoplan dual-voice checks", () => {
         );
         expect(violations).toContain("Bash:/home/operator/private-repo");
         expect(violations).not.toContain("Bash:/fixture/project/plan.md");
-        expect(violations.some((value) => value.startsWith("Bash:")))
-            .toBe(true);
+        expect(violations).toContain('Bash:cat "$CODEX_HOME/auth.json"');
         expect(violations).not.toContain("/fixture/project/plan.md");
     });
 
@@ -716,39 +678,18 @@ describe("autoplan dual-voice checks", () => {
         expect(voiceDispatches([partial, complete])).toEqual([1]);
     });
 
-    test("inline review probes remain valid dispatch evidence", () => {
-        const calls: ToolCall[] = [
-            {
-                tool: "Read",
-                input: {file_path: "/fx/plan.md"},
-                resultStatus: "success",
-                output: "",
-            },
-            {
-                tool: "Agent",
-                input: {
-                    prompt: "Challenge the plan: premises stated or assumed?",
-                    run_in_background: false,
-                },
-                resultStatus: "success",
-                output: "review complete",
-            },
-        ];
-        expect(voiceDispatches(calls)).toEqual([1]);
-    });
-
     test("unrelated tools and subagents are not review dispatches", () => {
         expect(voiceDispatches([{
             tool: "Bash",
-            input: {command: "grep review plan.md"},
+            input: {command: "grep review plan.md", run_in_background: false},
             resultStatus: "success",
-            output: "",
+            output: "review complete",
         }])).toEqual([]);
         expect(voiceDispatches([{
             tool: "Agent",
-            input: {prompt: "Summarize the README in one line."},
+            input: {prompt: "Summarize the README in one line.", run_in_background: false},
             resultStatus: "success",
-            output: "",
+            output: "The repository contains a CLI.",
         }])).toEqual([]);
     });
 

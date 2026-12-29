@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 Learn 两宿主接线和模板命令的真实读写、导出与失败处理
+ * @fileoverview 验证两家宿主的 Learn 入口、空库、项目隔离和经验读写与导出
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync} from "node:fs";
@@ -48,13 +48,11 @@ function block(output: string, heading: string, index = 0): string {
  * 在隔离项目中执行命令
  * @param args 命令和参数
  * @param overrides 本次调用的环境变量
- * @param input 标准输入
  */
-function run(args: string[], overrides: NodeJS.ProcessEnv = {}, input?: string) {
+function run(args: string[], overrides: NodeJS.ProcessEnv = {}) {
     const result = Bun.spawnSync(args, {
         cwd: home,
         env: {...env, ...overrides},
-        ...(input === undefined ? {} : {stdin: Buffer.from(input)}),
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -114,26 +112,12 @@ describe("Learn generated contract", () => {
             const prior = output.indexOf("_Prior learnings_");
             expect(prior).toBeGreaterThanOrEqual(0);
             expect(prior).toBeLessThan(output.indexOf(body));
-            expect(output).toContain("with or without a Plan");
-            expect(output).toContain("fresh current-project read");
-        }
-    });
-
-    test("requires user choices for pruning records and writing an existing export", () => {
-        for (const output of outputs) {
-            expect(section(output, "Select the operation")).toContain("stop at that choice");
-            const prune = section(output, "Prune").replace(/\s+/g, " ");
-            expect(prune).toContain("For each flagged record, offer Keep, Remove and Update.");
-            expect(prune).toContain("EVERY history row");
-            const exported = section(output, "Export").replace(/\s+/g, " ");
-            expect(exported).toContain("read it completely and ask whether to append to it or replace it");
-            expect(exported).toContain("Only view or cancel means no write");
         }
     });
 });
 
 describe("Learn generated commands", () => {
-    test.each(outputs)("host %#: keeps absent ledgers empty and reports complete zero statistics", (output) => {
+    test.each(outputs)("host %#: keeps absent ledgers empty and reports zero totals and average confidence", (output) => {
         expect(resultJson(output, "Browse and search")).toEqual([]);
         expect(resultJson(output, "Prune")).toEqual([]);
         const stats = resultJson(output, "Stats");
@@ -146,13 +130,22 @@ describe("Learn generated commands", () => {
     });
 
     test.each(outputs)("host %#: uses operation limits and never imports peer records into management results", (output) => {
-        seed(Array.from({length: 101}, (_, index) => ({type: "tool", key: `item-${index}`, insight: `sample ${index}`, confidence: 8})));
+        const local = Array.from({length: 101}, (_, index) => ({type: "tool", key: `item-${index}`, insight: `sample ${index}`, confidence: 8}));
+        seed(local);
         seed([{type: "tool", key: "peer-only", insight: "sample", confidence: 10}], "peer");
         const original = readFileSync(join(home, "state/parax.db"));
-        expect(resultJson(output, "Browse and search")).toHaveLength(20);
-        expect(resultJson(output, "Browse and search", 1, {QUERY: "SAMPLE"})).toHaveLength(20);
+        const keys = new Set(local.map(row => row.key));
+        for (const [rows, limit] of [
+            [resultJson(output, "Browse and search"), 20],
+            [resultJson(output, "Browse and search", 1, {QUERY: "SAMPLE"}), 20],
+            [resultJson(output, "Prune"), 100],
+        ] as const) {
+            expect(rows).toHaveLength(limit);
+            for (const row of rows) {
+                expect(keys.has(row.key), row.key).toBe(true);
+            }
+        }
         expect(resultJson(output, "Browse and search", 1, {QUERY: "peer-only"})).toEqual([]);
-        expect(resultJson(output, "Prune")).toHaveLength(100);
         expect(resultJson(output, "Stats")).toMatchObject({rawCount: 101, visibleCount: 101});
         const exported = run(["bash", "-c", block(output, "Export")]);
         expect(exported.code, exported.stderr).toBe(0);

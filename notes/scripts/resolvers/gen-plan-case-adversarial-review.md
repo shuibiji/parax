@@ -32,4 +32,4 @@
 
 ## Tests
 
-`test/gen-plan-case-adversarial-review.test.ts`；另见 `test/plan-case-voice-rules.test.ts`。核对产物准备后、完整主审前的调用位置，以及真实准备上下文、完整共同输入、两路和不可用时的处理；生成文本检查不代替真实外审执行。
+`test/gen-plan-case-adversarial-review.test.ts`；另见 `test/gen-planning-voice-protocol.test.ts`。核对产物准备后、完整主审前的调用位置，以及真实准备上下文、完整共同输入、两路和不可用时的处理；生成文本检查不代替真实外审执行。

@@ -32,4 +32,4 @@ plan-eng-review 用 `{{IMPLEMENTATION_PARALLELISM_ADVISORY}}` 生成评审指令
 ## Tests
 
 - `test/gen-implementation-parallelism-advisory.test.ts`：检查三家宿主的生成指令和缺省宿主的输出。
-- `test/codex-agent-generation.test.ts`：直接调用生成器核对宿主差异，检查 Codex 成品的章节顺序、建议段用语和全文隔离语法。
+- `test/codex-agent-generation.test.ts`：检查 Codex 成品的章节顺序、建议段用语和全文隔离语法。

@@ -6,6 +6,20 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 
+/**
+ * 按起止标题截取指定步骤
+ * @param text 宿主产物正文
+ * @param heading 起始标题
+ * @param next 结束标题
+ */
+function section(text: string, heading: string, next: string): string {
+    const start = text.lastIndexOf(heading);
+    const end = text.indexOf(next, start + heading.length);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    return text.slice(start, end);
+}
+
 test.each(["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"])("%s publishes its own managed stage", skill => {
     const source = readFileSync(join(import.meta.dir, "../skills", skill, "SKILL.md.tmpl"), "utf8");
     const stage = source.split("\n\n").find(part => part.startsWith("**Managed single-stage (`auto` / `autopilot`):**"));
@@ -25,7 +39,7 @@ test.each(["plan-review", "plan-design-review", "plan-case-review", "plan-eng-re
 
 test("autopilot handles routine Plan choices before manual gates and returns the actual publication", () => {
     const plan = readFileSync(codexSkillPath("plan"), "utf8");
-    const entry = plan.split("# Plan\n")[1]!.split("## Phase 1:")[0]!;
+    const entry = section(plan, "\n# Plan\n", "## Phase 1:");
     expect(entry).toMatch(/`autopilot`[\s\S]+`auto_policy`[\s\S]+`events`/);
     expect(entry).toMatch(/missing permission[\s\S]+risk acceptance[\s\S]+never sign/i);
     expect(plan).toMatch(/PREMISES:[\s\S]*`autopilot`[\s\S]*plain text to confirm/);
@@ -40,19 +54,18 @@ test.each([
     ["plan-case-review", "### Decide each finding", "### Final consistency", "### Handoff"],
 ] as const)("%s leaves the next assignment to the parent", (skill, choice, end, handoff) => {
     const body = readFileSync(codexSkillPath(skill), "utf8");
-    expect(body.split(choice)[1]!.split(end)[0]).toContain("`auto_policy`");
-    expect(body.split(handoff).at(-1)!.split("\n##")[0]).toMatch(/Managed single-stage[\s\S]+return[\s\S]+parent/);
+    expect(section(body, choice, end)).toContain("`auto_policy`");
+    expect(section(body, handoff, "\n##")).toMatch(/Managed single-stage[\s\S]+return[\s\S]+parent/);
 });
 
 test("managed reviews keep requirements and CASE even for small fixes", () => {
     const source = readFileSync(join(import.meta.dir, "../skills/autoplan/SKILL.md.tmpl"), "utf8");
-    const contract = readFileSync(join(import.meta.dir, "../notes/autoplan-doc.md"), "utf8");
     const {"allowed-tools": tools} = Bun.YAML.parse(source.split("---")[1]!) as {"allowed-tools": string[]};
     expect(tools).toContain("Write");
     expect(tools).not.toContain("Edit");
     expect(source).toContain("`auto` or `autopilot` only, follow the parent's selected phases and gates in this order: "
         + "`plan-review`, `plan-design-review` for UI or existing `approvedMockups`, `plan-case-review`, then `plan-eng-review`");
-    expect(source + contract).not.toMatch(/autopilot small[- ]fix|Case pruned|裁剪 Case|略过需求审和用例审/i);
+    expect(source).toContain("Always run requirements, Case and Engineering");
 });
 
 for (const [host, doc] of [

@@ -57,7 +57,7 @@ describe("shared project Plan discovery", () => {
         expect(carried).toBeGreaterThan(listing);
         expect(selection).toBeGreaterThan(carried);
         expect(text).toContain("Do not scan again");
-        expect(text).toContain("silently replacing it would act on a different requirement");
+        expect(text).toContain("An explicit or carried reference that cannot be read is an error. Follow the failure handling below; silently replacing it would act on a different requirement.");
     });
 
     test("the default is the most recently modified canonical Plan on the branch, then in the project", () => {
@@ -86,28 +86,20 @@ describe("shared project Plan discovery", () => {
         expect(text).toContain("Retain that complete object as `PLAN_SNAPSHOT`");
         expect(text).toContain("set `PLAN_FILE` from its exact `planPath`");
         expect(text).toContain("use only its `body` and typed fields for this run");
-        expect(text).toContain("Do not reopen the durable Plan");
-        expect(text).toContain("rescan after selection");
-        expect(text).toContain("use `Supersedes` to choose a Plan");
+        expect(text).toContain("Do not reopen the durable Plan, call a second node parser, rescan after selection, or use `Supersedes` to choose a Plan.");
     });
 
     for (const [skill, [mode, section]] of Object.entries(MODES)) {
         const entry = `skills/${skill}/SKILL.md.tmpl`;
         const selection = section ? `skills/${skill}/sections/${section}.md.tmpl` : entry;
-        test(`${skill} template declares the intended selection mode`, () => {
+        test(`${skill} template expands the intended selection mode`, () => {
             if (section) {
                 expect(file(entry)).toContain(`{{SECTION:${section}}}`);
             }
-            expect(file(selection)).toContain(
-                `{{PLAN_SELECTION_POLICY:${mode}}}`,
-            );
-        });
-
-        test(`${skill} selection placeholder expands through the public renderer`, () => {
-            const placeholder = file(selection)
-                .match(/\{\{PLAN_SELECTION_POLICY:[\w-]+\}\}/)?.[0];
-            expect(placeholder).toBeDefined();
-            expect(renderTemplate(placeholder!, skill)).toBe(genPlanSelectionPolicy(mode));
+            const template = file(selection);
+            const modes = [...template.matchAll(/\{\{PLAN_SELECTION_POLICY:([\w-]+)\}\}/g)].map(match => match[1]);
+            expect(modes).toEqual([mode]);
+            expect(renderTemplate(template, skill)).toContain(genPlanSelectionPolicy(mode));
         });
     }
 });

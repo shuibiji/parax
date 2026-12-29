@@ -23,7 +23,7 @@
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 运行时缺失或启动未取得项目标识 | 跳过整段，不执行 `recent` | 段首读取启动标志 | `test/gen-prior-decisions.test.ts`、`test/decision-log-plan-wiring.test.ts`：11 个入口均在查询前给出跳过条件 |
+| 运行时缺失或启动未取得项目标识 | 跳过整段，不执行 `recent` | 段首读取启动标志 | `test/gen-prior-decisions.test.ts`：11 个入口均在查询前给出跳过条件 |
 | 这次恢复已经查过 | 沿用同一项目和分支的结果，包括空数组；已报告的失败不重试、不重复报告 | 本段的读取条件 | `test/gen-prior-decisions.test.ts`：复用本次查询 |
 | 本次还没查 | 执行 `recent`，用返回的适用决定约束调查和澄清 | `parax-decision.ts recent` | `test/gen-prior-decisions.test.ts`：从生成文字取出命令，写入决定后读回 |
 | 成功返回且有诊断 | 说明实际错误，保留返回的有效记录 | 同一次调用的标准输出和标准错误 | `test/gen-prior-decisions.test.ts`：成功返回时的诊断处理 |
@@ -37,4 +37,4 @@
 
 ## Tests
 
-`test/gen-prior-decisions.test.ts`；Plan 模板顺序和 11 个入口的正式生成段见 `test/decision-log-plan-wiring.test.ts`。
+11 个入口的正式生成段见 `test/gen-prior-decisions.test.ts`；Plan 模板顺序见 `test/plan-common-mechanisms.test.ts`。

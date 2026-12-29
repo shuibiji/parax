@@ -2,15 +2,13 @@
  * @fileoverview 验证单个 Plan 对共享机制的接线顺序、宿主分支和严格 CLI 结果
  */
 import {describe, expect, test} from "bun:test";
-import {mkdirSync, readFileSync} from "node:fs";
+import {mkdirSync, readFileSync, rmdirSync} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {getHostConfig} from "../hosts";
 import {addTodo} from "../lib/services/todos.ts";
 import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
-import type {BuildContext} from "../scripts/resolvers";
-import {genPlanIndependentReview} from "../scripts/resolvers/gen-plan-independent-review.ts";
 import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -19,22 +17,6 @@ const PLAN_WRITING = readFileSync(
     join(ROOT, "skills", "plan", "sections", "plan-writing.md.tmpl"),
     "utf8",
 );
-
-/**
- * 构建 Plan 的宿主上下文
- * @param hostName 宿主名称
- * @returns 动态构建上下文
- */
-function context(hostName: "claude" | "codex" | "agy"): BuildContext {
-    return {
-        skillName: "plan",
-        tier: 2,
-        runtimeRootVar: "${PARAX_ROOT}",
-        binDir: "${PARAX_ROOT}/bin/",
-        model: hostName,
-        hostName,
-    };
-}
 
 /**
  * 校验一组标记严格递增
@@ -76,6 +58,7 @@ function runCli(root: string, script: string, args: string[], input = "") {
 describe("Plan common mechanism wiring", () => {
     test("keeps shared mechanisms at their current Plan phase boundaries", () => {
         expectOrder(PLAN_TEMPLATE, [
+            "{{PREAMBLE}}",
             "**HARD GATE:**",
             "{{PRIOR_DECISIONS}}",
             "## Phase 1: Context Gathering",
@@ -98,6 +81,9 @@ describe("Plan common mechanism wiring", () => {
             "## Phase 5: Formal Plan",
             "Complete Plan draft — Accept, Revise, or Restart?",
             "printf '%s' \"$PLAN_JSON\" | bun \"${PARAX_ROOT}/bin/parax-plan.ts\" publish",
+            "PLAN_PUBLISHED",
+            "PLAN_SNAPSHOT",
+            "{{CAPTURE_DECISIONS}}",
             "## Phase 6: Handoff",
         ]);
         const search = PLAN_TEMPLATE.replace(/\s+/g, " ");
@@ -112,14 +98,6 @@ describe("Plan common mechanism wiring", () => {
         );
         expect(search).toContain("If declined, skip this phase entirely");
         expect(search).toContain("Search unavailable — proceeding with in-distribution knowledge only.");
-    });
-
-    test.each(["claude", "codex", "agy"] as const)("%s offers one optional independent review", (host) => {
-        const output = genPlanIndependentReview(context(host));
-        expect(output).toContain(`parax-agent.ts" --host ${host} run review --agent "$REVIEW_AGENT"`);
-        expect(output).toContain("Keep at most one usable result");
-        expect(output).toContain("set `independentReviewEvidence` to `null`");
-        expect(output).toContain("never treat the reviewer's opinion as the user's decision");
     });
 
     test("renders the current common mechanisms into Claude and Codex Plan products", () => {
@@ -152,8 +130,8 @@ describe("Plan common mechanism CLI outcomes", () => {
             runtimePaths: ["bin", "lib"],
             tmpPrefix: "parax-plan-common-todos-",
         });
-        mkdirSync(join(fx.root, "tmp"), {recursive: true});
         try {
+            mkdirSync(join(fx.root, "tmp"), {recursive: true});
             const missing = runCli(fx.root, "parax-todos.ts", ["check"]);
             expect(missing.status, missing.stderr).toBe(3);
             expect(JSON.parse(missing.stdout)).toMatchObject({status: "missing"});
@@ -177,6 +155,7 @@ describe("Plan common mechanism CLI outcomes", () => {
             });
         } finally {
             fx.cleanup();
+            rmdirSync(fx.logDir);
         }
     });
 
@@ -187,8 +166,8 @@ describe("Plan common mechanism CLI outcomes", () => {
             runtimePaths: ["bin", "lib"],
             tmpPrefix: "parax-plan-common-learning-",
         });
-        mkdirSync(join(fx.root, "tmp"), {recursive: true});
         try {
+            mkdirSync(join(fx.root, "tmp"), {recursive: true});
             const valid = JSON.stringify({
                 type: "pitfall",
                 key: "cache-rejection-retry",
@@ -210,7 +189,7 @@ describe("Plan common mechanism CLI outcomes", () => {
                 skill: "plan",
             });
             const rejected = runCli(fx.root, "parax-learning.ts", ["log"], invalid);
-            expect(rejected.status).not.toBe(0);
+            expect(rejected.status).toBe(1);
             expect(rejected.stderr).toContain("confidence must be int 1-10");
 
             const searched = runCli(fx.root, "parax-learning.ts", ["search", "--limit", "10"]);
@@ -219,6 +198,7 @@ describe("Plan common mechanism CLI outcomes", () => {
             expect(rows.map((row) => row["key"])).toEqual(["cache-rejection-retry"]);
         } finally {
             fx.cleanup();
+            rmdirSync(fx.logDir);
         }
     });
 });

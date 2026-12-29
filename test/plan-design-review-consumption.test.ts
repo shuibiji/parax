@@ -3,7 +3,7 @@
  */
 import {checkPlanArtifactShape, planProject, planBody, seedPlan, seedCase, projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -59,13 +59,11 @@ interface PlanFixture {
 /**
  * 在现存夹具仓库执行 Git
  * @param repo 隔离仓库路径
+ * @param env 夹具环境
  * @param args Git 参数
  */
-function git(repo: string, ...args: string[]): void {
-    if (!roots.some((root) => repo === join(root, "repo")) || !existsSync(repo)) {
-        throw new Error("Git fixture must use an existing isolated repository directory");
-    }
-    const result = Bun.spawnSync(["git", ...args], {cwd: repo, stdout: "pipe", stderr: "pipe"});
+function git(repo: string, env: Record<string, string>, ...args: string[]): void {
+    const result = Bun.spawnSync(["git", ...args], {cwd: repo, env, stdout: "pipe", stderr: "pipe"});
     expect(result.exitCode, result.stderr.toString()).toBe(0);
 }
 
@@ -83,13 +81,16 @@ function fixture(): PlanFixture {
     for (const directory of [repo, home, temp, join(state, "tmp")]) {
         mkdirSync(directory, {recursive: true});
     }
-    git(repo, "init", "-q", "-b", "main");
-    git(repo, "config", "user.name", "design fixture");
-    git(repo, "config", "user.email", "design@fixture.test");
+    const env: Record<string, string> = {...process.env, HOME: home, PARAX_STATE_ROOT: state, TMPDIR: temp};
+    for (const key of ["PARAX_PROJECT_SLUG", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) {
+        delete env[key];
+    }
+    git(repo, env, "init", "-q", "-b", "main");
+    git(repo, env, "config", "user.name", "design fixture");
+    git(repo, env, "config", "user.email", "design@fixture.test");
     writeFileSync(join(repo, "README.md"), "fixture\n");
-    git(repo, "add", "README.md");
-    git(repo, "commit", "-qm", "fixture");
-    const env = {...process.env, HOME: home, PARAX_STATE_ROOT: state, TMPDIR: temp};
+    git(repo, env, "add", "README.md");
+    git(repo, env, "commit", "-qm", "fixture");
     const slug = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], {
         cwd: repo, env, stdout: "pipe", stderr: "pipe",
     });
@@ -129,11 +130,10 @@ function stagePlan(fx: PlanFixture): string {
 /**
  * 读取 Skill 产物
  * @param skill Skill 名称
- * @param relative Skill 内相对路径
  * @returns 文件内容
  */
-function product(skill: string, relative = "SKILL.md.tmpl"): string {
-    return readFileSync(join(ROOT, "skills", skill, relative), "utf8");
+function product(skill: string): string {
+    return readFileSync(join(ROOT, "skills", skill, "SKILL.md.tmpl"), "utf8");
 }
 
 afterEach(() => {
@@ -234,7 +234,6 @@ describe("Approved Mockups plan artifact", () => {
         const snapshot = JSON.parse(read.stdout);
         expect(snapshot.approvedMockups).toEqual([CHECKOUT, PROFILE]);
         expect(snapshot.body).toBe(JSON.parse(revision.stdout).body);
-        expect(Object.keys(snapshot.approvedMockups[0])).toEqual(["screen", "path", "direction", "notes"]);
         expect(snapshot.implementationTasks.tasks[0]).toMatchObject({effortHuman: "~2h", effortCc: "~15min"});
     });
 
@@ -263,33 +262,31 @@ describe("Approved Mockups plan artifact", () => {
         expect(validation.stderr.toString()).toContain(`Approved visual target has no CASE scenario: ${PROFILE.path}`);
     });
 
-    test.each(["{", JSON.stringify({mockups: [{...CHECKOUT, path: "../relative.png"}]})])(
-        "rejects linked or invalid input %s and preserves the staged and formal Plan", (content) => {
-            const fx = fixture();
-            const staged = stagePlan(fx);
-            const before = readFileSync(staged, "utf8");
+    test.each([
+        ["linked input", JSON.stringify({mockups: [CHECKOUT]}), "expected a regular file"],
+        ["malformed JSON", "{", "expected JSON"],
+        ["parent path", JSON.stringify({mockups: [{...CHECKOUT, path: "../relative.png"}]}), "invalid visual target"],
+    ] as const)("rejects %s and preserves the input, revision and published Plan", (kind, content, error) => {
+        const fx = fixture();
+        const staged = stagePlan(fx);
+        const before = readFileSync(staged, "utf8");
+        if (kind === "linked input") {
             const outside = join(fx.root, "mockups.json");
-            writeFileSync(outside, JSON.stringify({mockups: [CHECKOUT]}));
+            writeFileSync(outside, content);
             symlinkSync(outside, fx.input);
-            expect(runCli(fx, "replace-mockups", staged, fx.input).status).not.toBe(0);
-            rmSync(fx.input);
+        } else {
             writeFileSync(fx.input, content);
-            expect(runCli(fx, "replace-mockups", staged, fx.input).status).not.toBe(0);
-            expect(readFileSync(staged, "utf8")).toBe(before);
-            expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(BASE_PLAN);
-            expect(existsSync(fx.input)).toBe(true);
-        });
+        }
+        const result = runCli(fx, "replace-mockups", staged, fx.input);
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain(error);
+        expect(readFileSync(staged, "utf8")).toBe(before);
+        expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(BASE_PLAN);
+        expect(readFileSync(fx.input, "utf8")).toBe(content);
+    });
 });
 
 describe("Approved Mockups publication wiring", () => {
-    test("plan-design-review stages and publishes mockups through the shared writer", () => {
-        const text = product("plan-design-review") + product("plan-design-review", "sections/review-sections.md.tmpl");
-        expect(text).toContain('parax-plan.ts" prepare-revision "$PLAN_FILE"');
-        expect(text).toMatch(/replace-mockups\s*\\\s*"\$PLAN_TEMP" "\$APPROVED_MOCKUPS_INPUT"/);
-        expect(text).toContain("PLAN_SNAPSHOT.approvedMockups");
-        expect(text).toMatch(/publish-revision\s*\\?\s*"\$PLAN_FILE" "\$PLAN_TEMP"/);
-    });
-
     test("review and ship keep design evidence informational rather than granting clearance", () => {
         const review = product("review");
         expect(review).toContain("Keep each approved row's original `path` as its CASE key.");

@@ -173,7 +173,7 @@ AGY 对每份可派发的清单用 `invoke_subagent` 单独派发，使用全新
 
 差异读取用例提取实际生成的 Bash，在隔离 Git 项目中核对差异规模；用模拟命令核对已跟踪行数求和失败、未跟踪枚举失败和目标读取退出码，并检查普通及含空格安装路径的参数。Ship 记账用例从最终 Codex Step 9 取出带引号的 writer 调用，在含空格的运行时目录和隔离 Git 项目中输入合法的 `type:review, via:ship` 记录，再核对实际回执 `{ledgerPath,records}` 和同一分支读回的 `quality_score` 与 `checklists`。
 
-`test/learning-application-contract.test.ts` 检查评审中经验读取失败的处理，`test/ship-design-evidence.test.ts` 逐宿主核对 Ship 逐项询问修复或跳过，以及刷新经验失败时继续交付的规则。`test/quality-score-formula.test.ts` 检查质量分计算及其消费。选择、步骤引用、建议字段、普通缺陷计分、ASK、成功提示及命中统计规则按生成文本和清单材料核对。
+`test/gen-review-parallel-checklists.test.ts` 检查评审中经验读取失败的处理，`test/ship-design-evidence.test.ts` 逐宿主核对 Ship 逐项询问修复或跳过，以及刷新经验失败时继续交付的规则。`test/quality-score-formula.test.ts` 检查质量分计算及其消费。选择、步骤引用、建议字段、普通缺陷计分、ASK、成功提示及命中统计规则按生成文本和清单材料核对。
 
 `test/skill-e2e-checklist-consumption.test.ts` 的编写题核对八份清单的完整读取及实现结果；评审题核对领域任务收到全文、漏项任务按路径读全材料，并比对各项原始命中、主报告的合并普通缺陷和写入回执中的质量分。普通缺陷按清单、文件和级别对应到领域任务的返回，双方都给出行号时也要对上；各档展示数量是合并汇总的下限，原始命中数量是上限，允许跨清单合并和附录分流。漏项和符合材料协议的建议各记各的命中，不参与领域轮扣分。评审夹具提供了完整目标，清单返回完整性错误时该题失败。
 

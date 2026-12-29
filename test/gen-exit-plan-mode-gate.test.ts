@@ -3,11 +3,46 @@
  */
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
+import {getHostConfig} from "../hosts";
+import {applyPathRewrites, skillInvocationPattern} from "../scripts/host-docs.ts";
+import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review-report.ts";
+import {claudeProductRoot} from "./helpers/autoplan-dual-voice.ts";
+import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 
 import {genExitPlanModeGate} from "../scripts/resolvers/gen-exit-plan-mode-gate.ts";
 
+const skills = ["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review", "autoplan", "codex"];
+
 describe("genExitPlanModeGate", () => {
-    for (const skill of ["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review", "autoplan", "codex"]) {
+    for (const skill of skills) {
+        test.each(["claude", "codex", "agy"] as const)(`%s places the ${skill} gate after the report or self-check`, (name) => {
+            const host = getHostConfig(name);
+            const dir = join(claudeProductRoot(), "skills", skill);
+            const main = name === "agy" ? agySkillText(skill)
+                : readFileSync(name === "claude" ? join(dir, "SKILL.md") : codexSkillPath(skill), "utf8");
+            let before = skill === "autoplan" ? "Complete the applicable phase Section self-checks." : "## Section self-check";
+            if (skill !== "autoplan") {
+                const report = applyPathRewrites(genPlanFileReviewReport(skill), host)
+                    .replace(skillInvocationPattern(skills), (_match, _prefix, target) => host.skillPrefix + target);
+                const body = name === "claude" && skill !== "codex" ? readFileSync(join(dir, "sections/review-sections.md"), "utf8") : main;
+                expect(body.includes(report), `${name} ${skill} report`).toBe(true);
+                if (skill === "codex") {
+                    expect(report).toMatch(/Unresolved-decisions status \(MANDATORY[^\n]+never omitted; the report's final non-whitespace\s+line[\s\S]+exact unbolded line `NO UNRESOLVED DECISIONS`/);
+                    before = report;
+                }
+            }
+            const start = main.lastIndexOf(before);
+            expect(start).toBeGreaterThanOrEqual(0);
+            const gate = applyPathRewrites(genExitPlanModeGate(skill, name), host);
+            expect(main.indexOf(gate)).toBeGreaterThanOrEqual(start + before.length);
+            if (name === "codex") {
+                expect(gate).toContain('bun "${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/bin/parax-plan.ts" read-published "$PLAN_FILE"');
+                expect(gate).not.toContain("ExitPlanMode");
+            }
+        });
+
         test(`${skill} skips without a Plan and blocks on missing results or a broken ledger`, () => {
             const gate = genExitPlanModeGate(skill).replace(/\s+/g, " ");
             expect(gate).toContain("If no Plan is selected for this invocation, skip the checks below.");

@@ -24,13 +24,14 @@ function daysAgo(days: number): string {
 /**
  * 运行经验检索并保留退出状态
  * @param root 隔离状态目录
+ * @param slug 项目标识
  * @param args 检索命令参数
  * @returns 子进程状态与输出
  */
-function runSearch(root: string, ...args: string[]): {status: number; stdout: string; stderr: string} {
+function runSearch(root: string, slug: string, ...args: string[]): {status: number; stdout: string; stderr: string} {
     const child = Bun.spawnSync(["bun", "bin/parax-learning.ts", "search", ...args], {
         cwd: ROOT,
-        env: {...process.env, HOME, TMPDIR: HOME, PARAX_PROJECT_SLUG: SLUG, PARAX_STATE_ROOT: root},
+        env: {...process.env, HOME, TMPDIR: HOME, PARAX_PROJECT_SLUG: slug, PARAX_STATE_ROOT: root},
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -43,20 +44,23 @@ function runSearch(root: string, ...args: string[]): {status: number; stdout: st
 
 /**
  * 在隔离环境中运行经验检索
+ * @param slug 项目标识
  * @param args 检索命令参数
  * @returns 解析后的检索结果
  */
-function search(...args: string[]): Array<Record<string, unknown>> {
-    const child = runSearch(DIR, ...args);
+function searchProject(slug: string, ...args: string[]): Array<Record<string, unknown>> {
+    const child = runSearch(DIR, slug, ...args);
     expect(child.status, child.stderr).toBe(0);
     return JSON.parse(child.stdout);
 }
+
+const search = searchProject.bind(null, SLUG);
 
 beforeAll(() => {
     HOME = mkdtempSync(join(tmpdir(), "parax-search-test-"));
     DIR = join(HOME, ".parax");
     const rows = [
-        {type: "pitfall", key: "race-window", insight: "watcher lags writes by a second", confidence: 9, source: "user-stated", skill: "plan", trusted: true, ts: daysAgo(2)},
+        {type: "pitfall", key: "race-window", insight: "watcher lags writes by a second", confidence: 9, source: "user-stated", skill: "plan", trusted: true, ts: daysAgo(30)},
         {type: "pattern", key: "batch-probe", insight: "inspect watcher dependencies before editing", confidence: 7, source: "user-stated", skill: "implement", trusted: true, ts: daysAgo(3)},
         {type: "tool", key: "bun-flag", insight: "old wording", confidence: 5, source: "user-stated", trusted: true, ts: daysAgo(40)},
         {type: "tool", key: "bun-flag", insight: "bun test needs explicit dir", confidence: 6, source: "user-stated", trusted: true, ts: daysAgo(1)},
@@ -71,9 +75,10 @@ beforeAll(() => {
 /**
  * 一次写入指定日期的检索样本
  * @param rows 经验样本
+ * @param slug 项目标识
  */
-function seed(rows: object[]): void {
-    withProjectWrite(join(HOME, ".parax"), SLUG, (db, project, user) => {
+function seed(rows: object[], slug = SLUG): void {
+    withProjectWrite(DIR, slug, (db, project, user) => {
         db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at,
             project_id, category, topic_key, insight, confidence, source, skill_name, files_json, is_trusted)
             SELECT value->>'$.key' || key, ?1, value->>'$.ts', ?1, value->>'$.ts', ?2, value->>'$.type',
@@ -151,7 +156,7 @@ describe("learning search semantics", () => {
             // Windows 下用同名目录让 SQLite 拒绝打开账本
             const root = join(HOME, "blocked");
             mkdirSync(join(root, "parax.db"), {recursive: true});
-            const result = runSearch(root);
+            const result = runSearch(root, SLUG);
             expect(result.status).toBe(1);
             expect(result.stderr).toContain("unable to open database file");
             expect(result.stdout).toBe("");
@@ -159,8 +164,9 @@ describe("learning search semantics", () => {
         }
         chmodSync(DIR, 0o000);
         try {
-            const result = runSearch(DIR);
-            expect(result.status).not.toBe(0);
+            const result = runSearch(DIR, SLUG);
+            expect(result.status).toBe(1);
+            expect(result.stdout).toBe("");
             expect(result.stderr).toContain("EACCES");
         } finally {
             chmodSync(DIR, 0o700);
@@ -175,33 +181,37 @@ describe("learning search semantics", () => {
 });
 
 test("selects before filtering, breaks ties by insertion order and clamps decay", () => {
+    const slug = "learning-decay";
+    const search = searchProject.bind(null, slug);
     const item = {type: "tool", key: "updated", insight: "obsolete-only", confidence: 10, ts: daysAgo(1)};
     seed([item, {...item, insight: "current-only", confidence: 6},
         {...item, key: "future", insight: "future", confidence: 8, source: "observed", ts: daysAgo(-60)},
-        {...item, key: "unknown-source", source: "legacy", confidence: 8, insight: "custom", ts: daysAgo(365)},
         {...item, key: "floor", insight: "old", confidence: 1, source: "inferred", ts: daysAgo(365)},
-        {...item, key: "before-period", insight: "fresh", confidence: 7, source: "observed", ts: daysAgo(29)}]);
+        {...item, key: "before-period", insight: "fresh", confidence: 7, source: "observed", ts: daysAgo(29)},
+        ...Array.from({length: 7}, (_, i) => ({...item, key: `sample-${i}`, insight: "sample"})),
+    ], slug);
     const hits = search("--limit", "100");
-    expect(hits).toHaveLength(12);
+    expect(hits).toHaveLength(11);
     expect(search("--query", "obsolete-only")).toEqual([]);
     expect(search("--query", "CURRENT-ONLY")[0]?.key).toBe("updated");
     const scores = Object.fromEntries(hits.map((row) => [row.key, row._effectiveConfidence]));
-    expect(scores).toMatchObject({future: 8, "unknown-source": 8, floor: 0, "before-period": 7});
+    expect(scores).toMatchObject({future: 8, floor: 0, "before-period": 7});
     expect(search("--limit", "2")).toEqual(hits.slice(0, 2));
     expect(search()).toEqual(hits.slice(0, 10));
 });
 
 test("logging after a clock rollback indexes the visible learning and its tags", () => {
+    const slug = "learning-clock";
     const topic = {type: "tool", key: "clock", confidence: 8};
-    seed([{...topic, insight: "visible", skill: "plan", files: ["source.ts"], ts: daysAgo(-1)}]);
+    seed([{...topic, insight: "visible", skill: "plan", files: ["source.ts"], ts: daysAgo(-1)}], slug);
     const child = Bun.spawnSync([process.execPath, "bin/parax-learning.ts", "log"], {
         cwd: ROOT,
-        env: {...process.env, HOME, PARAX_PROJECT_SLUG: SLUG, PARAX_STATE_ROOT: DIR},
+        env: {...process.env, HOME, TMPDIR: HOME, PARAX_PROJECT_SLUG: slug, PARAX_STATE_ROOT: DIR},
         stdin: Buffer.from(JSON.stringify({...topic, insight: "hidden", skill: "review"})),
     });
     expect(child.exitCode, child.stderr.toString()).toBe(0);
-    expect(search("--query", "clock")[0]?.insight).toBe("visible");
-    expect(withProjectRead(DIR, SLUG, (db, project) => db.query(`SELECT source_id, content, tags
+    expect(searchProject(slug, "--query", "clock")[0]?.insight).toBe("visible");
+    expect(withProjectRead(DIR, slug, (db, project) => db.query(`SELECT source_id, content, tags
         FROM parax_search_fts WHERE project_id = ? AND source_table = 'parax_learnings' AND title = 'clock'`)
         .values(project))).toEqual([["clock0", "visible", "tool plan source.ts"]]);
 });

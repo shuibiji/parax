@@ -60,5 +60,5 @@ Case → 实际用例准备、保存检查及反证 → 按当前宿主的 Case 
 
 ## Tests
 
-- 免费：`test/gen-autoplan-voice-rules.test.ts` 核对三家宿主的片段、分类和审计字段；`test/codex-agent-generation.test.ts`、`test/autoplan-never-auto-decide.test.ts` 核对生成文档的宿主规则与最终关口；`test/plan-case-voice-rules.test.ts` 核对阶段与共享协议的衔接；`test/autoplan-dual-voice-checks.test.ts` 核对生成的盲审和上下文题面及共用材料。
+- 免费：`test/gen-autoplan-voice-rules.test.ts` 核对三家宿主的片段、分类和审计字段；`test/codex-agent-generation.test.ts`、`test/autoplan-never-auto-decide.test.ts` 核对生成文档的宿主规则与最终关口；`test/gen-planning-voice-protocol.test.ts` 核对阶段与共享协议的衔接；`test/autoplan-dual-voice-checks.test.ts` 核对生成的盲审和上下文题面及共用材料。
 - 付费：`test/skill-e2e-dynamic-generators.test.ts` 区分两路与单路的改向建议、设计图采用和实际外部动作授权；`test/skill-e2e-autoplan-dual-voice.test.ts` 用真实工具事件检查需求阶段两路实际返回、共用的严格 Plan 工作稿及路径，以及盲审返回、上下文写入和外部调用的先后顺序。

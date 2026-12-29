@@ -26,7 +26,7 @@ afterEach(() => rmSync(home, {recursive: true, force: true}));
  */
 async function run(command: string, value: unknown) {
     const child = Bun.spawn([process.execPath, CLI, command], {
-        cwd: home, env: {...process.env, HOME: home, PARAX_STATE_ROOT: root, PARAX_PROJECT_SLUG: "project"},
+        cwd: home, env: {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: root, PARAX_PROJECT_SLUG: "project"},
         stdin: new Blob([typeof value === "string" ? value : JSON.stringify(value)]), stdout: "pipe", stderr: "pipe",
     });
     return {status: await child.exited, stdout: await new Response(child.stdout).text(), stderr: await new Response(child.stderr).text()};
@@ -48,28 +48,36 @@ test("removes all matching rows and only their indexes", async () => {
     expect((await run("log", {...sample, insight: "last"})).status).toBe(0);
     expect(await run("remove", target)).toEqual({status: 0, stdout: "REMOVED: 2\n", stderr: ""});
     expect(rows()).toEqual([{insight: "keep", content: "keep"}]);
-    expect((await run("remove", target)).stdout).toBe("REMOVED: 0\n");
+    expect(await run("remove", target)).toEqual({status: 0, stdout: "REMOVED: 0\n", stderr: ""});
 });
 
 test("rejects malformed identities before creating the database", async () => {
-    for (const input of ["{", {key: "stale"}, {...target, key: ""}, {...target, unexpected: true}]) {
-        expect((await run("remove", input)).status).toBe(1);
+    const fields = "learning: remove identity must contain exactly type and key\n";
+    for (const [input, stderr] of [
+        ["{", "learning: invalid JSON\n"], [{key: "stale"}, fields],
+        [{...target, key: ""}, "learning: remove type and key must be non-empty strings\n"],
+        [{...target, unexpected: true}, fields],
+    ] as const) {
+        expect(await run("remove", input)).toEqual({status: 1, stdout: "", stderr});
     }
     expect(existsSync(root)).toBe(false);
 });
 
-test("rolls back the whole removal when index deletion fails", async () => {
+test("rolls back index deletion when learning deletion fails", async () => {
     expect((await run("log", sample)).status).toBe(0);
     expect((await run("log", sample)).status).toBe(0);
-    withParaxDb(root, (db) => db.run("DROP TABLE parax_search_fts"));
+    const before = rows();
+    withParaxDb(root, (db) => db.run(`CREATE TRIGGER block_learning_delete BEFORE DELETE ON parax_learnings
+        BEGIN SELECT RAISE(ABORT, 'blocked learning delete'); END`));
     const result = await run("remove", target);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("parax_search_fts");
+    expect(result.stderr).toContain("blocked learning delete");
     expect(result.stdout).toBe("");
     expect(JSON.parse((await run("stats", {})).stdout).rawCount).toBe(2);
+    expect(rows()).toEqual(before);
 });
 
-test("serializes removal with a concurrent append", async () => {
+test("keeps the learning and its index consistent after concurrent removal and append", async () => {
     expect((await run("log", sample)).status).toBe(0);
     const [removed, logged] = await Promise.all([run("remove", target), run("log", {...sample, key: "other", insight: "keep"})]);
     expect(removed.status, removed.stderr).toBe(0);

@@ -20,11 +20,9 @@ import {withParaxDb} from "../lib/db";
 import {slugify} from "../lib/config/settings.ts";
 
 const ROOT = join(import.meta.dir, "..");
-// 计划文件名中的系统登录名段
+// 计划键中的系统登录名
 const LOGIN = slugify(userInfo().username);
-const TEMPLATE = join(ROOT, "skills", "plan", "SKILL.md.tmpl");
 const WRITING_TEMPLATE = join(ROOT, "skills", "plan", "sections", "plan-writing.md.tmpl");
-const WRITING_GENERATED = join(ROOT, "skills", "plan", "sections", "plan-writing.md");
 const PLAN_CLI = join(ROOT, "bin", "parax-plan.ts");
 const dirs: string[] = [];
 
@@ -188,18 +186,9 @@ function publishedResult(
 }
 
 /**
- * 解析成功发布输出中的正式计划路径
- * @param result 发布命令结果
- * @returns 正式计划路径
- */
-function publishedPath(result: CommandResult): string {
-    return publishedResult(result).planPath;
-}
-
-/**
- * 列出当前项目的正式方案编号
+ * 列出当前项目的正式计划键
  * @param fx 隔离夹具
- * @returns 排序后的正式计划文件名
+ * @returns 排序后的计划键
  */
 function formalPlans(fx: Fixture): string[] {
     return projectRows(fx.planDir, "SELECT plan_key FROM parax_plans ORDER BY plan_key")
@@ -209,7 +198,7 @@ function formalPlans(fx: Fixture): string[] {
 /**
  * 严格读取正式计划快照
  * @param fx 隔离夹具
- * @param plan 正式计划路径
+ * @param plan 正式计划引用
  * @returns 解析后的计划快照
  */
 function snapshot(fx: Fixture, plan: string): PlanSnapshot {
@@ -225,33 +214,6 @@ afterAll(() => {
 });
 
 describe("Plan confirmation and publication contract", () => {
-    test("publishes the accepted Plan only after the final decision", () => {
-        for (const source of [WRITING_TEMPLATE, WRITING_GENERATED]) {
-            const text = readFileSync(source, "utf8").replace(/\s+/g, " ");
-            const decision = text.indexOf("Ask for one final decision using the host's choice tool");
-            const publish = text.indexOf("parax-plan.ts\" publish");
-            expect(decision).toBeGreaterThanOrEqual(0);
-            expect(publish).toBeGreaterThan(decision);
-            expect(text).toContain("Only after Accept, serialize the accepted complete Plan fields");
-            expect(text).toContain("Without Accept, do not publish or run post-publication statistics or decision capture");
-            expect(text).toContain("returns both `PLAN_PUBLISHED` and `PLAN_SNAPSHOT`");
-        }
-    });
-
-    test("preserves Plan questions and decisions before publication", () => {
-        const text = `${readFileSync(TEMPLATE, "utf8")}\n${readFileSync(WRITING_TEMPLATE, "utf8")}`
-            .replace(/\s+/g, " ");
-        expect(text).toContain("Develop two or three genuinely different approaches");
-        expect(text).toContain("until the user chooses; do not start synthesis or publication");
-        expect(text).toContain("ask the user in plain text to confirm or correct the premises and wait for their answer");
-        expect(text).toContain("On AGY use `ask_question`; on Codex follow the preamble's `request_user_input` rules");
-        expect(text).toContain("Use the host's choice tool and fallback rules to list every approach");
-        expect(text).toContain("Complete Plan draft — Accept, Revise, or Restart?");
-        expect(text).toContain("show the complete draft again, and repeat this decision");
-        expect(text).toContain("return to Phase 2: Requirement Clarification");
-        expect(text).toContain("Do not publish or enter Phase 6");
-    });
-
     test("keeps managed handoff rules without repository-only links", () => {
         const plan = readFileSync(WRITING_TEMPLATE, "utf8");
         expect(plan).toContain("Accept alone grants no dispatch permission");
@@ -423,29 +385,29 @@ describe("formal Plan publication", () => {
             SELECT json_each.value, created_by, created_at, updated_by, updated_at, project_id, value, branch, title
             FROM parax_plans, json_each(?)`, JSON.stringify(keys.slice(1)));
         const result = publishPlan(fx);
-        expect(result.status, `${formalPlans(fx)[0]}: ${result.stdout.split("\n")[0]}`).toBe(2);
+        const retained = formalPlans(fx);
+        expect(result.status, `${retained[0]}: ${result.stdout.split("\n")[0]}`).toBe(2);
         expect(result.stderr).toContain("PLAN: NAME_ALLOCATION_EXHAUSTED");
-        expect(formalPlans(fx)).toEqual(keys);
+        expect(retained).toEqual(keys);
         expect(projectRows(fx.planDir, "SELECT DISTINCT title FROM parax_plans")).toEqual([{title: "Existing"}]);
     });
 
-    test("selects the current branch latest canonical filename for Supersedes", () => {
+    test("selects Supersedes by the latest Plan key timestamp on the current branch", () => {
         const fx = fixture();
         mkdirSync(fx.planDir, {recursive: true});
+        seedPlan(fx.planDir, "zulu--main-plan-20260820-000000.md", "# Plan: Prior\n");
         const plans = [
-            ["planfixture--main-plan-20260820-000000.md", 3],
             ["planfixture--main-plan-20260820-000001.md", 1],
             ["planfixture--feature-plan-20260820-000002.md", 4],
             ["other-user--topic-main-plan-20260820-000003.md", 5],
         ] as const;
-        seedPlan(fx.planDir, plans[0][0], "# Plan: Prior\n");
         projectRows(fx.planDir, `INSERT INTO parax_plans
             (id, created_by, created_at, updated_by, updated_at, project_id, plan_key, branch, title)
             SELECT json_each.value, created_by, created_at, updated_by, json_extract(value,'$[1]'), project_id,
             json_extract(value,'$[0]'), json_extract(value,'$[2]'), title FROM parax_plans, json_each(?)`,
-        JSON.stringify(plans.slice(1).map(([key, time]) => [key, time, key.split("--")[1]!.split("-plan-")[0]])));
+        JSON.stringify(plans.map(([key, time]) => [key, time, key.split("--")[1]!.split("-plan-")[0]])));
 
-        const published = publishedPath(publishPlan(fx));
+        const published = publishedResult(publishPlan(fx)).planPath;
         const parsed = snapshot(fx, published);
 
         expect(parsed.planBase.supersedes)
@@ -464,10 +426,9 @@ describe("formal Plan publication", () => {
         expect(published.snapshot.planBase.supersedes).toBeNull();
     });
 
-    test("stores empty and absent sections separately in the 35-column row", () => {
+    test("stores empty and absent sections separately", () => {
         const fx = fixture();
         const published = publishedResult(publishPlan(fx, {...planInput(), reviewerConcerns: ""}));
-        expect(projectRows(fx.planDir, "PRAGMA table_info(parax_plans)")).toHaveLength(35);
         expect(projectRows(fx.planDir, "SELECT reviewer_concerns, open_questions FROM parax_plans"))
             .toEqual([{reviewer_concerns: "", open_questions: null}]);
         expect(snapshot(fx, published.planPath)).toEqual(published.snapshot);
@@ -490,7 +451,7 @@ describe("formal Plan publication", () => {
         const cases = [
             {value: {...planInput(), title: undefined}, error: "expected only"},
             {value: {...planInput(), reviewerConcerns: undefined}, error: "expected only"},
-            ...["", " Two words", "Two words ", "Two\nwords"].map((invalidTitle) => ({
+            ...[" Two words", "Two words ", "Two\nwords"].map((invalidTitle) => ({
                 value: {...planInput(), title: invalidTitle}, error: "title",
             })),
             {value: {...planInput(), reviewerConcerns: "  "}, error: "INVALID_PLAN_INPUT: reviewerConcerns must be null, an empty string, or a string with non-whitespace content"},

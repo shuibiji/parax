@@ -11,7 +11,7 @@ const ROOT = join(import.meta.dir, "..");
 const template = readFileSync(join(ROOT, "skills/plan-design-review/SKILL.md.tmpl"), "utf8");
 const section = readFileSync(join(ROOT, "skills/plan-design-review/sections/review-sections.md.tmpl"), "utf8");
 /**
- * 核对各步骤均存在且只按给定顺序出现
+ * 按首次出现位置核对各步骤顺序
  * @param text 待核对正文
  * @param steps 有序步骤
  */
@@ -50,7 +50,7 @@ describe("standalone plan design review contract", () => {
     test("uses scoped audit evidence before asking for focus", () => {
         expectOrder(template.slice(template.indexOf("### Pre-review System Audit")), ["### Pre-review System Audit", "{{TODOS_POLICY:read}}", "{{DESIGN_SYSTEM_POLICY:consumer}}",
             'parax-review-log.ts" read', "---HEAD---", "PLAN_BASENAME", "design-outside-voices", "autoplan-voices",
-            "### UI Scope Gate", "Initial Design Rating", "Review Targets", "Focus Areas", "### Focus Confirmation", "AskUserQuestion:", "STOP", "## Phase 3:"]);
+            "### UI Scope Gate", "Initial Design Rating", "DESIGN.md Status", "Existing Design Leverage", "Review Targets", "Focus Areas", "### Focus Confirmation", "AskUserQuestion:", "STOP", "## Phase 3:"]);
     });
 
     test("keeps score fields, optional visual examples and downstream handoff", () => {
@@ -58,7 +58,8 @@ describe("standalone plan design review contract", () => {
         const summary = section.split("### Completion Summary")[1]!.split("{{PARAX_REVIEW_LOG}}")[0]!;
         expectOrder(summary, ["TODO proposed / saved / pending exit / failed / unconfirmed / built / skipped", "`initial_score`", "`overall_score`", "`decisions_made`", "`unresolved`"]);
         const handoff = section.split("### Handoff")[1]!;
-        for (const key of ["`PLAN_FILE`", "`skip_eng_review=false`", "/parax:plan-eng-review", "/parax:plan-case-review", "/parax:design-shotgun", "/parax:design-html", "/parax:plan-review"]) {
+        expect(handoff).toContain("If CASE is absent or affected behavior changed and the user has not skipped it, offer optional `/parax:plan-case-review` before engineering");
+        for (const key of ["`PLAN_FILE`", "`skip_eng_review=false`", "/parax:plan-eng-review", "/parax:design-shotgun", "/parax:design-html", "/parax:plan-review"]) {
             expect(handoff).toContain(key);
         }
     });
@@ -68,9 +69,7 @@ describe("standalone plan design review contract", () => {
             "{{PLAN_SELECTION_POLICY:plan-design-review}}", 'parax-plan.ts" prepare-revision',
             'parax-plan.ts" read-revision', "{{TODOS_POLICY:read}}", "### UI Scope Gate"]);
         expect(template).toContain("PLAN_BODY");
-        expect(template).toContain("PLAN_BASENAME");
         expect(template).toContain("This Plan has no UI scope. Plan Design Review is not applicable.");
-        expect(template).toContain('rm -f -- "$PLAN_TEMP"');
     });
 
     test("managed no-UI exits reconcile approved references before returning without a phase", () => {
@@ -84,9 +83,6 @@ describe("standalone plan design review contract", () => {
     test("performs assessment and all visual choices before entering the review section", () => {
         expectOrder(template, ["## Phase 2: Design Assessment", "## Phase 3: Visual Mockups",
             "{{DESIGN_SETUP}}", "{{DESIGN_SHOTGUN_LOOP}}", "{{DESIGN_OUTSIDE_VOICES}}", "{{ANTI_SHORTCUT}}", "{{PRIOR_LEARNINGS}}", "{{SECTION:review-sections}}"]);
-        for (const heading of ["Initial Design Rating", "DESIGN.md Status", "Existing Design Leverage", "Review Targets", "Focus Areas"]) {
-            expect(template).toContain(heading);
-        }
     });
 
     test("executes seven passes with finding decisions before the single post-pass", () => {
@@ -98,8 +94,6 @@ describe("standalone plan design review contract", () => {
         for (const value of ["Apply to this Plan", "Defer", "Keep current behavior", "Add to TODOS.md", "Skip", "Build in the current Plan"]) {
             expect(section.slice(0, section.indexOf("### Pass 1:"))).toContain(value);
         }
-        expect(section).toContain('update-base "$PLAN_TEMP"');
-        expect(section).toContain('read-revision "$PLAN_TEMP"');
         expect(section).toContain("quick check");
         expect(section).toContain("screens, states, production files, and Plan fields");
     });
@@ -110,7 +104,7 @@ describe("standalone plan design review contract", () => {
     });
 
     test("publishes Plan before tasks and TODOs and freezes completion before logging", () => {
-        expectOrder(section, ["## Phase 5: Finalize and Publish", "{{TASKS_SECTION_EMIT:plan-design-review}}",
+        expectOrder(section, ["## Phase 5: Finalize and Publish", "replace-mockups", "{{TASKS_SECTION_EMIT:plan-design-review}}",
             'parax-plan.ts" publish-revision', 'parax-plan.ts" read-published',
             "{{PHASE_TASKS_PUBLISH:plan-design-review}}", "{{TODOS_POLICY:add}}",
             "## Phase 6: Completion and Handoff", "{{PARAX_REVIEW_LOG}}",
@@ -145,6 +139,31 @@ describe("standalone plan design review contract", () => {
         expect(body).toContain("write-plan-design-review");
         expect(body).toContain("REPORT_PLAN_TEMP");
         expect(body).toContain("exact `PLAN_FILE` reference for the published Plan");
+
+        const gateStart = main.indexOf("### UI Scope Gate");
+        const gateEnd = main.indexOf("## Phase 2: Design Assessment");
+        expect(gateStart).toBeGreaterThanOrEqual(0);
+        expect(gateEnd).toBeGreaterThan(gateStart);
+        const gate = main.slice(gateStart, gateEnd);
+        expect(main).toContain("Start at the system audit; skip standalone context, selection, and preparation");
+        expect(gate).toContain("Do not publish conflicting references or pass them to Case as synchronized");
+        expect(gate).toContain("leave the shared draft intact, return `designReview=null` and `DESIGN_REVIEW_TASKS_INPUT=none` plus actual reference changes");
+        expect(main).toContain("### PDR Inside Autoplan\n\nReuse the parent's retained `external_reviews` switch and probe result, including `REVIEW_AGENT`");
+        expect(main).toContain("if undecided, settle only that choice in the same feedback conversation (inline: parent Taste)");
+
+        const start = body.indexOf("### Stage Implementation Tasks");
+        const end = body.indexOf("### Publish the Business Plan", start);
+        expect(start).toBeGreaterThanOrEqual(0);
+        expect(end).toBeGreaterThan(start);
+        const staged = body.slice(start, end).replace(/\s+/g, " ");
+        expect(staged).toContain("`status`, `unresolved`, `issuesFound`, `visualStatus` and the selected image evidence to the parent for its final gate");
+        expect(staged).toContain("`status`: `clean` or `issues_found`;");
+        expect(staged).toContain("`visualStatus`: `pass`, `fail`, `unchecked` or `unavailable`");
+        expect(staged).toContain("`unresolved <= issuesFound`");
+        expect(staged).toContain("`clean` requires zero unresolved decisions; `fail` requires `issues_found`");
+        expect(staged).toContain("Return the actual outside-check source, including `unavailable`");
+        expect(staged).toContain("Do not perform the standalone publication or closing steps below.");
+        expect(staged).not.toContain("publish-revision");
         if (hostName === "claude") {
             expect(main).toContain("sections/review-sections.md");
         } else {

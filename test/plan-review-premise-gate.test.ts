@@ -7,24 +7,11 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
+import {expectOrder} from "./helpers/test-contract-patterns.ts";
 
 const dir = join(import.meta.dir, "../skills/plan-review");
 const main = readFileSync(join(dir, "SKILL.md.tmpl"), "utf8");
 const section = readFileSync(join(dir, "sections/review-sections.md.tmpl"), "utf8");
-
-/**
- * 检查各步骤在正文中的先后顺序
- * @param source 待检查的正文
- * @param markers 标记步骤的文本
- */
-function expectOrder(source: string, ...markers: string[]): void {
-    let previous = -1;
-    for (const marker of markers) {
-        const current = source.indexOf(marker, previous + 1);
-        expect(current, `${marker} missing or out of order`).toBeGreaterThan(previous);
-        previous = current;
-    }
-}
 
 describe("standalone Plan Review", () => {
     test("settles approach and scope before loading the technical checks", () => {

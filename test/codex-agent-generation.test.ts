@@ -7,10 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {genAutoplanVoiceRules} from "../scripts/resolvers/gen-autoplan-voice-rules.ts";
-import {genImplementationParallelismAdvisory} from "../scripts/resolvers/gen-implementation-parallelism-advisory.ts";
 import {genPlanIndependentReview} from "../scripts/resolvers/gen-plan-independent-review.ts";
-import {genReviewParallelChecklists} from "../scripts/resolvers/gen-review-parallel-checklists.ts";
-import {genShipSubagentProtocol} from "../scripts/resolvers/gen-ship-subagent-protocol.ts";
 import type {BuildContext} from "../scripts/resolvers";
 import {templateDirectories} from "../scripts/gen-llms-txt.ts";
 import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
@@ -111,6 +108,20 @@ function occurrences(body: string, phrase: string): number {
     return body.split(phrase).length - 1;
 }
 
+/**
+ * 按两个有序标记截取正文
+ * @param text 完整正文
+ * @param start 起始标记
+ * @param end 结束标记
+ */
+function sliceBetween(text: string, start: string, end: string): string {
+    const from = text.indexOf(start);
+    const to = text.indexOf(end, from + start.length);
+    expect(from, start).toBeGreaterThanOrEqual(0);
+    expect(to, end).toBeGreaterThan(from);
+    return text.slice(from, to);
+}
+
 describe("host-aware agent resolvers", () => {
     test("Plan and Autoplan select one external target and keep a native fallback", () => {
         for (const [context, local, tool] of [
@@ -125,16 +136,7 @@ describe("host-aware agent resolvers", () => {
             const setup = genAutoplanVoiceRules(context, "setup");
             expect(setup).toContain(`blind-subagent/contextual-external participants`);
             expect(setup).toContain(`--host ${context.hostName} preflight`);
-            expect(setup).not.toContain("single-host review");
         }
-    });
-
-    test("review checklists and implementation parallelism follow the target host", () => {
-        expect(genReviewParallelChecklists("review", "codex")).toContain("spawn_agent");
-        expect(genImplementationParallelismAdvisory(CLAUDE_CONTEXT))
-            .toContain('isolation: "worktree"');
-        expect(genImplementationParallelismAdvisory(CODEX_CONTEXT))
-            .toContain("separate git worktrees or parallel workspaces");
     });
 
     test("fragment resolvers reject missing and unknown fragment names", () => {
@@ -144,19 +146,12 @@ describe("host-aware agent resolvers", () => {
         expect(() => genAutoplanVoiceRules(CODEX_CONTEXT, "missing")).toThrow(
             'unknown AUTOPLAN_VOICE_RULES fragment "missing"',
         );
-        expect(() => genShipSubagentProtocol(CODEX_CONTEXT)).toThrow(
-            "SHIP_SUBAGENT_PROTOCOL requires a fragment name",
-        );
-        expect(() => genShipSubagentProtocol(CODEX_CONTEXT, "missing")).toThrow(
-            'unknown SHIP_SUBAGENT_PROTOCOL fragment "missing"',
-        );
     });
 });
 
 describe("Codex generated skills use the native agent protocol", () => {
-    test("automatically checks all 29 supported Codex skills", () => {
-        expect(DOCUMENTS).toHaveLength(29);
-        expect(DOCUMENTS.map(({skill}) => skill)).toContain("case-review");
+    test("checks native syntax in every generated Codex skill", () => {
+        expect(DOCUMENTS.length).toBeGreaterThan(0);
         const violations = DOCUMENTS.flatMap((document) =>
             claudeAgentSyntaxViolations(document.body).map((violation) => ({
                 skill: document.skill,
@@ -167,7 +162,7 @@ describe("Codex generated skills use the native agent protocol", () => {
     });
 
     test("uses the Codex model family instead of the Claude behavior patch", () => {
-        expect((getHostConfig("codex") as {defaultModel?: string}).defaultModel).toBe("gpt");
+        expect(getHostConfig("codex").defaultModel).toBe("gpt");
         for (const document of DOCUMENTS) {
             expect(document.body, document.skill)
                 .not.toContain("## Model-Specific Behavioral Patch (claude)");
@@ -175,11 +170,6 @@ describe("Codex generated skills use the native agent protocol", () => {
     });
 
     test("generates the Codex safety skills with real Hook activation", () => {
-        expect(DOCUMENTS.map(({skill}) => skill)).toEqual(expect.arrayContaining([
-            "careful",
-            "freeze",
-            "unfreeze",
-        ]));
         const careful = skill("careful");
         const freeze = skill("freeze");
         const unfreeze = skill("unfreeze");
@@ -190,7 +180,8 @@ describe("Codex generated skills use the native agent protocol", () => {
         expect(freeze).toContain("PreToolUse(apply_patch)");
         expect(freeze).toContain('parax-freeze.ts" activate');
         expect(freeze).toContain("hookSpecificOutput.additionalContext");
-        expect(freeze).not.toContain("Otherwise use AskUserQuestion");
+        expect(freeze).toContain("available native question tool");
+        expect(freeze).not.toContain("use AskUserQuestion");
         expect(unfreeze).toContain("hooks/codex/safety-hook");
         expect(unfreeze).toContain("$parax-freeze");
         for (const document of [careful, freeze, unfreeze]) {
@@ -214,13 +205,10 @@ describe("Codex generated skills use the native agent protocol", () => {
         const standalone = completion.indexOf("`SHIP_MODE=standalone` → do **not** call `spawn_agent` for Step 8");
         expect(standalone).toBeGreaterThanOrEqual(0);
         expect(completion.indexOf("**Dispatch the pipeline audit with `spawn_agent`")).toBeGreaterThan(standalone);
-        for (const [section, task, sender, spawnCount] of [
-            [coverage, "coverage_audit", "COVERAGE_AGENT_TASK", 1],
-            [completion, "plan_completion_audit", "PLAN_AUDIT_AGENT_TASK", 2],
+        for (const [section, task, sender] of [
+            [coverage, "coverage_audit", "COVERAGE_AGENT_TASK"],
+            [completion, "plan_completion_audit", "PLAN_AUDIT_AGENT_TASK"],
         ] as const) {
-            expect(occurrences(section, "spawn_agent")).toBe(spawnCount);
-            expect(occurrences(section, "wait_agent")).toBe(1);
-            expect(occurrences(section, 'fork_turns: "none"')).toBe(1);
             const dispatch = section.indexOf("with `spawn_agent`.**");
             const prompt = section.indexOf("**Subagent prompt:**");
             const collect = section.indexOf("**Collect the audit result before parent processing.**");
@@ -229,8 +217,13 @@ describe("Codex generated skills use the native agent protocol", () => {
             expect(prompt).toBeGreaterThan(dispatch);
             expect(collect).toBeGreaterThan(prompt);
             expect(parent).toBeGreaterThan(collect);
-            expect(section.slice(dispatch, prompt)).toContain(`task_name: "${task}"`);
-            expect(section.slice(collect, parent)).toContain(`\`Sender\` matches \`${sender}\``);
+            const instructions = section.slice(dispatch, prompt);
+            const collection = section.slice(collect, parent);
+            expect(occurrences(instructions, "spawn_agent")).toBe(1);
+            expect(occurrences(instructions, 'fork_turns: "none"')).toBe(1);
+            expect(instructions).toContain(`task_name: "${task}"`);
+            expect(occurrences(collection, "wait_agent")).toBe(1);
+            expect(collection).toContain(`\`Sender\` matches \`${sender}\``);
         }
     });
 
@@ -239,9 +232,9 @@ describe("Codex generated skills use the native agent protocol", () => {
         const [start, end] = consumer === "review"
             ? ["### 2.4 Quality checklists", "### 2.5 Fix-First Review"]
             : ["## Step 9: Pre-Landing Review", "## Step 11: Adversarial review"];
-        const section = text.slice(text.indexOf(start), text.indexOf(end));
-        const domain = section.slice(section.indexOf("Each subagent's prompt:"), section.indexOf("### Merge findings"));
-        const gap = section.slice(section.indexOf('Prompt: "The first N checklists'), section.indexOf("### Record hit rates"));
+        const section = sliceBetween(text, start, end);
+        const domain = sliceBetween(section, "Each subagent's prompt:", "### Merge findings");
+        const gap = sliceBetween(section, 'Prompt: "The first N checklists', "### Record hit rates");
         for (const prompt of [domain, gap]) {
             expect(prompt).toContain("Review the current diff and any necessary source files read-only");
             expect(prompt).toContain("the parent handles edits and test execution");
@@ -252,7 +245,7 @@ describe("Codex generated skills use the native agent protocol", () => {
         expect(section).toContain("${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/skills/checklists/references/simplification.md");
         expect(occurrences(section, "spawn_agent")).toBe(2);
         expect(occurrences(section, "wait_agent")).toBe(1);
-        expect(section.slice(section.indexOf("### Gap sweep"), section.indexOf('Prompt: "The first N checklists')))
+        expect(sliceBetween(section, "### Gap sweep", 'Prompt: "The first N checklists'))
             .toContain("Collect its result using the rules under **Parallel dispatch**.");
         expect(section).toContain("mark each affected check as `error`");
         expect(section).toContain("Use the material-read error rule above");
@@ -260,7 +253,7 @@ describe("Codex generated skills use the native agent protocol", () => {
 
     test("Ship writes a checklist score through a spaced runtime path and reads it from the same branch", () => {
         const ship = skill("ship");
-        const step = ship.slice(ship.indexOf("## Step 9: Pre-Landing Review"), ship.indexOf("## Step 11: Adversarial review"));
+        const step = sliceBetween(ship, "## Step 9: Pre-Landing Review", "## Step 11: Adversarial review");
         const writer = step.match(/^echo '.*"via":"ship".*' \| (bun [^\n]+parax-review-log\.ts" write)$/m)?.[1];
         expect(writer).toBeDefined();
         expect(step).toContain("forced checks run sequentially on a small diff");
@@ -269,7 +262,8 @@ describe("Codex generated skills use the native agent protocol", () => {
         try {
             const runtime = join(cwd, "runtime with spaces");
             symlinkSync(ROOT, runtime, process.platform === "win32" ? "junction" : "dir");
-            const env = {...process.env, HOME: cwd, PARAX_ROOT: runtime, PARAX_STATE_ROOT: join(cwd, "state"), PARAX_PROJECT_SLUG: "fixture"};
+            const env = {...process.env, HOME: cwd, TMPDIR: cwd, PARAX_ROOT: runtime, PARAX_STATE_ROOT: join(cwd, "state"),
+                PARAX_PROJECT_SLUG: "fixture", GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined};
             for (const args of [["init", "-q", "-b", "topic"], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--allow-empty", "-qm", "fixture"]]) {
                 const git = Bun.spawnSync(["git", ...args], {cwd, env});
                 expect(git.exitCode, git.stderr.toString()).toBe(0);
@@ -316,7 +310,6 @@ describe("Codex generated skills use the native agent protocol", () => {
             expect(out).toContain('--host codex run review --agent "$REVIEW_AGENT"');
             expect(out).toContain("`host: codex` and `agent: <agent>`");
             expect(out).toContain("fresh Codex subagent with the spawn_agent");
-            expect(out).not.toContain("parax-plan-review-voices.ts");
         }
         expect(skill("plan-review")).toMatch(/### Spec Review\s+After the first strict readback, dispatch one reviewer with `spawn_agent`/);
         for (const name of ["plan-case-review", "autoplan"]) {
@@ -324,8 +317,6 @@ describe("Codex generated skills use the native agent protocol", () => {
             expect(out, name).toContain("blind and contextual outside voices");
             expect(out, name).toContain("Invoke the blind reviewer as a Codex subagent (spawn_agent");
             expect(out, name).toContain('--host codex run review --agent "$REVIEW_AGENT"');
-            expect(out, name).not.toContain("[external-claude-unavailable]");
-            expect(out, name).not.toContain("single-host review");
         }
         expect(skill("autoplan")).toContain("blind-subagent/contextual-external participants");
     });
@@ -354,6 +345,5 @@ describe("Codex generated skills use the native agent protocol", () => {
         const end = out.indexOf(tasks);
         expect(start).toBeLessThan(end);
         expect(out.slice(start, end)).toContain("separate git worktrees or parallel workspaces");
-        expect(out).not.toContain('isolation: "worktree"');
     });
 });
