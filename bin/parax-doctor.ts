@@ -287,13 +287,22 @@ function expectedClaudeSectionFiles(skill: ExpectedSkill): string[] {
 }
 
 /**
+ * 判断旧插件目录是否只含受管技能入口
+ */
+function isLegacyClaudePlugin(): boolean {
+    return isLegacyParaxSkill(CLAUDE_PLUGIN_ROOT) && readdirSync(CLAUDE_PLUGIN_ROOT).length === 1;
+}
+
+/**
  * 检查 Claude 本地插件链接和清单
  * @param state Claude 宿主状态
  */
 function inspectClaudePlugin(state: HostState): void {
     const canonical = join(state.root, HOST_DIR.CLAUDE_PLUGIN);
     if (linkedSource(CLAUDE_PLUGIN_ROOT) !== canonical) {
-        if (pathEntryExists(CLAUDE_PLUGIN_ROOT)) {
+        if (isLegacyClaudePlugin()) {
+            fail("Claude Code legacy plugin registration remains: parax", true);
+        } else if (pathEntryExists(CLAUDE_PLUGIN_ROOT)) {
             blockRepair(state, "Claude Code foreign plugin conflict: parax");
         } else {
             fail("Claude Code plugin link broken: parax", true);
@@ -758,7 +767,7 @@ function inspectUnownedHost(state: HostState): void {
     if (state.host.name === "claude") {
         if (pathEntryExists(CLAUDE_PLUGIN_ROOT)) {
             const source = linkedSource(CLAUDE_PLUGIN_ROOT);
-            if (source === join(state.root, HOST_DIR.CLAUDE_PLUGIN)) {
+            if (source === join(state.root, HOST_DIR.CLAUDE_PLUGIN) || isLegacyClaudePlugin()) {
                 remnants++;
             } else {
                 conflicts++;

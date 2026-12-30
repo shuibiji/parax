@@ -655,6 +655,34 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         expect(result.stdout).toContain("foreign skill conflict: parax-plan");
     });
 
+    test.each([true, false])("recognizes a lone legacy Claude plugin link with managed runtime: %j", managed => {
+        const value = fixture(`legacy-plugin-${managed}`);
+        const plugin = join(value.configDir, "skills/parax");
+        if (managed) {
+            const installed = setup(value, "claude");
+            expect(installed.exitCode, output(installed)).toBe(0);
+            rmSync(plugin);
+        }
+        mkdirSync(plugin, {recursive: true});
+        symlinkSync(join(ROOT, "skills/plan/SKILL.md"), join(plugin, "SKILL.md"), "file");
+        const legacy = doctorWithoutWrites(value);
+        expect(legacy.exitCode).toBe(1);
+        expect(legacy.stdout).not.toContain("foreign plugin conflict");
+        if (managed) {
+            expect(legacy.stdout).toContain("Claude Code legacy plugin registration remains: parax");
+            expect(legacy.stdout).toContain("Repair: parax setup --repair");
+        } else {
+            expect(legacy.stdout).toContain("partial Claude Code installation");
+            expect(legacy.stdout).not.toContain("Repair:");
+        }
+
+        writeFileSync(join(plugin, "personal.md"), "Keep this file");
+        const mixed = doctorWithoutWrites(value);
+        expect(mixed.exitCode).toBe(1);
+        expect(mixed.stdout).toContain("foreign plugin conflict: parax");
+        expect(mixed.stdout).not.toContain("Repair:");
+    }, 30_000);
+
     test("withholds repair for foreign Claude entries but keeps it for an independent host", () => {
         const value = fixture("blocked-claude");
         const installed = setup(value, "both");

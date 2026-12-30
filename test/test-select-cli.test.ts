@@ -55,10 +55,12 @@ afterEach(() => {
  * @param args 命令行参数
  */
 function run(...args: string[]) {
+    const env = {...process.env};
+    delete env.PARAX_STATE_ROOT;
     return spawnSync(process.execPath, [CLI, ...args], {
         cwd: sandbox, encoding: "utf8", timeout: 60_000,
         env: {
-            ...process.env, HOME: sandbox, TMPDIR: sandbox,
+            ...env, HOME: sandbox, TMPDIR: sandbox,
             CLAUDE_CONFIG_DIR: join(sandbox, "claude"), CODEX_HOME: join(sandbox, "codex"),
             PATH: [runnerDir, process.env.PATH].join(delimiter), TEST_SELECT_CALLS: calls,
             GIT_DIR: join(repo, ".git"), GIT_WORK_TREE: repo, LC_ALL: "C",
@@ -130,8 +132,7 @@ describe("test selection cost gates", () => {
     ] as const)("runs all files once for %j with tier %s and returns the child status", (args, tier) => {
         const result = run("--all", ...args, "--run");
         expect(result.status, result.stderr).toBe(7);
-        expect(readFileSync(calls, "utf8").trimEnd().split("\n"))
-            .toEqual(["1", tier, "", "test", ...Object.keys(E2E_TOUCHFILES)]);
+        expect(readFileSync(calls, "utf8")).toBe(`1\n${tier}\n\ntest\n${Object.keys(E2E_TOUCHFILES).join("\n")}\n`);
     });
 
     test("help exits zero and lists every option", () => {
@@ -166,24 +167,26 @@ describe("test selection from a Git diff", () => {
         expect(existsSync(calls)).toBe(false);
     });
 
-    test("previews the final base diff and runs just the selected suite at the periodic tier", () => {
+    test("previews the final base diff and runs just the selected suites at the periodic tier", () => {
         const path = "scripts/resolvers/gen-plan-direction.ts";
-        const suite = "test/skill-e2e-plan-review-interruption-recovery.test.ts";
+        const suites = ["test/skill-e2e-carve-ab.test.ts", "test/skill-e2e-plan-review-interruption-recovery.test.ts"];
         mkdirSync(join(repo, "scripts/resolvers"), {recursive: true});
         writeFileSync(join(repo, path), "change");
         git("add", path);
         git("commit", "-qm", "change");
         const preview = run("--base", "HEAD", "--base", "HEAD~1");
         expect(preview.status, preview.stderr).toBe(0);
-        expect(preview.stdout.split("\n").filter((line) => line.startsWith("  -> "))).toEqual([`  -> ${suite}`]);
+        expect(preview.stdout.split("\n").filter((line) => line.startsWith("  -> "))).toEqual(suites.map(suite => `  -> ${suite}`));
         expect(existsSync(calls)).toBe(false);
 
-        expect(preview.stdout).toContain(`  skipped (tier): ${suite}`);
-        expect(preview.stdout).toContain("Enabled 0, skipped 1 (tier: gate)");
+        expect(preview.stdout).toContain("Enabled 0, skipped 2 (tier: gate)");
         const result = run("--base", "HEAD~1", "--tier", "periodic", "--run");
-        expect(result.stdout).toContain(`  enabled: ${suite}`);
-        expect(result.stdout).toContain("Enabled 1, skipped 0 (tier: periodic)");
+        for (const suite of suites) {
+            expect(preview.stdout).toContain(`  skipped (tier): ${suite}`);
+            expect(result.stdout).toContain(`  enabled: ${suite}`);
+        }
+        expect(result.stdout).toContain("Enabled 2, skipped 0 (tier: periodic)");
         expect(result.status, result.stderr).toBe(7);
-        expect(readFileSync(calls, "utf8")).toBe(`1\nperiodic\n\ntest\n${suite}\n`);
+        expect(readFileSync(calls, "utf8")).toBe(`1\nperiodic\n\ntest\n${suites.join("\n")}\n`);
     });
 });

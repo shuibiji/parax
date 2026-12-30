@@ -33,6 +33,7 @@ export function testRoute(source: string, override?: string) {
         }
     }
     append("model", override ?? config.model);
+    append("model_reasoning_effort", config.model_reasoning_effort);
     append("model_provider", provider);
     if (provider && selected) {
         for (const key of ["name", "base_url", "wire_api", "env_key", "env_http_headers", "requires_openai_auth", "supports_websockets"]) {
@@ -138,6 +139,12 @@ export function runCodexAdapter(
             },
         },
     );
+    if (result.error || result.signal || result.status !== 0) {
+        throw new Error(
+            `Codex adapter failed: status=${result.status} signal=${result.signal} error=${result.error?.message ?? ""} ` +
+            `stderr=${(result.stderr ?? "").slice(0, 400)} stdout=${(result.stdout ?? "").slice(0, 400)}`,
+        );
+    }
     if (!result.stdout) {
         throw new Error(
             `Codex adapter produced no JSON; stderr=${(result.stderr ?? "").slice(0, 400)}`,

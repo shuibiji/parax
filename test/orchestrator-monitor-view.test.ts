@@ -5,7 +5,7 @@ import {Database} from "bun:sqlite";
 import {afterEach, beforeEach, expect, spyOn, test} from "bun:test";
 import * as childProcess from "node:child_process";
 import {once} from "node:events";
-import {mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {appendFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {PassThrough} from "node:stream";
@@ -264,6 +264,38 @@ test.each(["darwin", "win32"])("%s refreshes Claude every five seconds and Codex
     } finally {
         clock.mockRestore();
         Object.defineProperty(process, "platform", {value: original});
+    }
+});
+
+test("viewer joins split ANSI colors per stream without printing an empty prefix", async () => {
+    const stdout = join(root, "stdout");
+    const stderr = join(root, "stderr");
+    writeFileSync(stdout, "\x1b[3");
+    writeFileSync(stderr, "ready\n\x1b[");
+    const viewer = Bun.spawn([process.execPath, "bin/parax-monitor.ts", "--viewer", stdout, stderr, "job"], {stdout: "pipe"});
+    const reader = viewer.stdout.getReader();
+    let text = "";
+    /**
+     * 读到指定日志后再追加下一块内容
+     * @param marker 当前块的末尾文本
+     */
+    async function readUntil(marker: string) {
+        while (!text.includes(marker)) {
+            const {value, done} = await reader.read();
+            expect(done).toBeFalse();
+            text += new TextDecoder().decode(value);
+        }
+    }
+    try {
+        await readUntil("ready\n");
+        appendFileSync(stdout, "1mred\x1b[0m\n");
+        await readUntil("red\n");
+        appendFileSync(stderr, "32mgreen\x1b[0m\n");
+        await readUntil("green\n");
+        expect(text).toBe("job\n[stderr] ready\n[stdout] red\n[stderr] green\n");
+    } finally {
+        viewer.kill("SIGINT");
+        await viewer.exited;
     }
 });
 

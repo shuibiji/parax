@@ -169,7 +169,7 @@ describe("write-time and review-time selection", () => {
         expect(output, "Small-diff threshold changed")
             .toMatch(/Small diff \(< 50 changed lines\)/);
         expect(output, "Force flags are no longer review-only")
-            .toMatch(/they exist on the review side only/);
+            .toMatch(/Force flags apply only at review time\./);
     });
 });
 

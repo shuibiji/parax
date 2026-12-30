@@ -729,6 +729,22 @@ function activateFreeze(sessionId = "session-a"): void {
 }
 
 describe("Codex Freeze session scope", () => {
+    test.each(["activate", "apply_patch"])("blocks %s through a linked Freeze session directory", action => {
+        const external = join(sandbox, "external");
+        mkdirSync(external);
+        chmodSync(external, 0o755);
+        mkdirSync(join(stateRoot, "codex-hooks", "sessions"), {recursive: true});
+        symlinkSync(external, sessionDirectory(), "junction");
+        const event = action === "activate"
+            ? preTool("session-a", "Bash", `bun "${FREEZE_CLI}" activate`)
+            : preTool("session-a", "apply_patch", "*** Begin Patch\n*** Add File: outside\n+value\n*** End Patch");
+        expect(output(event)).toMatchObject({decision: "block", reason: expect.stringContaining("symbolic link")});
+        expect(readdirSync(external)).toEqual([]);
+        if (!WINDOWS) {
+            expect(statSync(external).mode & 0o777).toBe(0o755);
+        }
+    });
+
     test("an old project boundary cannot activate a new session", () => {
         mkdirSync(join(marker(), ".."), {recursive: true});
         writeFileSync(marker(), "corrupt");

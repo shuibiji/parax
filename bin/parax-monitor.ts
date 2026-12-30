@@ -15,15 +15,22 @@ async function viewLogs(stdout: string, stderr: string, label: string) {
         process.on(signal, () => process.exit(0));
     }
     console.log(label);
-    const streams = Object.entries({stdout, stderr}).map(([name, path]) => ({name, path, offset: 0, decoder: new TextDecoder()}));
+    const streams = Object.entries({stdout, stderr}).map(([name, path]) => ({
+        name, path, offset: 0, decoder: new TextDecoder(), pending: "",
+    }));
     while (true) {
         for (const stream of streams) {
             const file = Bun.file(stream.path);
             const end = file.size;
             if (end > stream.offset) {
                 const bytes = await file.slice(stream.offset, end).bytes();
-                const text = stream.decoder.decode(bytes, {stream: true});
-                process.stdout.write(`[${stream.name}] ${Bun.stripANSI(text)}`);
+                const text = stream.pending + stream.decoder.decode(bytes, {stream: true});
+                // 保留块尾尚未读到结束字符的控制序列
+                stream.pending = text.match(/\x1b(?:\[[0-?]*[ -/]*)?$/)?.[0] ?? "";
+                const plain = Bun.stripANSI(text.slice(0, text.length - stream.pending.length));
+                if (plain) {
+                    process.stdout.write(`[${stream.name}] ${plain}`);
+                }
                 stream.offset = end;
             }
         }

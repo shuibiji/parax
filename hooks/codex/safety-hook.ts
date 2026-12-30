@@ -61,13 +61,13 @@ function sessionStateDir(sessionId: unknown): string {
 }
 
 /**
- * 读取或写入 Careful 状态前拒绝指向其他目录的会话链接
+ * 读写安全模式状态前拒绝会话目录链接
  * @param sessionId Codex 会话编号
  */
-function carefulSessionDir(sessionId: unknown): string {
+function checkedSessionDir(sessionId: unknown): string {
     const dir = sessionStateDir(sessionId);
     if (lstatSync(dir, {throwIfNoEntry: false})?.isSymbolicLink()) {
-        throw new Error("Careful session directory is a symbolic link");
+        throw new Error("Codex session directory is a symbolic link");
     }
     return dir;
 }
@@ -166,7 +166,7 @@ function handleCarefulControl(input: CodexHookInput, command: string): boolean {
     if ((action === "careful-enable" && token) || (action === "careful-approve" && !token)) {
         return false;
     }
-    const dir = carefulSessionDir(input.session_id);
+    const dir = checkedSessionDir(input.session_id);
     if (action === "careful-enable") {
         mkdirSync(dir, {recursive: true, mode: 0o700});
         chmodSync(dir, 0o700);
@@ -199,7 +199,7 @@ function enforceCareful(input: CodexHookInput, command: string): boolean {
     if (!command.trim()) {
         return false;
     }
-    const dir = carefulSessionDir(input.session_id);
+    const dir = checkedSessionDir(input.session_id);
     if (!sessionActive(dir, "careful")) {
         return false;
     }
@@ -270,7 +270,7 @@ function handleFreezeControl(input: CodexHookInput, command: string): boolean {
     if (command.includes("\n") || !control || !sameEntryPath(control, entry)) {
         return false;
     }
-    const dir = sessionStateDir(input.session_id);
+    const dir = checkedSessionDir(input.session_id);
     if (typeof input.cwd !== "string" || !isAbsolute(input.cwd) || !statSync(input.cwd).isDirectory()) {
         throw new Error("Freeze activation requires the native request cwd");
     }
@@ -343,7 +343,7 @@ function enforceFreeze(input: CodexHookInput, command: string): boolean {
     if (input.tool_name !== "apply_patch") {
         return false;
     }
-    if (!sessionActive(sessionStateDir(input.session_id), "freeze")) {
+    if (!sessionActive(checkedSessionDir(input.session_id), "freeze")) {
         return false;
     }
     const cwd = input.cwd === undefined ? process.cwd() : input.cwd;

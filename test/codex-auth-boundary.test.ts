@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {runCodexAdapter, testRoute} from "./helpers/codex-real.ts";
 import {
     inspectCodexAuthBoundary,
     type CodexAuthBoundary,
@@ -64,5 +65,25 @@ describe("Codex auth boundary", () => {
         unlinkSync(auth.linkedAuth);
         symlinkSync(auth.otherAuth, auth.linkedAuth);
         expect(() => inspectCodexAuthBoundary(auth)).toThrow("no longer targets the original login");
+    });
+});
+
+describe("Codex adapter isolation", () => {
+    test("preserves reasoning effort when overriding the model", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-codex-route-"));
+        roots.push(root);
+        writeFileSync(join(root, "config.toml"), 'model = "original"\nmodel_reasoning_effort = "high"\n');
+        const route = testRoute(root, "override");
+        expect(Bun.TOML.parse(route.lines.join("\n"))).toEqual({model: "override", model_reasoning_effort: "high"});
+    });
+
+    test("rejects a nonzero exit even with a successful JSON response", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-codex-exit-"));
+        roots.push(root);
+        mkdirSync(join(root, "bin"));
+        writeFileSync(join(root, "bin/parax-agent.ts"),
+            'console.log(JSON.stringify({status: "ok"})); console.error("adapter failed"); process.exit(7);');
+        expect(() => runCodexAdapter(root, root, {PATH: process.env.PATH!}, [], "probe"))
+            .toThrow(/status=7.*signal=null.*error=.*stderr=adapter failed.*stdout=\{"status":"ok"\}/s);
     });
 });
