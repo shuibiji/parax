@@ -22,7 +22,7 @@ Review 的结论和机器记录针对本次实际目标；技术清单、规划�
 |---|---|---|
 | Formal Plan | [Plan](plan-doc.md#formal-plan) | 消费准确引用和完整严格快照；新发布与原地修订按生产者规则区分 |
 | Requirement review | [Plan Review](plan-review-doc.md) | 消费已写回 Plan 的需求、范围和需求失败模式；不另读 Plan Direction 代替正式需求 |
-| Design planning | [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) | 消费同一 Plan 每屏最终采用的一行，以准确 PNG 和同行方向、备注核对实现 |
+| Design planning | [Approved Mockups](plan-design-review-doc.md#pdr-15) | 消费同一 Plan 每屏最终采用的一行，以准确 PNG 和同行方向、备注核对实现 |
 | CASE producer | [Plan Case Review](plan-case-review-doc.md#case-artifact-and-publication) | 同一 Plan 的独立 CASE；主审结果和应用实现、测试证据分开 |
 | Optional CASE audit | [Case Review](case-review-doc.md) | 可选复审不替代主审，不作为代码 Review 的准入前置 |
 | Engineering review | [Plan Eng Review](plan-eng-review-doc.md#test-plan-artifact) | 消费工程失败模式、任务和真实记录；工程及 [Ship 四节清单](ship-doc.md#ship-test-plan-artifact) 供 QA／QA-only 使用，不代替 CASE 或实际测试 |

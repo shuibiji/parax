@@ -22,7 +22,7 @@
 |---|---|---|
 | Plan | [Plan](plan-doc.md#formal-plan) | 冻结准确正式引用，完整读取九字段快照，核对完整需求 |
 | Plan Review | [Plan Review](plan-review-doc.md) | 消费已正式写回的需求、范围和失败处理，不强制前序全跑 |
-| PDR and design producers | [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)、[Consultation](design-consultation-doc.md)、[Shotgun](design-shotgun-doc.md) | 使用选定 Plan 每屏最终采用行的准确 PNG、方向和备注，不更改批准 |
+| PDR and design producers | [Approved Mockups](plan-design-review-doc.md#pdr-15)、[Consultation](design-consultation-doc.md)、[Shotgun](design-shotgun-doc.md) | 使用选定 Plan 每屏最终采用行的准确 PNG、方向和备注，不更改批准 |
 | Engineering Review | [Engineering](plan-eng-review-doc.md) | 消费工程失败模式、Implementation Tasks 及实际交付的工程清单 |
 | CASE | [Case Planning](plan-case-review-doc.md)、[Case Review](case-review-doc.md) | 读取准确独立 CASE，逐场景核实现与断言 |
 | Autoplan | [Autoplan](autoplan-doc.md#publication-and-handoff) | 使用正式交接的准确引用；中间保存不冒充整轮完成 |
@@ -250,7 +250,7 @@ Ship 的交付是代码托管平台 PR/MR。商店上架和第三方网站代办
 
 ### Design and QA Evidence
 
-消费选定 Plan 的设计文字和适用根系统；按 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 保留全部原始 `path` 供 CASE 关联。从 `lib/config/settings.ts` 导入 `paraxStateRoot`，用 `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` 按选定 Plan 的项目和原行顺序解析。每屏按最终采用行的下标打开返回的 PNG，结合该行方向和 Notes 核对。同屏其他批准组、目录后来选中的图片均不替代该行。缺图时保留该项未验证，独立文字和行为照常检查；正式 CASE 的关联校验仍用完整列表。
+消费选定 Plan 的设计文字和适用根系统；按 [Approved Mockups](plan-design-review-doc.md#pdr-15) 保留全部原始 `path` 供 CASE 关联。从 `lib/config/settings.ts` 导入 `paraxStateRoot`，用 `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` 按选定 Plan 的项目和原行顺序解析。每屏按最终采用行的下标打开返回的 PNG，结合该行方向和 Notes 核对。同屏其他批准组、目录后来选中的图片均不替代该行。缺图时保留该项未验证，独立文字和行为照常检查；正式 CASE 的关联校验仍用完整列表。
 
 页面报告只取明确选用或准确交接的产物；`parax-design.ts audit report-read <report>`读取完整报告，需要旧基线才用 `audit baseline-read <baseline>`，另读真实截图。核对URL、页面、范围、实现和各项 `verified/best-effort/reverted/deferred`，不从分数或文件存在推导PASS。HTML仅在选作参考时读真实源码和元数据，不当截图，不自动生图或改批准。
 

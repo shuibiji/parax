@@ -26,7 +26,7 @@ Plan 是有计划实施的主要需求依据；CASE 是可选的补充行为约�
 | [Plan Eng Review](plan-eng-review-doc.md) | 工程结论、工程失败模式、任务和测试要求 | 判断实施条件并落实已确认的工程约束，不把 QA 清单当成 CASE |
 | [Plan Case Review](plan-case-review-doc.md) | 独立 CASE、Plan 归属和批准图关联 | 存在时完整读取和校验，转成实际测试；缺失与损坏分别处理 |
 | [Autoplan](autoplan-doc.md) / [Tasks Section](scripts/resolvers/gen-tasks-section.md) | 已发布 Plan 的任务节点及已交付的阶段任务来源 | 核对所需最终正式交付后消费；中途已存 CASE 不表示 Autoplan 已完成，不重新运行编排、发布阶段任务或猜测本轮阶段适用性 |
-| [Plan Design Review](plan-deisgn-review-doc.md#pdr-15) | 正式 Plan 每屏最终采用的一行 | 保留原键，按 `screen` 读取解析后对应的 PNG，结合 `direction` 与 `notes` 实施，不改用目录当前批准 |
+| [Plan Design Review](plan-design-review-doc.md#pdr-15) | 正式 Plan 每屏最终采用的一行 | 保留原键，按 `screen` 读取解析后对应的 PNG，结合 `direction` 与 `notes` 实施，不改用目录当前批准 |
 | [Design Consultation](design-consultation-doc.md)、[Design Shotgun](design-shotgun-doc.md) | 已发布根设计系统、Plan 设计文字、获准写回的图片引用或用户选定的独立 PNG | 从各自正式目标消费；不把临时提案、Board 选择或 Taste 当成已经写回 Plan |
 | [Design System Policy](scripts/resolvers/gen-design-system-policy.md) | `consumer`、根系统与 Plan 设计节点 | 严格读取并应用，不创建或覆盖根 `DESIGN.md` |
 | [Design HTML](design-html-doc.md) / [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md) | 用户明确选定的成品、实际源码与严格元数据 | 用现有 reader 读取；仅把选定内容接入获准修改的项目 |

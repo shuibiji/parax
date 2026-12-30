@@ -23,7 +23,7 @@ QA 在实际运行边界验证本次需求，保存执行结果，并在授权�
 |---|---|---|
 | Plan | [Formal Plan](plan-doc.md#5-formal-plan) | 准确选择并读取完整正式快照，不改 Plan 容器或发布权限 |
 | Plan Review | [Plan Review](plan-review-doc.md) | 消费已进入同一 Plan 的需求、范围、验收及 failureModes，不另读方向文档代替 Plan |
-| Plan Design Review | [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) | 读取同一 Plan 每屏最终采用的准确 PNG、方向和备注，转成适用的检查与断言 |
+| Plan Design Review | [Approved Mockups](plan-design-review-doc.md#pdr-15) | 读取同一 Plan 每屏最终采用的准确 PNG、方向和备注，转成适用的检查与断言 |
 | Plan Case Review / Case Review | [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication)、[Case Review](case-review-doc.md) | 按正式 Plan 归属读取独立 CASE，复审结论供本轮选取检查 |
 | Plan Eng Review | [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) | 消费完整 Plan 的工程要求，以及实际交付的准确工程 QA 清单 |
 | Autoplan | [Publication and Handoff](autoplan-doc.md#publication-and-handoff) | 只读正式交付，不使用工作稿、候选或恢复点冒充已批准要求 |
@@ -287,7 +287,7 @@ Browser 与测试准备完成后执行 [Prior Learnings](scripts/resolvers/gen-p
 
 适用时引用 `DESIGN_SYSTEM_POLICY:consumer`，经 system check 使用完整根 DESIGN.md 和同一次 Plan 快照中的设计文字。根文件正常缺失可继续，格式错误停相关依赖。QA 不创建、导出或更新根系统，不把 Plan 提案自动写成根文件。
 
-按 [Upstream Consumption](plan-case-review-doc.md#upstream-consumption)，用所选 Plan 的项目代号调用 `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))`，一次按原行顺序解析全部图片。每屏取 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 最终采用行，按该行下标打开返回路径对应的 PNG，结合 Direction 和 Notes 中仍适用的实施约束检查。同屏其他已批准组、候选图和目录后来选中的图都不替换该行；只有当前检查需要额外的批准信息时才用 approval read。缺图时该项视觉未验证，其他文字和行为照常检查。
+按 [Upstream Consumption](plan-case-review-doc.md#upstream-consumption)，用所选 Plan 的项目代号调用 `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))`，一次按原行顺序解析全部图片。每屏取 [Approved Mockups](plan-design-review-doc.md#pdr-15) 最终采用行，按该行下标打开返回路径对应的 PNG，结合 Direction 和 Notes 中仍适用的实施约束检查。同屏其他已批准组、候选图和目录后来选中的图都不替换该行；只有当前检查需要额外的批准信息时才用 approval read。缺图时该项视觉未验证，其他文字和行为照常检查。
 
 HTML 成品只有用户指定或明确选择后，才用 finalized read 消费实际源码和严格元数据。它用于理解预期或启动对应成品，实际页面需另行验证；不自动找最新原型，不覆盖设计原件。
 

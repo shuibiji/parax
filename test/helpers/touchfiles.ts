@@ -361,7 +361,7 @@ const suiteDependencies: Record<string, string[]> = {
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**", "skills/plan-case-review/**",
         "skills/bdd/**", "skills/implement/**", "skills/tdd/**", "skills/checklists/**", "skills/review/**",
         "skills/ship/**", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts",
-        "bin/parax-review-log.ts", "bin/parax-slug.ts", "bin/parax-case-validate.ts", "bin/parax-base-branch.ts",
+        "bin/parax-review-log.ts", "bin/parax-case-validate.ts", "bin/parax-base-branch.ts",
         "skills/plan-design-review/**", "bin/parax-branch-guard.ts", "bin/parax-plan-restore.ts",
         "bin/parax-phase-tasks.ts", "bin/parax-learning.ts", "bin/parax-todos.ts", "bin/parax-decision.ts",
         "lib/services/version.ts", "lib/safety/sensitive-scan.ts", "scripts/resolvers/gen-base-branch-detect.ts",

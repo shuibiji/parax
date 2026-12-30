@@ -71,7 +71,7 @@ metadata:
 |---|---|---|
 | [Plan](plan-doc.md#formal-plan) | 正式 Plan 的生产者和结构规范 | 本 Skill 只修订同一 Plan，不改 title、Supersedes、恢复点、`independentReviewEvidence` 或 `reviewerConcerns` |
 | [Plan Review](plan-review-doc.md) | 需求与范围评审 | 读取它写入的七列 Failure Modes 作为背景，不修改；工程分析不读取 Plan Direction |
-| [Plan Design Review](plan-deisgn-review-doc.md) | 设计评审 | 从 Plan 严格快照消费已存在且适用的设计约束；缺适用评审时只推荐 |
+| [Plan Design Review](plan-design-review-doc.md) | 设计评审 | 从 Plan 严格快照消费已存在且适用的设计约束；缺适用评审时只推荐 |
 | [Plan Case Review](plan-case-review-doc.md) | 手动可选、Autoplan 包含的产品行为用例评审 | 独立入口对已有 CASE 先全文读取和校验，再参考适用内容；编排内读本轮主审交付的同一实际 CASE。用例供实现和验收使用，不以用例存在证明测试已经实现或覆盖 |
 | [Design Consultation](design-consultation-doc.md)、[Design Shotgun](design-shotgun-doc.md) | Plan 设计节点的生产者 | 只消费已写进正式 Plan 的文字及引用，不打开图片、不读根 DESIGN.md |
 | 本轮正式 Plan 与工程失败模式 | 后续实现及用户选择的再次评审 | 已接受的工程方案、测试要求和五列失败模式写回同一 Plan，发布回读后交准确路径；不把独立清单嵌进 Plan |
@@ -209,7 +209,7 @@ Entry → Preamble → Capture Decisions 即时规则 → Prior Decisions → TO
 | 公共持久化步骤失败 | 按对应独立合同处理 | Contract Dependencies | 不谎报成功，不回滚已有产物 |
 | 完成工程汇总 | 冻结本轮计数后交 Ledger、工程摘要和报告 | Completion Summary | 外部问题不重复计入主审问题数 |
 | 有 UI 且缺有效设计评审 | 推荐 plan-design-review | Next Steps | 只推荐，不启动 |
-| 范围变化影响旧批准图引用（包括已无 UI）或既有 CASE | 旧图引用受影响时交 PDR；若同时影响既有 CASE，在 PDR 后交 Case；只影响 CASE 则直接交 Case | Next Steps；[PDR UI Scope](plan-deisgn-review-doc.md#pdr-05) | 同一 Plan、准确受影响记录和已确认决定交原生产者；工程不代写，不自动运行 |
+| 范围变化影响旧批准图引用（包括已无 UI）或既有 CASE | 旧图引用受影响时交 PDR；若同时影响既有 CASE，在 PDR 后交 Case；只影响 CASE 则直接交 Case | Next Steps；[PDR UI Scope](plan-design-review-doc.md#pdr-05) | 同一 Plan、准确受影响记录和已确认决定交原生产者；工程不代写，不自动运行 |
 | 没有受影响的原引用或 CASE | 不增加对应产物的交接，不强制补做缺席产物 | Next Steps | 保留未受影响且有效的内容；无 UI 时仍逐项核对旧引用 |
 | 缺有效需求评审，且新增用户可见功能、改变需求方向或大幅扩围 | 软提示 plan-review | Next Steps | 其他情况不催促该评审 |
 | 可进入实现且相关评审已完整 | 推荐 implement，不强制补 Case | Next Steps | 用户可结束，不自动运行；缺 CASE 不补造，也不宣称下游已获准执行 |
@@ -713,7 +713,7 @@ Review Report 发布并严格回读后引用 [Capture Learnings](scripts/resolve
 
 设计入口同时按下面的既定产物归属处理受影响的原引用。“Ready to implement”表示结束本轮并交给实现入口，不代替 Implement 自己的准入和用户选择。
 
-本轮已确认的范围变化影响旧批准图引用时，不论仍有 UI 还是已经取消全部 UI，都提供 `/parax:plan-design-review` 的原引用更新交接选项。交付同一准确 `PLAN_FILE`、受影响记录和已确认决定，由 PDR 按 [UI Scope](plan-deisgn-review-doc.md#pdr-05) 处理；无 UI 时只执行已有引用更新分支，保留未受影响且仍有效的记录，工程评审不代写设计节点。有受影响的既有 CASE 时，在引用更新后交 Case 处理；没有受影响的原引用或 CASE 就不增加对应交接，不强制补做缺席产物。
+本轮已确认的范围变化影响旧批准图引用时，不论仍有 UI 还是已经取消全部 UI，都提供 `/parax:plan-design-review` 的原引用更新交接选项。交付同一准确 `PLAN_FILE`、受影响记录和已确认决定，由 PDR 按 [UI Scope](plan-design-review-doc.md#pdr-05) 处理；无 UI 时只执行已有引用更新分支，保留未受影响且仍有效的记录，工程评审不代写设计节点。有受影响的既有 CASE 时，在引用更新后交 Case 处理；没有受影响的原引用或 CASE 就不增加对应交接，不强制补做缺席产物。
 
 已有设计评审或 `/plan-review` 的假设被本轮工程评审推翻，或 commit drift 显示明显过期时，说明它可能已经过期。没有其他评审需要且已具备进入实现条件时，说明 `All relevant reviews complete.` 并推荐 `/parax:implement`；仍有未决或未过项且没有其他适用下游时，如实说明并走已有结束分支。已有 CASE 被本轮确认的需求修改影响时，若无需更新旧图，直接把准确 `PLAN_FILE`、既有 CASE 路径和已确认的行为变化交给 Case 的生产者，不擅改 BDD；用户之后再做需求、设计或 Case 并改变了要求时，旧工程结论和 QA 清单不会自动更新，应按相应交接提醒重新工程评审。
 

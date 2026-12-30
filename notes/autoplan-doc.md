@@ -16,7 +16,7 @@ Autoplan 对一份已有正式 Plan 执行完整规划评审，再由用户确�
 |---|---|---|
 | [Plan](plan-doc.md#formal-plan) | 选择一个准确正式引用，取得完整快照和修订 | 同一 Plan 从入口贯穿到最终交付；不创建替代 Plan |
 | [Plan Review](plan-review-doc.md) | 完整需求、范围、方案及十一项检查 | 已接受修改进入工作稿；七列 Failure Modes 不改成工程表 |
-| [Plan Design Review](plan-deisgn-review-doc.md) | 核对受影响的原图片引用；有 UI 时执行完整设计流程和七项检查 | 引用与设计语义进入同一工作稿；无 UI 只做必要的原引用更新，不产生设计任务或主审结果 |
+| [Plan Design Review](plan-design-review-doc.md) | 核对受影响的原图片引用；有 UI 时执行完整设计流程和七项检查 | 引用与设计语义进入同一工作稿；无 UI 只做必要的原引用更新，不产生设计任务或主审结果 |
 | [Plan Case Review](plan-case-review-doc.md) | 每轮包含完整 BDD 主审 | 同一 Plan 的已保存并读回复查的独立 CASE、需求变化、任务和真实主审结果；不要求先有工程结果 |
 | [Plan Eng Review](plan-eng-review-doc.md) | 最后评审最新工作稿及本轮准确实际 CASE | 五列工程失败模式、工程任务及独立 Test Plan Artifact |
 | [Case Review](case-review-doc.md) | 不自动调用 | 用户可单独选用，Autoplan 无此前置要求 |
@@ -198,11 +198,11 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 
 ### Plan Design Review
 
-依据最新 Plan 和仓库证据使用 PDR 的 UI 判据，并按 [PDR UI Scope](plan-deisgn-review-doc.md#pdr-05) 核对已有批准图是否仍属于当前确认范围。必要的原引用修改由 PDR 沿已有完整列表 writer 写入同一工作稿并严格回读；没有 UI 也不把过时引用直接交给 Case。无 UI 但有已确认的引用变更时，执行分段的 Phase 1 合并：移除已取消的引用，保留仍适用的图及已确认的 Notes，跳过 Phase 4 至 6；引用未变则跳过整段。不生成图片、Board、设计任务或设计主审记录，保留共享稿及实际引用修改，不执行独立 PDR 的发布或清理。仅引用更新不算设计阶段运行，`DESIGN_REVIEW_TASKS_INPUT=none`，最终 `designReview=null`。有 UI 时完整执行系统审计、Focus、适用视觉流程、按宿主处理外审、七项检查、post-pass 和 Required Outputs。
+依据最新 Plan 和仓库证据使用 PDR 的 UI 判据，并按 [PDR UI Scope](plan-design-review-doc.md#pdr-05) 核对已有批准图是否仍属于当前确认范围。必要的原引用修改由 PDR 沿已有完整列表 writer 写入同一工作稿并严格回读；没有 UI 也不把过时引用直接交给 Case。无 UI 但有已确认的引用变更时，执行分段的 Phase 1 合并：移除已取消的引用，保留仍适用的图及已确认的 Notes，跳过 Phase 4 至 6；引用未变则跳过整段。不生成图片、Board、设计任务或设计主审记录，保留共享稿及实际引用修改，不执行独立 PDR 的发布或清理。仅引用更新不算设计阶段运行，`DESIGN_REVIEW_TASKS_INPUT=none`，最终 `designReview=null`。有 UI 时完整执行系统审计、Focus、适用视觉流程、按宿主处理外审、七项检查、post-pass 和 Required Outputs。
 
 各组选择及每屏最终采用决定完成，或视觉步骤按文本出口结束后，三家宿主的设计外审由 PDR 的 `DESIGN_OUTSIDE_VOICES` 接入 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Autoplan 分支，提供最新完整工作稿、准确正式 Plan 身份、父级保留的预检结果和需求阶段实际发现。消费返回的真实意见、七项检查对照表及来源，把问题带入后续检查，并在阶段交接和最终关口说明实际限制。
 
-真实图片、批准接口和不可用出口沿 Design Runtime；按 [PDR Board and Approval](plan-deisgn-review-doc.md#pdr-09) 逐组核对原批准回执；单组直接采用符合当前方向的批准图，同屏多组各自选完后按父级 Taste 确定最终采用组，不重开 Board、不另行出图或询问。仅 Board 渲染或发布失败时，沿 Design Runtime 用本轮有效图继续选择。选图或选组涉及改变用户既定方向时，仅在最终关口提出建议，未获接受前保留当前采用内容；接受后按修订流程回 PDR。仍适用目标变化时按 PDR 的 regenerate / keep Notes 分支处理；已确认取消的目标按 PDR 原引用移除规则写回，不删除原图片、撤销批准或新增状态。[Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 在七项检查及 post-pass 后按 screen 合入最终采用组的准确批准 PNG、方向与 Notes，每屏最多一行，保留未受影响且仍有效的页面；已取消的引用保持移除。Case 使用最新工作稿中的完整列表核验关联，工程按当前要求消费适用设计文字和引用。
+真实图片、批准接口和不可用出口沿 Design Runtime；按 [PDR Board and Approval](plan-design-review-doc.md#pdr-09) 逐组核对原批准回执；单组直接采用符合当前方向的批准图，同屏多组各自选完后按父级 Taste 确定最终采用组，不重开 Board、不另行出图或询问。仅 Board 渲染或发布失败时，沿 Design Runtime 用本轮有效图继续选择。选图或选组涉及改变用户既定方向时，仅在最终关口提出建议，未获接受前保留当前采用内容；接受后按修订流程回 PDR。仍适用目标变化时按 PDR 的 regenerate / keep Notes 分支处理；已确认取消的目标按 PDR 原引用移除规则写回，不删除原图片、撤销批准或新增状态。[Approved Mockups](plan-design-review-doc.md#pdr-15) 在七项检查及 post-pass 后按 screen 合入最终采用组的准确批准 PNG、方向与 Notes，每屏最多一行，保留未受影响且仍有效的页面；已取消的引用保持移除。Case 使用最新工作稿中的完整列表核验关联，工程按当前要求消费适用设计文字和引用。
 
 ### Plan Case Review
 

@@ -260,10 +260,9 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
     }
     const stateFile = flag(argv, "--state-file");
     const version = flag(argv, "--runtime-version");
-    const hasMarker = argv.includes("--marker");
     if (!stateFile || !version || stateFile.startsWith("--") || version.startsWith("--")
-        || argv.length !== (hasMarker ? 7 : 5) || (hasMarker && flag(argv, "--marker") !== DESIGN_DAEMON_MARKER)) {
-        return {ok: false, error: `daemon-run requires --state-file and --runtime-version [--marker ${DESIGN_DAEMON_MARKER}]`};
+        || argv.length !== 7 || flag(argv, "--marker") !== DESIGN_DAEMON_MARKER) {
+        return {ok: false, error: `daemon-run requires --state-file, --runtime-version, and --marker ${DESIGN_DAEMON_MARKER}`};
     }
     return {ok: true, value: {cmd: "daemon-run", stateFile, runtimeVersion: version}};
 }

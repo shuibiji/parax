@@ -12,11 +12,11 @@
 
 | Producer | Consumer | Artifact and reader | Timing and boundary |
 |---|---|---|---|
-| [/plan](plan-doc.md#formal-plan) | /design-consultation | 规范候选或明确路径；`read-published` 的完整快照及其中适用的 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) | 只采用适用背景；无候选、全部不相关或全部不采用时继续项目文件输出；背景读取不自动授权 Plan 输出 |
+| [/plan](plan-doc.md#formal-plan) | /design-consultation | 规范候选或明确路径；`read-published` 的完整快照及其中适用的 [Approved Mockups](plan-design-review-doc.md#pdr-15) | 只采用适用背景；无候选、全部不相关或全部不采用时继续项目文件输出；背景读取不自动授权 Plan 输出 |
 | [/design-shotgun](design-shotgun-doc.md#shotgun-taste) | /design-consultation | 项目库 `taste`；`taste show` | 形成提案前只读 |
 | [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的既有批准 | /design-consultation | 项目库 `approval`；`approval list` | 偏好记录为空时，读取确认反馈作为提案背景；需要视觉信息时实际读取准确获批 PNG |
-| /design-consultation | [PDR](plan-deisgn-review-doc.md#pdr-04)、[Shotgun](design-shotgun-doc.md#shotgun-workflow)、[HTML](design-html-doc.md#html-3-1)、[Review](design-review-doc.md#review-3-1) | 项目最上层的 DESIGN.md；`system check` 返回全文与固定节点 | 只有项目文件模式最终确认后发布；后续按各自时机消费，不把 Plan 内提案当项目设计规范 |
-| /design-consultation | [PDR 系统审计与 brief](plan-deisgn-review-doc.md#pdr-04)、[HTML 生成](design-html-doc.md#html-3-1)、[Review 页面审查](design-review-doc.md#review-3-1)、[Implement 实施](implement-doc.md#contract-relations) | Proposed DESIGN.md 与 Approved Design Direction；各入口选定该 Plan 后，从同一次 `read-published` 快照读取适用设计约束 | 只更新所选 Plan 的提案；最终提案采用有效图片批准才更新方向，文本或 HTML 路径保留原方向（含 `null`） |
+| /design-consultation | [PDR](plan-design-review-doc.md#pdr-04)、[Shotgun](design-shotgun-doc.md#shotgun-workflow)、[HTML](design-html-doc.md#html-3-1)、[Review](design-review-doc.md#review-3-1) | 项目最上层的 DESIGN.md；`system check` 返回全文与固定节点 | 只有项目文件模式最终确认后发布；后续按各自时机消费，不把 Plan 内提案当项目设计规范 |
+| /design-consultation | [PDR 系统审计与 brief](plan-design-review-doc.md#pdr-04)、[HTML 生成](design-html-doc.md#html-3-1)、[Review 页面审查](design-review-doc.md#review-3-1)、[Implement 实施](implement-doc.md#contract-relations) | Proposed DESIGN.md 与 Approved Design Direction；各入口选定该 Plan 后，从同一次 `read-published` 快照读取适用设计约束 | 只更新所选 Plan 的提案；最终提案采用有效图片批准才更新方向，文本或 HTML 路径保留原方向（含 `null`） |
 | /design-consultation | [HTML](design-html-doc.md#html-3-1) 或用户选作 [Review](design-review-doc.md#review-3-1) 参考 | [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的批准结果及准确 PNG | reader 校验后仍须读取实际图片；下游不重做批准，不凭路径声称看过图 |
 
 <a id="dynamic-contracts"></a>
@@ -125,7 +125,7 @@ Entry → Prior Decisions / immediate decision rule
 | 明确 Plan 输入 | 用户直接提供 Plan 默认采用 Plan 输出；明确仅作参考或上游只交背景时保持项目文件输出 | 用准确路径 `read-published`，消费同一次完整快照，不再自动搜索 | 说明实际输出目标；参考输入不授权写 Plan |
 | 要求 Plan 输出但未指定路径 | 先完成已获准且不依赖目标的取材，再选择准确目标 | 引用 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md) 的 choose 模式；成功后保留同一准确 Plan 和快照 | 无 Plan 时请用户提供准确目标或明确改用项目文件输出，提问后等待；不重读取过的资料 |
 | Plan 背景或目标读取失败 | 报原错；可选材料略过，必需 Plan 只停依赖项 | 枚举失败弃用部分引用，枚举成功后逐份保留可读候选；已选目标不换 | 继续独立咨询，不把错误报为查无候选 |
-| 采用 Plan 中的页面参考 | 按 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 读同一快照的适用行 | 按[资料读取规则](#consultation-workflow)保留原键，读取同一行解析出的 PNG，结合方向和备注判断 | 读图失败只停依赖画面的判断；不改四列表，不形成本轮批准 |
+| 采用 Plan 中的页面参考 | 按 [Approved Mockups](plan-design-review-doc.md#pdr-15) 读同一快照的适用行 | 按[资料读取规则](#consultation-workflow)保留原键，读取同一行解析出的 PNG，结合方向和备注判断 | 读图失败只停依赖画面的判断；不改四列表，不形成本轮批准 |
 | 空项目 | 目的不清楚时推荐 /plan | 先读已有项目资料，不重复问已知信息 | 产品背景来自实际资料；用户可先运行 /plan 或直接继续 |
 | 已有系统 | 按现有系统调整、重提或取消 | 完整读取，保留原文件与有效决定至最终发布 | 根规范读取失败报原错，只停依赖它的判断与写入；选择取消就结束咨询，保留原文件 |
 | 资料与特点 | 预填资料（含产品名），在原有问题里补缺项并询问研究意愿，再确认特点 | 已有明确答复直接使用 | 回答进入差异化理由 |
@@ -323,7 +323,7 @@ In QA mode, flag any code that doesn't match DESIGN.md.
 
 固定英文说明按模板原样写入。写完完整回读，确认提醒存在且无关内容保留。写入或回读失败时报告实际错误，保留已发布的 `DESIGN.md`，不宣布本轮全部完成。Plan 输出只更新选定 Plan，不创建或修改项目最上层的 `DESIGN.md` 和当前宿主的项目说明文件，不写指向尚未发布项目设计规范的提醒。
 
-分别说明选定目标和适用项目说明的实际保存状态，给出准确路径、最终方向及最终提案采用的获批 PNG 的准确路径（如有）。所选 Plan 的提案与方向由[产物交接表](#contract-relations)中的下游按各自时机读取。[PDR](plan-deisgn-review-doc.md)、[Shotgun](design-shotgun-doc.md)、[HTML](design-html-doc.md)、[Review](design-review-doc.md) 各自按需求通过同一系统合同读取；Plan 提案不冒充已发布的项目最上层的 DESIGN.md。
+分别说明选定目标和适用项目说明的实际保存状态，给出准确路径、最终方向及最终提案采用的获批 PNG 的准确路径（如有）。所选 Plan 的提案与方向由[产物交接表](#contract-relations)中的下游按各自时机读取。[PDR](plan-design-review-doc.md)、[Shotgun](design-shotgun-doc.md)、[HTML](design-html-doc.md)、[Review](design-review-doc.md) 各自按需求通过同一系统合同读取；Plan 提案不冒充已发布的项目最上层的 DESIGN.md。
 
 获准的 Plan 输出若改变流程、交互或验收约束，交接时说明对已有 CASE 和工程结论的实际影响，按 [Recommended Manual Flow](plan-doc.md#recommended-manual-flow) 给适用建议。只改本入口获准的设计节点。
 

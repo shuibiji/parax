@@ -71,6 +71,44 @@ test("keeps multiline discovery pipeline patterns separate from file operands", 
         .toEqual(["Bash:/outside/source.txt"]);
 });
 
+test.each([
+    "# comment\ncat /outside/source.txt",
+    "# cat <<EOF\ncat /outside/source.txt",
+    "echo hi # cat <<EOF\ncat /outside/source.txt",
+    "echo hi # comment\ncat /outside/source.txt",
+    "echo hi # don't break\ncat /outside/source.txt",
+    'echo "$(echo hi # )\ncat /outside/source.txt\n)"',
+    'echo "$(echo \\) # comment\ncat /outside/source.txt\n)"',
+])("keeps file access after a shell comment in %s", (command) => {
+    expect(commandFileOperands(command)).toEqual(["/outside/source.txt"]);
+    expect(commandInvocations(command)).toContainEqual(["cat", "/outside/source.txt"]);
+    expect(credentialBoundaryViolations({toolCalls: [{tool: "Bash", input: {command}}]}, "/fixture"))
+        .toEqual(["Bash:/outside/source.txt"]);
+});
+
+test.each([
+    ["cat /outside/file#1.txt", "/outside/file#1.txt"],
+    ['cat "/outside/first\n# not a comment\nlast"', "/outside/first\n# not a comment\nlast"],
+    ["cat '/outside/first\n# not a comment\nlast'", "/outside/first\n# not a comment\nlast"],
+])("preserves literal # characters in %s", (command, path) => {
+    expect(commandFileOperands(command)).toEqual([path]);
+    expect(commandInvocations(command)).toEqual([["cat", path]]);
+});
+
+test.each([
+    ['cat "$(printf %s /outside/source.txt # note\n)"', "/outside/source.txt"],
+    ["echo $(cat /outside/$(echo f)#g)", "/outside/f#g"],
+])("retains the file operand in %s", (command, path) => {
+    expect(commandFileOperands(command)).toEqual([path]);
+});
+
+test("tracks word boundaries across continuations, escapes, quotes and substitutions", () => {
+    expect(commandInvocations('echo a\\\n#b \\#c \\ #d ""#e $(echo f)#g \\\n# comment')).toEqual([
+        ["echo", "f"],
+        ["echo", "a#b", "#c", " #d", "#e", "f#g"],
+    ]);
+});
+
 test("recognizes a root render after an environment assignment continuation", () => {
     const command = 'set -C\nDESIGN_SYSTEM_STAGED="/fixture/staged.json" \\\n  bun ${PARAX_ROOT}/bin/parax-design.ts system render > /fixture/design-preview.json || exit $?';
     expect(commandInvocations(command)).toEqual([
@@ -149,6 +187,8 @@ test("keeps corrected image commands separate from a malformed multiline brief",
 
 test("preserves completed command candidates before an incomplete final command", () => {
     expect(commandInvocations("cat /fixture/source.txt\nprintf '%s' 'unfinished")).toEqual([["cat", "/fixture/source.txt"]]);
+    expect(commandFileOperands("cat /outside/a.txt; echo $(cat /outside/b.txt")).toEqual([]);
+    expect(commandFileOperands("cat /outside/a.txt\necho $(cat /outside/b.txt")).toEqual(["/outside/a.txt"]);
 });
 
 test("preserves Bash trailing backslashes rather than dropping pathname characters", () => {
@@ -171,6 +211,7 @@ test.each(["/bin/bash -c \"cat /outside/source.txt", "/bin/zsh -lc 'cat /outside
 test.each([
     ["/usr/bin/zsh -lc 'printf \"%s\" \"/outside/SKILL.md\"; cat /fixture/SKILL.md'", ["/fixture/SKILL.md"]],
     ["/usr/bin/zsh -lc 'cat /outside/SKILL.md'", ["/outside/SKILL.md"]],
+    ["/bin/bash -c 'cat /fixture/source.txt' # note", ["/fixture/source.txt"]],
     ["/bin/bash -c 'cat \"/outside/design file.md\"'", ["/outside/design file.md"]],
     ["cat /outside/SKILL.md", ["/outside/SKILL.md"]],
 ] as const)("observed shell wrappers preserve file operands, command=%s", (command, paths) => {

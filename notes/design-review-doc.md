@@ -13,8 +13,8 @@
 | Producer | Consumer | Artifact and reader | Timing and boundary |
 |---|---|---|---|
 | 运行中的应用 | /design-review | 真实 URL、页面截图和交互 | 审查主体；页面观察须来自真实浏览器，源码和参考图仅供对照 |
-| [/plan](plan-doc.md#formal-plan)、[PDR](plan-deisgn-review-doc.md#pdr-15)、经批准写回的 [Shotgun](design-shotgun-doc.md#shotgun-publication) | /design-review | 用户明确选定的 Plan 完整快照及适用准确 PNG | 仅作为可选参考；不创建 Plan 修订 |
-| [Consultation](design-consultation-doc.md#consultation-visuals)、[Shotgun](design-shotgun-doc.md#shotgun-visuals) 或 [PDR](plan-deisgn-review-doc.md#pdr-15) 设计目录 | /design-review | [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的批准结果及准确 PNG | reader 后另读图；不覆盖 Plan 来源，不创建批准或 Taste |
+| [/plan](plan-doc.md#formal-plan)、[PDR](plan-design-review-doc.md#pdr-15)、经批准写回的 [Shotgun](design-shotgun-doc.md#shotgun-publication) | /design-review | 用户明确选定的 Plan 完整快照及适用准确 PNG | 仅作为可选参考；不创建 Plan 修订 |
+| [Consultation](design-consultation-doc.md#consultation-visuals)、[Shotgun](design-shotgun-doc.md#shotgun-visuals) 或 [PDR](plan-design-review-doc.md#pdr-15) 设计目录 | /design-review | [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的批准结果及准确 PNG | reader 后另读图；不覆盖 Plan 来源，不创建批准或 Taste |
 | [/design-html](design-html-doc.md#html-4-1) | /design-review | 用户明确选作参考的 finalized metadata 和实际源码 | 仅作为可选参考，不视作批准目标图 |
 | [Consultation](design-consultation-doc.md#consultation-system) 或获准导出的入口 | /design-review | 项目最上层的 DESIGN.md；system check | Setup 读全文；Phase 2 仍实际提取页面系统，不用文档替代观察 |
 | 先前 Design Review | 回归比较步骤 | 旧基线逻辑路径；baseline-list、baseline-read | 核对 URL，在本轮同名写入前完整读取和比较 |
@@ -124,9 +124,9 @@ New audit / Prior Decisions / immediate decision rule → URL / scope / mode →
 
 ## Upstream Artifact Boundary
 
-PDR 的交接见 [Artifact Handoff](plan-deisgn-review-doc.md#pdr-23) 和 [Handoff and Exit](plan-deisgn-review-doc.md#pdr-24)。
+PDR 的交接见 [Artifact Handoff](plan-design-review-doc.md#pdr-23) 和 [Handoff and Exit](plan-design-review-doc.md#pdr-24)。
 
-正式 Plan 的 Approved Mockups 节点、字段和写入规则直接引用 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)。消费对象是当前 `PLAN_FILE` 中的图片关联键和文字约束。
+正式 Plan 的 Approved Mockups 节点、字段和写入规则直接引用 [Approved Mockups](plan-design-review-doc.md#pdr-15)。消费对象是当前 `PLAN_FILE` 中的图片关联键和文字约束。
 
 本轮选定正式 Plan 时，复用 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#branches) 的准确 `PLAN_FILE` 和完整 `PLAN_SNAPSHOT`；尚未取得快照才对选定路径调用 `parax-plan.ts read-published`。从同一快照取需求和流程；把适用的 `## Eng Review Failure Modes` 用于检查对应页面状态，和需求分开。`proposedDesign` 与 `approvedDesignDirection` 提供设计约束。本入口只读正式 Plan，不创建修订。
 
@@ -149,7 +149,7 @@ PDR 评审设计计划，HTML 把选定设计做成页面，Review 检查运行�
 **正式 Plan 与批准图**
 
 - **来源：** 正式 Plan 和 `/plan-design-review`／`/design-shotgun` 写入的 Approved Mockups，**仅当明确选定 Plan**
-- **正式读取的结果：** 保留[同一正式快照](plan-doc.md#formal-plan)中 `approvedMockups` 每行的 `path` 原键供 CASE 关联。按 `screen` 匹配当前页面，复用 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md#branches) 的 `mockupPaths` 结果，打开原行对应的本地 PNG，以 `direction` 和 `notes` 对照目标方向与实施约束。四列归 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 定义；没有适用行时继续使用有效的 Plan 文字。
+- **正式读取的结果：** 保留[同一正式快照](plan-doc.md#formal-plan)中 `approvedMockups` 每行的 `path` 原键供 CASE 关联。按 `screen` 匹配当前页面，复用 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md#branches) 的 `mockupPaths` 结果，打开原行对应的本地 PNG，以 `direction` 和 `notes` 对照目标方向与实施约束。四列归 [Approved Mockups](plan-design-review-doc.md#pdr-15) 定义；没有适用行时继续使用有效的 Plan 文字。
 - **审查时怎样使用：** Setup 阶段、`audit report-create` 之前取快照并判断图片是否适用；页面审查及最终核验时，将图中可观察约束与**真实浏览器截图**比较。参考图与实测截图分开记录，按图中内容判断适用性。
   报告 `Scope/References` 只记实际读过的 Plan/图片，观察正文对应截图并写明比较限制
 
@@ -436,13 +436,13 @@ Phase 3 的导航六问分别检查应用身份、页面身份、主要分区、
 
 **模板化设计问题（AI Slop）**
 
-- **要检查什么：** 对照 [PDR AI Slop Blacklist](plan-deisgn-review-doc.md#ai-slop-blacklist) 逐项观察并给独立的总评分，不把有个性等同于堆装饰
+- **要检查什么：** 对照 [PDR AI Slop Blacklist](plan-design-review-doc.md#ai-slop-blacklist) 逐项观察并给独立的总评分，不把有个性等同于堆装饰
 
 **加载与响应体验（Performance Feel）**
 
 - **要检查什么：** 记录每个已确认页面的真实加载/反馈和取得的性能指标；应用页 LCP <2.0s、信息页 <1.5s、CLS <0.1；骨架形状/加载动效，图片 lazy loading/尺寸/WebP或AVIF，字体 swap/preconnect/关键字体预加载和可见 FOUT；缺少观测时标为未测
 
-本 Skill 在真实页面上应用 [PDR Page Type Rules](plan-deisgn-review-doc.md#page-type-rules)、[Hard Rejections](plan-deisgn-review-doc.md#hard-rejections)、[Seven Litmus Checks](plan-deisgn-review-doc.md#seven-litmus-checks) 和 [AI Slop Blacklist](plan-deisgn-review-doc.md#ai-slop-blacklist)。分类和清单只在 PDR 合同定义；这里按实际页面选取适用项、记录浏览器证据，并按本 Skill 的十维度审查、记录观察与评分。
+本 Skill 在真实页面上应用 [PDR Page Type Rules](plan-design-review-doc.md#page-type-rules)、[Hard Rejections](plan-design-review-doc.md#hard-rejections)、[Seven Litmus Checks](plan-design-review-doc.md#seven-litmus-checks) 和 [AI Slop Blacklist](plan-design-review-doc.md#ai-slop-blacklist)。分类和清单只在 PDR 合同定义；这里按实际页面选取适用项、记录浏览器证据，并按本 Skill 的十维度审查、记录观察与评分。
 
 HTML 生成仍使用 [自身的页面内容规则](design-html-doc.md#html-5-3)，不套用本页清单。既有 DESIGN.md 和明确用户方向仍作为实际输入，不自行重写系统。
 

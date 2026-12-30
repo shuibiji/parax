@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import {basename, dirname, join} from "node:path";
 import {execFileSync} from "node:child_process";
+import {sanitizeBranch} from "../lib/git-repo.ts";
 import {AUTOPLAN_CHAIN_CONTRACT, AUTOPLAN_CHAIN_PLAN as PLAN_BODY} from "./fixtures/autoplan-chain.ts";
 import {isolatedCodexHome} from "./helpers/codex-real.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
@@ -133,7 +134,7 @@ describeE2E("Autoplan dual-voice completion", () => {
             const slugScript = join(fx.root, "bin", "parax-slug.ts");
             const slug = execFileSync("bun", [slugScript], options).trim();
             const branch = git(projectRoot, "branch", "--show-current");
-            const branchSafe = execFileSync("bun", [slugScript, "branch", branch], options).trim();
+            const branchSafe = sanitizeBranch(branch);
             const projectDir = join(projectRoot, ".parax", "projects", slug);
             const planPath = seedPlan(projectDir, `tester--${branchSafe}-plan-20260820-000000.md`, `${PLAN_BODY}\n`);
 

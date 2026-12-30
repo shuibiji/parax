@@ -132,7 +132,7 @@ const QA_RUN_HELP = {
                 supersede: {kind: "supersede", value: {executionId: "<execution-id>"}},
                 issue: {kind: "issue", value: {
                     id: "<issue-id>", executionId: "<execution-id>",
-                    summary: "<summary>", disposition: "fixed",
+                    summary: "<summary>", disposition: "fixed | open | deferred",
                 }},
                 fix: {kind: "fix", value: {
                     issueId: "<issue-id>", summary: "<summary>", files: ["<path>"],
@@ -142,7 +142,7 @@ const QA_RUN_HELP = {
                     status: "RED | GREEN", executionId: "<execution-id>",
                 }},
                 todo: {kind: "todo", value: {
-                    issueId: "<issue-id>", id: "<todo-id>", status: "pending-ship",
+                    issueId: "<issue-id>", id: "<todo-id>", status: "pending-ship | deferred",
                 }},
                 commit: {kind: "commit", value: {
                     issueId: "<issue-id>", commit: "<40-char-commit>",
@@ -162,6 +162,8 @@ const QA_RUN_HELP = {
         + " without determining overall status or authorizing repair.",
         "Every execute expected object needs at least one explicit assertion.",
         "Write effects require mutationApproved=true.",
+        "qa-only and ship allow only issue annotations with disposition open or deferred."
+        + " They reject fixed issues and supersede, fix, regression, todo, and commit annotations.",
     ],
 } as const;
 // QA 运行命令

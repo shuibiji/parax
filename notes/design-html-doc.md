@@ -12,9 +12,9 @@
 
 | Producer | Consumer | Artifact and reader | Timing and boundary |
 |---|---|---|---|
-| [/parax:plan](plan-doc.md#formal-plan)、[PDR](plan-deisgn-review-doc.md#pdr-15)、经批准写回的 [Shotgun](design-shotgun-doc.md#shotgun-publication) | /parax:design-html | 正式 Plan 完整快照及 Approved Mockups 准确 PNG；复用 `select-default` 的完整快照，仅有准确引用且缺快照时才 `read-published`，另读图 | 仅实际采用的 Plan/图进入来源字段，不改 Plan |
+| [/parax:plan](plan-doc.md#formal-plan)、[PDR](plan-design-review-doc.md#pdr-15)、经批准写回的 [Shotgun](design-shotgun-doc.md#shotgun-publication) | /parax:design-html | 正式 Plan 完整快照及 Approved Mockups 准确 PNG；复用 `select-default` 的完整快照，仅有准确引用且缺快照时才 `read-published`，另读图 | 仅实际采用的 Plan/图进入来源字段，不改 Plan |
 | [/parax:plan-review](plan-review-doc.md#plan-direction) | /parax:design-html | [Plan Direction](scripts/resolvers/gen-plan-direction.md)：已有方向 ID 直接 `read`，否则先 `latest` | 仅在采用正式 Plan 时读取适用方向；none 略过，报错只影响该方向 |
-| [Consultation](design-consultation-doc.md#consultation-visuals)、[Shotgun](design-shotgun-doc.md#shotgun-visuals) 或 [PDR](plan-deisgn-review-doc.md#pdr-15) 设计目录 | /parax:design-html | [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的批准列表行或准确目录 reader，另读 PNG | 与 Plan 行是不同来源；已有取舍直接沿用，未定才问，不互相替换 |
+| [Consultation](design-consultation-doc.md#consultation-visuals)、[Shotgun](design-shotgun-doc.md#shotgun-visuals) 或 [PDR](plan-design-review-doc.md#pdr-15) 设计目录 | /parax:design-html | [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的批准列表行或准确目录 reader，另读 PNG | 与 Plan 行是不同来源；已有取舍直接沿用，未定才问，不互相替换 |
 | [Consultation](design-consultation-doc.md#consultation-system) 或获准导出的入口 | /parax:design-html | 项目最上层的 DESIGN.md；`system check` | Setup 读全文；Plan 提案仅作本页输入，根 DESIGN.md 由设计系统入口发布；已有系统不提出导出 |
 | /parax:design-html | evolve 或用户选作参考的 [/parax:design-review](design-review-doc.md#review-3-1) | [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md) 的成品与元数据；`finalized read` | 元数据与实际源码一起读；组件源码只作参考，运行页面与批准图分别核实 |
 | /parax:design-html | [/parax:implement](implement-doc.md#design) | 用户明确选定目录后以 `finalized read` 读取完整源码和元数据 | 按实际来源核对用途；只在获准实施时接入业务包，保留成品原件 |
@@ -108,9 +108,9 @@ Restricted project write → retain approved input and target; resume when writa
 
 ## Upstream Artifact Boundary
 
-PDR 的交接见 [Artifact Handoff](plan-deisgn-review-doc.md#pdr-23) 和 [Handoff and Exit](plan-deisgn-review-doc.md#pdr-24)。
+PDR 的交接见 [Artifact Handoff](plan-design-review-doc.md#pdr-23) 和 [Handoff and Exit](plan-design-review-doc.md#pdr-24)。
 
-正式 Plan 的 Approved Mockups 节点、字段和写入规则直接引用 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)。消费对象是当前 `PLAN_FILE` 中的图片关联键和文字约束。
+正式 Plan 的 Approved Mockups 节点、字段和写入规则直接引用 [Approved Mockups](plan-design-review-doc.md#pdr-15)。消费对象是当前 `PLAN_FILE` 中的图片关联键和文字约束。
 
 采用正式 Plan 时复用[计划选择](scripts/resolvers/gen-plan-selection-policy.md#branches)返回的 `PLAN_FILE` 与完整 `PLAN_SNAPSHOT`。本入口只读 Plan：从正文取本页需求与流程，分别使用适用的工程失败模式、`proposedDesign`、`approvedDesignDirection` 和 `approvedMockups`；任务清单不代替需求，不创建修订。
 
@@ -139,7 +139,7 @@ PDR、Consultation 或 Shotgun 可推荐本入口；用户明确选做时沿用�
 
 - **来源：** `/parax:plan` 发布正式 Plan；
   `/parax:plan-design-review` 或经批准的 `/parax:design-shotgun` 写入 Approved Mockups
-- **正式读取的结果：** 默认发现已取得完整快照就复用；其余选定的准确路径由 Plan Selection 用 `parax-plan.ts read-published` 严格读取一次。快照见 [Formal Plan](plan-doc.md#formal-plan)，节点见 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)。
+- **正式读取的结果：** 默认发现已取得完整快照就复用；其余选定的准确路径由 Plan Selection 用 `parax-plan.ts read-published` 严格读取一次。快照见 [Formal Plan](plan-doc.md#formal-plan)，节点见 [Approved Mockups](plan-design-review-doc.md#pdr-15)。
 - **生成前怎样使用：** 选取本页适用的 `screen`、`path`、`direction`、`notes`。保留 `path` 原键，用 `lib/services/plan.ts` 的 `mockupPaths(stateRoot, slug, [row.path])` 取得当前项目的本地路径，再读真实 PNG，结合文字约束分析布局、颜色和字体。PDR 同屏多组选图时，以正式 Plan 最终采用的该屏一行为准。无适用图片仍可按 Plan 生成；只记录实际采用的 Plan 和 PNG。
 
 **目录批准图**

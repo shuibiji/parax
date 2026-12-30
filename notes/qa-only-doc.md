@@ -20,7 +20,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 |---|---|---|
 | QA | [Shared Inspection Duties](qa-doc.md#shared-inspection-duties) | 完整承接共同检查，使用同一报告结构；需要修复时交准确问题和证据 |
 | Plan / Plan Review | [Formal Plan](plan-doc.md#5-formal-plan)、[Plan Review](plan-review-doc.md) | 完整正式快照、需求、范围、验收及失败模式 |
-| Plan Design Review | [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) | 同一 Plan 的设计文字和准确批准图片 |
+| Plan Design Review | [Approved Mockups](plan-design-review-doc.md#pdr-15) | 同一 Plan 的设计文字和准确批准图片 |
 | Plan Case Review / Case Review | [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication)、[Case Review](case-review-doc.md) | 独立 CASE、完整场景及图片关联，复审结果只作来源 |
 | Plan Eng Review | [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) | 完整工程要求和准确四节工程 QA 清单 |
 | Autoplan | [Publication and Handoff](autoplan-doc.md#publication-and-handoff) | 消费正式交付，区分候选、恢复点和中间保存 |

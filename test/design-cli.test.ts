@@ -386,7 +386,7 @@ describe("design artifact CLI", () => {
             ["taste", "show"],
             ["taste", "approved", "/designs/variant-C.png"],
             ["taste", "rejected", "/designs/variant-C.png", "--reason", "fonts: Geist"],
-            ["daemon-run", "--state-file", "state.json", "--runtime-version", "test-version"],
+            ["daemon-run", "--marker", DESIGN_DAEMON_MARKER, "--runtime-version", "test-version", "--state-file", "state.json"],
         ]) {
             expect(parseDesignArgv(args)).toMatchObject({ok: true});
         }
@@ -418,18 +418,23 @@ describe("design artifact CLI", () => {
         expect(result.stdout).toBe("");
     });
 
-    test("daemon-run accepts the design marker and rejects invalid or extra arguments", () => {
+    test("daemon-run requires the design marker and rejects invalid or extra arguments", () => {
         const args = ["daemon-run", "--state-file", "state.json", "--runtime-version", "test-version"];
+        expect(parseDesignArgv(args)).toEqual({
+            ok: false, error: `daemon-run requires --state-file, --runtime-version, and --marker ${DESIGN_DAEMON_MARKER}`,
+        });
         expect(parseDesignArgv([...args, "--marker", DESIGN_DAEMON_MARKER])).toEqual({
             ok: true, value: {cmd: "daemon-run", stateFile: "state.json", runtimeVersion: "test-version"},
         });
         for (const invalid of [
             [...args, "--marker"],
             [...args, "--marker", "wrong"],
+            ["daemon-run", "--state-file", "", "--runtime-version", "test-version", "--marker", DESIGN_DAEMON_MARKER],
+            ["daemon-run", "--state-file", "state.json", "--runtime-version", "", "--marker", DESIGN_DAEMON_MARKER],
             [...args, "--unknown", "value"],
             [...args, "--marker", DESIGN_DAEMON_MARKER, "extra"],
-            ["daemon-run", "--state-file", "--runtime-version", "test-version", "extra"],
-            ["daemon-run", "--runtime-version", "--state-file", "state.json", "extra"],
+            ["daemon-run", "--state-file", "--runtime-version", "test-version", "extra", "--marker", DESIGN_DAEMON_MARKER],
+            ["daemon-run", "--runtime-version", "--state-file", "state.json", "extra", "--marker", DESIGN_DAEMON_MARKER],
         ]) {
             expect(parseDesignArgv(invalid).ok).toBe(false);
         }

@@ -86,14 +86,13 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 /**
- * 调用运行时命令并返回输出
+ * 读取当前项目代号
  * @param cwd 工作目录
  * @param runtimeRoot ParaX 运行时根目录
- * @param args 命令参数
  * @returns 标准输出
  */
-function runtimeOutput(cwd: string, runtimeRoot: string, ...args: string[]): string {
-    const result = spawnSync("bun", [join(runtimeRoot, "bin", "parax-slug.ts"), ...args], {
+function runtimeOutput(cwd: string, runtimeRoot: string): string {
+    const result = spawnSync("bun", [join(runtimeRoot, "bin", "parax-slug.ts")], {
         cwd,
         encoding: "utf8",
         timeout: 20_000,
@@ -173,7 +172,7 @@ async function execute(item: PhaseCase): Promise<void> {
         git(projectRoot, "commit", "-qm", "fixture");
 
         const slug = runtimeOutput(projectRoot, fx.root);
-        const branch = runtimeOutput(projectRoot, fx.root, "branch", "main");
+        const branch = "main";
         const projectDir = join(projectRoot, ".parax", "projects", slug);
         const planPath = seedPlan(projectDir, `tester--${branch}-plan-20260819-000000.md`, `${PLAN_BODY}\n`);
 

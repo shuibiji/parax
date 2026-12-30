@@ -13,7 +13,7 @@
 | Contract | Relationship | Handoff |
 |---|---|---|
 | [Plan Review](plan-review-doc.md) | 评审需求、范围和系统影响 | 消费准确 Plan，写自己的 Failure Modes 和本轮任务 |
-| [Plan Design Review](plan-deisgn-review-doc.md) | 评审 Plan 中的设计 | 消费同一正式 Plan，按自身合同处理设计产物 |
+| [Plan Design Review](plan-design-review-doc.md) | 评审 Plan 中的设计 | 消费同一正式 Plan，按自身合同处理设计产物 |
 | [Plan Case Review](plan-case-review-doc.md) | 手动可选、Autoplan 包含的产品行为用例评审 | 消费同一正式 Plan，保存独立 CASE，并回写用户确认的需求变化 |
 | [Plan Eng Review](plan-eng-review-doc.md) | 工程可实施性评审 | 消费同一正式 Plan；已有 CASE 先全文读取和校验，再采用适用内容，写工程失败模式和独立 QA 清单 |
 | [Design Consultation](design-consultation-doc.md) | 设计提案生产者 | 只按自己的合同修改设计节点 |
@@ -409,11 +409,11 @@ Standalone reviews → follow the selected review's own contract
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | Plan Review | 需求、用户可见范围或方向变化时推荐；仍可不执行 | 用户选择后才运行；小修、纯重构或基础设施变动不一律强推 | 用户跳过后仍可按下一入口自身条件继续 |
-| UI scope | 有 UI 推荐完整 PDR；无 UI 但已有批准图受已确认范围变化影响时，推荐 PDR 更新原引用，否则跳过 | 引用更新按 [PDR UI Scope](plan-deisgn-review-doc.md#pdr-05)；其他设计 Skill 按实际需要及各自入口使用 | 无 UI 不生图、不做七项设计评审，不把引用更新当作设计主审完成；可选入口不变成强制前置 |
+| UI scope | 有 UI 推荐完整 PDR；无 UI 但已有批准图受已确认范围变化影响时，推荐 PDR 更新原引用，否则跳过 | 引用更新按 [PDR UI Scope](plan-design-review-doc.md#pdr-05)；其他设计 Skill 按实际需要及各自入口使用 | 无 UI 不生图、不做七项设计评审，不把引用更新当作设计主审完成；可选入口不变成强制前置 |
 | Case choice | 询问是否执行 plan-case-review，由用户选择 | 有适用的已完成结果或本轮已有明确选择时不重复问；选做才生成或修订 CASE，跳过则继续 | CASE 是采用 BDD 表达的产品／业务行为用例，供实现和验收使用；实现和测试执行另行验证 |
 | Engineering | 默认强烈推荐，用户仍可暂不执行 | 读取或复用全局 skip_eng_review；仅 false 时推荐；true 或读错时省略，读错报告原错；按本轮选择运行或结束 | 不伪造已评审记录或 QA 清单；不改变下游自身的准入规则 |
 
-独立调用与后续范围变更由各入口按其合同处理：[Plan Review 入口](plan-review-doc.md#entry)、[PDR 范围判断](plan-deisgn-review-doc.md#pdr-05)、[Case 交接](plan-case-review-doc.md#plan-handoff)、[工程评审入口](plan-eng-review-doc.md#3-entry-and-plan-revision)与[变更后续步骤](plan-eng-review-doc.md#17-next-steps)。选择 Autoplan 时按 [Inline Review Boundary](autoplan-doc.md#inline-review-boundary) 和 [Publication and Handoff](autoplan-doc.md#publication-and-handoff) 执行。
+独立调用与后续范围变更由各入口按其合同处理：[Plan Review 入口](plan-review-doc.md#entry)、[PDR 范围判断](plan-design-review-doc.md#pdr-05)、[Case 交接](plan-case-review-doc.md#plan-handoff)、[工程评审入口](plan-eng-review-doc.md#3-entry-and-plan-revision)与[变更后续步骤](plan-eng-review-doc.md#17-next-steps)。选择 Autoplan 时按 [Inline Review Boundary](autoplan-doc.md#inline-review-boundary) 和 [Publication and Handoff](autoplan-doc.md#publication-and-handoff) 执行。
 
 ### Section Self-check
 
@@ -473,7 +473,7 @@ parax-plan://<slug>/{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md
 | 7 | `## Reviewer Concerns` | `/parax:plan`；各评审修订 | `publish`、`update-base` |
 | 8 | `## Proposed DESIGN.md` | design-consultation；[Design System Policy](scripts/resolvers/gen-design-system-policy.md) | `replace-design-proposal` |
 | 9 | `## Approved Design Direction` | design-consultation；[Design System Policy](scripts/resolvers/gen-design-system-policy.md) | `replace-design-direction` |
-| 10 | `## Approved Mockups` | plan-design-review、design-shotgun；[Approved Mockups](plan-deisgn-review-doc.md#pdr-15) | `replace-mockups` |
+| 10 | `## Approved Mockups` | plan-design-review、design-shotgun；[Approved Mockups](plan-design-review-doc.md#pdr-15) | `replace-mockups` |
 | 11 | `## Failure Modes` | plan-review；[Failure Modes](plan-review-doc.md#failure-modes) | `replace-failure-modes` |
 | 12 | `## Eng Review Failure Modes` | plan-eng-review；[Engineering Failure Modes](plan-eng-review-doc.md#eng-failure-modes) | `replace-eng-failure-modes` |
 | 13 | `## Implementation Tasks` | 四种规划评审与 Autoplan；固定格式见 [Implementation Tasks Format](#implementation-tasks-format)，暂存与阶段发布引用 [Tasks Section](scripts/resolvers/gen-tasks-section.md) | `replace-tasks` |

@@ -528,7 +528,7 @@ describe("command line", () => {
         const repo = makeRepo(join(fx.fixtures, "repo"), "https://github.com/acme/widgets.git");
         const rejected = run(repo, fx, ["bun", BIN, "https://github.com/other/name.git"]);
         expect(rejected.code).toBe(1);
-        expect(rejected.err).toContain("usage: parax-slug.ts [branch <name>]");
+        expect(rejected.err).toBe("usage: parax-slug.ts\n");
     });
 
     test("rejects a relative state root before writing a slug record", () => {
@@ -542,11 +542,12 @@ describe("command line", () => {
         expect(existsSync(fx.state)).toBe(false);
     });
 
-    test("the branch subcommand uses the branch sanitizer", () => {
+    test("rejects the branch subcommand", () => {
         const fx = sandbox();
-        const result = run(fx.fixtures, fx, ["bun", BIN, "branch", "feature/Auth"], {PARAX_STATE_ROOT: "relative"});
-        expect(result.code, result.err).toBe(0);
-        expect(result.out).toBe("feature-auth");
+        const result = run(fx.fixtures, fx, ["bun", BIN, "branch", "feature/Auth"]);
+        expect(result.code).toBe(1);
+        expect(result.out).toBe("");
+        expect(result.err).toContain("usage: parax-slug.ts");
     });
 });
 

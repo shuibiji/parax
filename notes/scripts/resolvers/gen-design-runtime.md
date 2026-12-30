@@ -105,7 +105,7 @@ Board 循环 → 按平台拼接看板路径，按实际保留列表发布。验
 
 ## Dependencies
 
-parax-design.ts 的 imagegen、compare、board、feedback、approval、taste 和 [verify](gen-design-review-policy.md#target-verification)；parax-review-log.ts 的 write-design-outside-voices；`parax-config.ts get external_reviews` 读取开关，`bin/parax-agent.ts --host <host>` 的 `preflight` 和 `run review` 负责探测和文字外审，`FILESYSTEM_BOUNDARY` 来自 [Planning Voice Protocol](gen-planning-voice-protocol.md)；[Plan Design Review](../../plan-deisgn-review-doc.md#seven-litmus-checks) 的七项设计判断（litmus）、硬性拒绝项和页面类型规则，其中 Design Review 源码核对用的七项判断和硬性拒绝清单与 [Design Review Lite](gen-design-review-lite.md) 共用同一份。
+parax-design.ts 的 imagegen、compare、board、feedback、approval、taste 和 [verify](gen-design-review-policy.md#target-verification)；parax-review-log.ts 的 write-design-outside-voices；`parax-config.ts get external_reviews` 读取开关，`bin/parax-agent.ts --host <host>` 的 `preflight` 和 `run review` 负责探测和文字外审，`FILESYSTEM_BOUNDARY` 来自 [Planning Voice Protocol](gen-planning-voice-protocol.md)；[Plan Design Review](../../plan-design-review-doc.md#seven-litmus-checks) 的七项设计判断（litmus）、硬性拒绝项和页面类型规则，其中 Design Review 源码核对用的七项判断和硬性拒绝清单与 [Design Review Lite](gen-design-review-lite.md) 共用同一份。
 
 ## Tests
 

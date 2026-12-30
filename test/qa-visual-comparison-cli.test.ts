@@ -166,6 +166,15 @@ afterEach(() => {
 });
 
 describe("QA visual comparison CLI", () => {
+    test("rejects the read subcommand and lists the supported actions", () => {
+        const fx = fixture();
+        init(fx, fx.runDir);
+        const result = command(fx, "read", fx.runDir);
+        expect(result.exitCode).toBe(3);
+        expect(result.stdout!.toString()).toBe("");
+        expect(result.stderr!.toString()).toContain("usage: parax-visual-compare.ts <init|compare|finalize>");
+    });
+
     test.each(["owner-repo", "_demo"])("uses the database project slug for visual evidence in %s", (slug) => {
         const fx = fixture(slug);
         const {runDir} = fx;

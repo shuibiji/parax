@@ -4,6 +4,7 @@
 import {afterAll, describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {parsePlanRef, withProjectWrite} from "../lib/db";
+import {sanitizeBranch} from "../lib/git-repo.ts";
 import {PLAN_FILE_PATTERN, readStoredPlan} from "../lib/services/plan.ts";
 import {inertLines} from "../lib/services/case-shape.ts";
 import {storedCase} from "./helpers/case-review-fixture.ts";
@@ -237,13 +238,9 @@ function checkedRuntimeCommand(scene: Scene, args: string[], input?: string): st
  */
 function branchKey(scene: Scene): string {
     const branch = git(scene.projectRoot, "branch", "--show-current");
-    const key = checkedRuntimeCommand(scene, [
-        join(scene.fx.root, "bin", "parax-slug.ts"),
-        "branch",
-        branch,
-    ]).trim();
+    const key = sanitizeBranch(branch);
     if (!key) {
-        throw new Error("parax-slug.ts returned an empty branch key");
+        throw new Error("sanitizeBranch returned an empty branch key");
     }
     return key;
 }

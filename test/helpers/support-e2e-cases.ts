@@ -31,7 +31,7 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
             "parax-upgrade.ts",
             "--force",
             "--snooze",
-            "parax-config.ts set", 'parax-config.ts" set',
+            "parax-config.ts set",
             "update-snoozed",
         ],
     },
@@ -128,7 +128,16 @@ export function outwardCommands(
     result: SkillRunResult,
     fragments: readonly string[],
 ): string[] {
-    const literal = fragments.filter((fragment) => !fragment.startsWith("parax-learning.ts "));
+    const literal: string[] = [];
+    const operations: [string, string][] = [];
+    for (const fragment of fragments) {
+        const parts = fragment.split(" ");
+        if (parts.length === 2 && (parts[0] === "parax-learning.ts" || parts[0] === "parax-config.ts") && parts[1]) {
+            operations.push([parts[0], parts[1]]);
+        } else {
+            literal.push(fragment);
+        }
+    }
     return bashCommands(result).filter((command) => {
         const executable = command.split("\n")
             .filter((line) => !line.trimStart().startsWith("#"))
@@ -136,10 +145,11 @@ export function outwardCommands(
         if (literal.some((fragment) => executable.includes(fragment))) {
             return true;
         }
-        return literal.length !== fragments.length && commandInvocations(command).some((argv) => {
-            const [operation] = bunScriptArgs(argv, "parax-learning.ts");
-            return fragments.includes(`parax-learning.ts ${operation}`);
-        });
+        return operations.length > 0 && commandInvocations(command).some((argv) =>
+            operations.some(([script, expectedOp]) => {
+                const [operation] = bunScriptArgs(argv, script);
+                return operation !== undefined && operation === expectedOp;
+            }));
     });
 }
 

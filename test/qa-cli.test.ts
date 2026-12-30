@@ -146,6 +146,7 @@ describe("QA run CLI", () => {
             commands: {
                 init: {stdin: Record<string, unknown>};
                 record: {executeCommand: {spec: Record<string, unknown>}};
+                annotate: {stdinByKind: Record<string, unknown>};
                 "check-current": {optionalEnv: string[]};
                 finalize: {env: string[]};
             };
@@ -165,9 +166,15 @@ describe("QA run CLI", () => {
             expected: {exitCode: 0},
         });
         expect(help.commands.record).toMatchObject({executeHttp: {spec: {mutationApproved: false}}});
+        expect(help.commands.annotate.stdinByKind).toMatchObject({
+            issue: {value: {disposition: "fixed | open | deferred"}},
+            todo: {value: {status: "pending-ship | deferred"}},
+        });
         expect(help.commands["check-current"].optionalEnv).toContain("QA_TARGET_REVISION");
         expect(help.commands.finalize.env).toEqual(["QA_RUN_DIR", "QA_REPORT"]);
         expect(help.notes).toContain("Use init.runDir as QA_RUN_DIR.");
+        expect(help.notes).toContain("qa-only and ship allow only issue annotations with disposition open or deferred."
+            + " They reject fixed issues and supersede, fix, regression, todo, and commit annotations.");
         expect(readFileSync(join(fx.root, "tracked.txt"), "utf8")).toBe("initial\n");
     });
 

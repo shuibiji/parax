@@ -164,13 +164,15 @@ def argv(words, env):
             paths.append(arg)
 
 
-def shell_tokens(source, punctuation=''):
+def shell_tokens(source, punctuation='', commenters='#'):
     """对命令分词并标记未闭合的引号或转义
     @param source 命令正文
     @param punctuation 单独分词的 Shell 操作符
+    @param commenters 引入注释的字符
     """
     lexer = shlex.shlex(source, posix=True, punctuation_chars=punctuation)
     lexer.whitespace_split = True
+    lexer.commenters = commenters
     tokens = []
     try:
         for token in lexer:
@@ -207,61 +209,69 @@ def shell(source, env):
     """
     original = source
     before = len(paths), len(scripts), len(commands)
-    lines = source.splitlines(True)
-    kept = []
-    index = 0
-    while index < len(lines):
-        line = lines[index]
-        marker = re.search(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1", line)
-        if marker:
-            body = []
-            index += 1
-            while index < len(lines) and lines[index].strip() != marker[2]:
-                body.append(lines[index])
-                index += 1
-            if re.search(r'\bpython\d*\b', line[:marker.start()]):
-                python_source(''.join(body))
-            elif re.search(r'\b(?:bun|node)\b', line[:marker.start()]):
-                scripts.append(''.join(body))
-            line = line[:marker.start()] + line[marker.end():]
-        kept.append(line)
-        index += 1
-    source = ''.join(kept)
     # 只展开会执行的命令替换，单引号内容保持为数据
     output = []
     substitutions = []
     quote = None
+    word_start = True
+    depth = 0
+    outer_quotes = []
     index = 0
     while index < len(source):
         char = source[index]
         if char == '\\' and quote != "'" and index + 1 < len(source):
             if source[index + 1] != '\n':
-                output.append('\0' if source[index + 1] == '$' else source[index:index + 2])
+                word_start = False
+                if not depth:
+                    output.append('\0' if source[index + 1] == '$' else source[index:index + 2])
             index += 2
             continue
+        if quote is None and word_start and char == '#':
+            while index < len(source) and source[index] != '\n':
+                index += 1
+            continue
+        # 先跳过注释，再识别 heredoc，避免把后续命令当成正文
+        if quote is None and source.startswith('<<', index):
+            line, newline, rest = source[index:].partition('\n')
+            marker = re.match(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1", line)
+            if marker:
+                prefix = source[source.rfind('\n', 0, index) + 1:index]
+                lines = rest.splitlines(True)
+                end = next((i for i, text in enumerate(lines) if text.strip() == marker[2]), len(lines))
+                body = ''.join(lines[:end])
+                if re.search(r'\bpython\d*\b', prefix):
+                    python_source(body)
+                elif re.search(r'\b(?:bun|node)\b', prefix):
+                    scripts.append(body)
+                source = source[:index] + line[marker.end():] + newline + ''.join(lines[end + 1:])
+                continue
         if char in ('"', "'") and (quote is None or quote == char):
             quote = None if quote == char else char
         if source.startswith('$(', index) and quote != "'":
-            start = index + 2
-            depth = 1
-            index = start
-            inner_quote = None
-            while index < len(source) and depth:
-                char = source[index]
-                if char in ('"', "'") and (inner_quote is None or inner_quote == char):
-                    inner_quote = None if inner_quote == char else char
-                if inner_quote is None:
-                    depth += (char == '(') - (char == ')')
-                index += 1
-            output.append(f'\x01{len(substitutions)}\x02')
-            substitutions.append(source[start:index - 1])
+            if not depth:
+                start = index + 2
+            outer_quotes.append((depth, quote))
+            depth += 1
+            index += 2
+            quote = None
+            word_start = True
             continue
-        if char == '\\' and quote is None:
+        word_start = quote is None and (char.isspace() or char in ';&|()<>')
+        if depth:
+            if quote is None:
+                depth += (char == '(') - (char == ')')
+                if depth == outer_quotes[-1][0]:
+                    _, quote = outer_quotes.pop()
+                    word_start = False
+            if not depth:
+                output.append(f'\x01{len(substitutions)}\x02')
+                substitutions.append(source[start:index])
+        elif char == '\\' and quote is None:
             output.append('\\\\')
         else:
             output.append('\0' if char == '$' and quote == "'" else ' ; ' if char == '\n' and quote is None else char)
         index += 1
-    tokens, complete = shell_tokens(''.join(output), ';&|()<>')
+    tokens, complete = ([], False) if depth else shell_tokens(''.join(output), ';&|()<>', commenters='')
     if not complete:
         prefix = complete_shell_prefix(original)
         del paths[before[0]:]
@@ -273,6 +283,9 @@ def shell(source, env):
     words = []
     redirect = False
     array = None
+    # 末尾换行生成的分号不应丢掉命令替换的返回值
+    while tokens and tokens[-1] == ';':
+        tokens.pop()
     for token in tokens:
         # 到达调用位置再解析命令替换，让它看到前面已绑定的变量
         token = re.sub(r'\x01(\d+)\x02', lambda m: shell(substitutions[int(m[1])], dict(env)) or '', token)
@@ -424,8 +437,7 @@ export function commandFileOperands(command: string, shellWrapped = false): stri
  * @param command 观察到的 Bash 命令
  */
 export function commandInvocations(command: string): string[][] {
-    // 分词器把换行转为分号，先去掉会吞掉下一条命令的独立注释
-    return inspectCommand({command: command.replace(/^[ \t]*#.*$/gm, "")}).commands;
+    return inspectCommand({command}).commands;
 }
 
 /**
@@ -439,6 +451,9 @@ export function bunScriptArgs(argv: string[], script: string): string[] {
     if (argv[start]?.split("/").at(-1) !== "bun") {
         return [];
     }
-    const index = argv.findIndex((arg, i) => i > start && !arg.startsWith("-"));
+    let index = argv.findIndex((arg, i) => i > start && !arg.startsWith("-"));
+    if (argv[index] === "run") {
+        index = argv.findIndex((arg, i) => i > index && !arg.startsWith("-"));
+    }
     return argv[index]?.split(/[\\/]/).at(-1) === script ? argv.slice(index + 1) : [];
 }

@@ -18,7 +18,7 @@
 |---|---|---|
 | [Plan](plan-doc.md#formal-plan) | 正式 Plan 的生产者及结构规范 | 本 Skill 原地修订同一 Plan，不改 title、Supersedes 或恢复点 |
 | [Plan Eng Review](plan-eng-review-doc.md#3-entry-and-plan-revision) | 工程评审消费者 | 读取同一 Plan 已确认的范围、方案、约束、验收要求和七列 Failure Modes；不读 Plan Direction，也不要求本评审先运行。本 Skill 不改对方的五列 Eng Review Failure Modes |
-| [Plan Design Review](plan-deisgn-review-doc.md#pdr-03) | 设计评审消费者 | 从同一 Plan 严格快照取得已确认的需求、范围和验收条件，再做自己的 UI 判断与设计评审；本 Skill 保留已有设计节点，不另造设计输入文件 |
+| [Plan Design Review](plan-design-review-doc.md#pdr-03) | 设计评审消费者 | 从同一 Plan 严格快照取得已确认的需求、范围和验收条件，再做自己的 UI 判断与设计评审；本 Skill 保留已有设计节点，不另造设计输入文件 |
 | [Plan Case Review](plan-case-review-doc.md#upstream-consumption) | 手动可选的产品行为用例消费者 | 从同一最新版 Plan 读取目标行为和需求失败模式；按交接的 `run_id` 单独读取阶段任务批次；手动链由用户选择，不作为独立工程评审前置；Autoplan 按自身合同包含 Case |
 | [Design HTML](design-html-doc.md#html-3-1) | Plan Direction 消费者 | 按它自己的规则读取同一 Repo、Branch 的方向产物 |
 | [Design Review](design-review-doc.md#review-flow) | 实现后的页面审查 | 有 UI 范围时提醒实现后运行；不在本轮评审页面 |
@@ -505,7 +505,7 @@ metadata:
 11. 引用 [Plan File Review Report](scripts/resolvers/gen-plan-file-review-report.md)，使用同次看板调用返回的报告文件路径 `reportPath`，不让模型另写一份统计。以上各步的格式、命令和失败处理直接服从对应公共合同。
 
 12. 受管单阶段跳过下一步选择和派发，将发布回执与 `ui` 交还父控。独立调用推荐下一步，读 Dashboard 判断，手动顺序遵守 [Recommended Manual Flow](plan-doc.md#recommended-manual-flow)：先完成适用的设计，再由用户选择 BDD，最后推荐工程评审；各步由用户选择。Autoplan 仍由自身合同编排，不在本 Skill 嵌入 Case：
-    - Section 11 没有跳过，或接受的扩展包含界面功能时，推荐 `/parax:plan-design-review`；SCOPE_REDUCTION 不推荐完整设计评审。但已确认缩小范围或取消功能影响现有 Approved Mockups 时，提供 PDR 按 [UI Scope](plan-deisgn-review-doc.md#pdr-05) 更新原引用的选项；无 UI 不因此生图、评分或做七项评审。本 Skill 保留设计节点，交接准确的新 Plan 与已确认取消项，不自行删图。手动执行时设计和工程都适用，优先推荐设计。
+    - Section 11 没有跳过，或接受的扩展包含界面功能时，推荐 `/parax:plan-design-review`；SCOPE_REDUCTION 不推荐完整设计评审。但已确认缩小范围或取消功能影响现有 Approved Mockups 时，提供 PDR 按 [UI Scope](plan-design-review-doc.md#pdr-05) 更新原引用的选项；无 UI 不因此生图、评分或做七项评审。本 Skill 保留设计节点，交接准确的新 Plan 与已确认取消项，不自行删图。手动执行时设计和工程都适用，优先推荐设计。
     - 尚无适用的已完成 Case 结果，且用户本轮没有明确选择时，提供 `/parax:plan-case-review` 选项，说明它维护采用 BDD 表达、供实现和验收使用的产品／业务行为用例；已有适用结果或明确选择时尊重现有结果和选择，不重复问；不把生成用例说成已经实现或执行测试。
     - 复用本轮 `skip_eng_review` 读取结果。仅 `false` 时强烈建议在适用的设计和用户选做的 Case 后运行 `/parax:plan-eng-review`；`true` 时不推荐，读取失败报原错并略过工程推荐。仍允许用户直接选择工程评审或先不跑。范围、UI、功能或架构方向变化时，指出需重核的旧 CASE、工程结论及 QA 清单，按同一开关推荐复审，不自动重跑或改写其他生产者的产物。
     - 已有设计评审不再覆盖本次接受的界面变化时一并说明；有 UI 范围时提醒实现完成后运行 `/parax:design-review` 检查实际页面。

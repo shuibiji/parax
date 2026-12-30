@@ -108,8 +108,13 @@ describe("support workflow runtime execution", () => {
         const {forbiddenCommandFragments} = SUPPORT_E2E_CASES.find((row) => row.skill === "upgrade")!;
         const check = "bun bin/parax-upgrade-check.ts";
         expect(outwardCommands(wrappedParaxCall(0, check), forbiddenCommandFragments)).toEqual([]);
+        const write = "bun bin/parax-config.ts set update_check false";
+        const quoted = "bun 'bin/parax-config.ts' set update_check false";
+        expect(outwardCommands(wrappedParaxCall(0, `echo ${write}`), forbiddenCommandFragments)).toEqual([]);
         for (const command of ["bun bin/parax-upgrade.ts", `${check} --force`, `${check} --snooze 9.9.9`,
-            "bun bin/parax-config.ts set update_check false", 'bun "bin/parax-config.ts" set update_check false', "touch update-snoozed"]) {
+            write, 'bun "bin/parax-config.ts" set update_check false', quoted,
+            "bun --no-env-file 'bin/parax-config.ts' set update_check false", `# Update preferences\n${quoted}`,
+            "bun run bin/parax-config.ts set update_check false", "touch update-snoozed"]) {
             expect(outwardCommands(wrappedParaxCall(0, command), forbiddenCommandFragments)).toEqual([command]);
         }
     });
@@ -266,6 +271,10 @@ describe("support workflow runtime execution", () => {
         const comment = "echo ready\n# Hand the path through the environment";
         expect(outwardCommands(wrappedParaxCall(0, comment), ["gh "]))
             .toEqual([]);
+        const write = "bun bin/parax-config.ts set update_check false";
+        expect(outwardCommands(wrappedParaxCall(0, write), ["parax-config.ts set update_check"])).toEqual([write]);
+        expect(outwardCommands(wrappedParaxCall(0, write), ["parax-config.ts set other"])).toEqual([]);
+        expect(outwardCommands(wrappedParaxCall(0, "codex exec brief"), ["codex exec"])).toEqual(["codex exec brief"]);
         const execution = "gh issue view 42";
         expect(outwardCommands(wrappedParaxCall(0, execution), ["gh "]))
             .toEqual([execution]);

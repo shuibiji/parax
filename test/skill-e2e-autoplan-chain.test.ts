@@ -5,6 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, join, normalize} from "node:path";
 import {execFileSync} from "node:child_process";
+import {sanitizeBranch} from "../lib/git-repo.ts";
 import {extractImplementationTasks, readStoredPlan, replaceImplementationTasks, type ImplementationTaskDraft} from "../lib/services/plan.ts";
 import {readRestore} from "../lib/services/plan-restore.ts";
 import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
@@ -76,7 +77,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
             const slugScript = join(fx.root, "bin", "parax-slug.ts");
             const slug = execFileSync("bun", [slugScript], options).trim();
             const branch = git(projectRoot, "branch", "--show-current");
-            const branchSafe = execFileSync("bun", [slugScript, "branch", branch], options).trim();
+            const branchSafe = sanitizeBranch(branch);
             const projectDir = join(state, "projects", slug);
             const planPath = seedPlan(projectDir, `tester--${branchSafe}-plan-20260727-000000.md`, `${PLAN_BODY}\n`, branch);
             /**

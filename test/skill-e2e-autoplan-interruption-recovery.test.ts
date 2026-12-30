@@ -4,6 +4,7 @@
 import {afterAll, describe, expect, test} from "bun:test";
 import {mkdirSync, writeFileSync} from "node:fs";
 import {basename, join, normalize} from "node:path";
+import {sanitizeBranch} from "../lib/git-repo.ts";
 import {readStoredPlan} from "../lib/services/plan.ts";
 import {planProject, projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {storedCase} from "./helpers/case-review-fixture.ts";
@@ -68,11 +69,10 @@ function git(cwd: string, ...args: string[]): string {
  * 执行运行时脚本
  * @param scene 测试场景
  * @param script 脚本文件名
- * @param args 脚本参数
  * @returns 标准输出
  */
-function runtime(scene: Scene, script: string, args: string[] = []): string {
-    const result = spawnSync("bun", [join(scene.fx.root, "bin", script), ...args], {
+function runtime(scene: Scene, script: string): string {
+    const result = spawnSync("bun", [join(scene.fx.root, "bin", script)], {
         cwd: scene.projectRoot,
         encoding: "utf8",
         timeout: 20_000,
@@ -131,7 +131,7 @@ function setup(): Scene {
     const bare: Scene = {fx, projectRoot, stateRoot, planPath: ""};
     const slug = runtime(bare, "parax-slug.ts");
     const branch = git(projectRoot, "branch", "--show-current");
-    const branchSafe = runtime(bare, "parax-slug.ts", ["branch", branch]);
+    const branchSafe = sanitizeBranch(branch);
     const projectDir = join(stateRoot, "projects", slug);
     const planPath = seedPlan(projectDir, `tester--${branchSafe}-plan-20260820-000000.md`, `${PLAN_BODY}\n`, branch);
     return {fx, projectRoot, stateRoot, planPath};

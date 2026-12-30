@@ -1,21 +1,15 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 输出当前项目代号或清理后的分支名
+ * @fileoverview 输出当前项目代号
  */
 import {assertAbsoluteStateRoot, deriveSlug} from "../lib/config/settings.ts";
-import {sanitizeBranch} from "../lib/git-repo.ts";
 
 /**
- * 输出当前项目代号，或用 branch 子命令清理分支名
+ * 输出当前项目代号
  */
 function main(): void {
-    const [cmd, name] = process.argv.slice(2);
-    if (cmd === "branch") {
-        process.stdout.write(sanitizeBranch(name ?? ""));
-        return;
-    }
-    if (cmd !== undefined) {
-        process.stderr.write("usage: parax-slug.ts [branch <name>]\n");
+    if (process.argv.length > 2) {
+        process.stderr.write("usage: parax-slug.ts\n");
         process.exitCode = 1;
         return;
     }

@@ -8,7 +8,6 @@ import {
     analyzeVisualComparisonWithCodex,
     createVisualComparison,
     finalizeVisualComparison,
-    readVisualComparison,
     recordVisualComparisons,
     type VisualComparisonContext,
     type VisualComparisonStatus,
@@ -138,13 +137,8 @@ function dispatch(argv: readonly string[]): number {
             process.stdout.write(`${JSON.stringify(comparison)}\n`);
             return exitFor(comparison.overall!);
         }
-        case "read": {
-            const comparison = readVisualComparison(requiredEnv(VISUAL_COMPARISON_ENV.RUN_DIR));
-            process.stdout.write(`${JSON.stringify(comparison)}\n`);
-            return 0;
-        }
         default:
-            throw new Error("usage: parax-visual-compare.ts <init|compare|finalize|read>");
+            throw new Error("usage: parax-visual-compare.ts <init|compare|finalize>");
     }
 }
 
